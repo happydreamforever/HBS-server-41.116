@@ -1,0 +1,37 @@
+# Copy to Config/server.properties and adjust for your environment.
+ServerPort=9339
+APIPort=88
+UseWebAPI=false
+MysqlConnectionString=server=localhost;port=3306;user id=root;password=;CharSet=utf8mb4;database=ubsdb
+Animation=false
+LogLevel=1
+MaxOnlinePlayers=200
+
+ClientVersion=30.125
+MaintenanceTimeLeft=0
+UpdateUrl=https://example.com/update
+useCustomPatch=false
+PatchURL=https://example.com/patch
+
+CacheServer=false
+RedisIPAddress=127.0.0.1
+RedisPort=6379
+RedisPassword=
+
+enableBaseCommand=true
+startDebugCommand=false
+
+# Generate defeated NPC (mercenary) bases procedurally instead of re-serving static files.
+npcBaseGeneration=on
+
+startingName=Commander
+startingLevel=1
+startingExp=0
+startingGems=0
+startingTrophies=random
+startingHomeLayout=starting_pp
+
+UseReconstructionEnvelope=false
+UseReconstructionLoginRoundtrip=false
+UseReconstructionPlainAuth=true
+UseReconstructionPlainPostAuth=true

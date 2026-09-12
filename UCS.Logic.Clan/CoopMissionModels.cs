@@ -1,0 +1,422 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json;
+using UCS.Core;
+using UCS.Files;
+using UCS.Files.CSV_Logic;
+using UCS.Helpers.List;
+
+namespace UCS.Logic.Clan;
+
+public class CoopMissionConfiguration
+{
+	public int MissionId { get; set; }
+
+	public int Difficulty { get; set; }
+
+	public int RequiredBuildingCount { get; set; }
+
+	public CoopMissionConfiguration()
+	{
+	}
+
+	public CoopMissionConfiguration(int missionId, int difficulty, int requiredBuildingCount)
+	{
+		MissionId = missionId;
+		Difficulty = difficulty;
+		RequiredBuildingCount = requiredBuildingCount;
+	}
+
+	public byte[] Encode
+	{
+		get
+		{
+			List<byte> list = new List<byte>();
+			list.AddInt(MissionId);
+			list.AddInt(Difficulty);
+			list.AddInt(RequiredBuildingCount);
+			return list.ToArray();
+		}
+	}
+}
+
+public class CoopBase
+{
+	public int BaseId { get; set; }
+
+	public int TileIndex { get; set; }
+
+	public int NpcGlobalId { get; set; }
+
+	public string Name { get; set; } = "";
+
+	[JsonIgnore]
+	public string LevelJson { get; set; } = "";
+
+	public string LevelFile { get; set; } = "";
+
+	public int State { get; set; }
+
+	public int RemainingHpPercent { get; set; }
+
+	public int SabotageCount { get; set; }
+
+	public string Note { get; set; } = "";
+
+	public string NoteEditorName { get; set; } = "";
+
+	public int RemainingHp { get; set; }
+
+	public int RemainingDefenses { get; set; }
+
+	public int AttackCount { get; set; }
+
+	public byte[] Encode
+	{
+		get
+		{
+			// Matches libg CoopBase::encode: 6 int32, attacker name, optional LogicLong,
+			// display name, then CoopBaseNote (string, string, int32).
+			List<byte> list = new List<byte>();
+			list.AddInt(BaseId);
+			list.AddInt(TileIndex);
+			list.AddInt(State);
+			list.AddInt(RemainingHpPercent);
+			list.AddInt(SabotageCount);
+			list.AddInt(AttackCount);
+			list.AddString("");
+			list.AddBool(false);
+			list.AddString(Name ?? "");
+			list.AddRange(new CoopBaseNote(Note ?? "", NoteEditorName ?? "", 0).Encode);
+			return list.ToArray();
+		}
+	}
+
+	public CoopBase Clone()
+	{
+		return new CoopBase
+		{
+			BaseId = BaseId,
+			TileIndex = TileIndex,
+			NpcGlobalId = NpcGlobalId,
+			Name = Name,
+			LevelJson = LevelJson,
+			LevelFile = LevelFile,
+			State = State,
+			RemainingHpPercent = RemainingHpPercent,
+			SabotageCount = SabotageCount,
+			Note = Note,
+			NoteEditorName = NoteEditorName,
+			RemainingHp = RemainingHp,
+			RemainingDefenses = RemainingDefenses,
+			AttackCount = AttackCount
+		};
+	}
+
+	public CoopBaseRealTime ToRealTime()
+	{
+		return new CoopBaseRealTime
+		{
+			BaseId = BaseId,
+			RemainingHp = RemainingHp,
+			RemainingDefenses = RemainingDefenses,
+			AttackCount = AttackCount
+		};
+	}
+}
+
+public class CoopBaseRealTime
+{
+	public int BaseId { get; set; }
+
+	public int RemainingHp { get; set; }
+
+	public int RemainingDefenses { get; set; }
+
+	public int AttackCount { get; set; }
+
+	public byte[] Encode
+	{
+		get
+		{
+			List<byte> list = new List<byte>();
+			list.AddInt(BaseId);
+			list.AddInt(RemainingHp);
+			list.AddInt(RemainingDefenses);
+			list.AddInt(AttackCount);
+			return list.ToArray();
+		}
+	}
+}
+
+public class CoopMissionState
+{
+	public int MissionId = -1;
+
+	public int StartTime;
+
+	public int State;
+
+	public int EndTime;
+
+	public int Difficulty;
+
+	public int IntelCost;
+
+	public int StartedMissions;
+
+	public int LastStartedMissionId = -1;
+
+	public int MostStartedMissionId = -1;
+
+	public int TotalAmountOfStartedMissions;
+
+	public bool SummaryReported;
+
+	public List<CoopBase> Bases = new List<CoopBase>();
+
+	[JsonIgnore]
+	public int RemainingSecs => Math.Max(0, EndTime - (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+}
+
+internal static class CoopMissionCatalog
+{
+	private static readonly object _lock = new object();
+
+	// Per-operation attackable tile counts. Groups follow the live map (2/3/4/5/6)
+	// and the last four ops are 6 each so all 24 operations total 104 tiles.
+	private static readonly int[] BaseCountByMission =
+	{
+		2, 2, 2, 2,
+		3, 3, 3, 3,
+		4, 4, 4, 4,
+		5, 5, 5, 5,
+		6, 6, 6, 6,
+		6, 6, 6, 6
+	};
+
+	// 5-player Task Force intel costs from the live operation table.
+	private static readonly int[] IntelCostByMission =
+	{
+		8, 11, 14, 18,
+		23, 27, 32, 36,
+		41, 47, 53, 60,
+		68, 75, 84, 93,
+		102, 114, 126, 138,
+		153, 171, 186, 195
+	};
+
+	private static List<CoopMissionConfiguration> _configurations;
+
+	private static List<Npcs> _coopNpcs;
+
+	private static Dictionary<int, string> _levelJsonByNpcId;
+
+	public static int MissionCount => BaseCountByMission.Length;
+
+	public static int TotalTileCount
+	{
+		get
+		{
+			int total = 0;
+			for (int i = 0; i < BaseCountByMission.Length; i++)
+			{
+				total += BaseCountByMission[i];
+			}
+			return total;
+		}
+	}
+
+	public static List<CoopMissionConfiguration> GetConfigurations()
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			return _configurations.Select((CoopMissionConfiguration c) => new CoopMissionConfiguration(c.MissionId, c.Difficulty, c.RequiredBuildingCount)).ToList();
+		}
+	}
+
+	public static CoopMissionConfiguration GetConfiguration(int missionId)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			return _configurations.FirstOrDefault((CoopMissionConfiguration c) => c.MissionId == missionId);
+		}
+	}
+
+	public static int GetIntelCost(int missionId)
+	{
+		if (missionId < 1 || missionId > IntelCostByMission.Length)
+		{
+			return 0;
+		}
+		return IntelCostByMission[missionId - 1];
+	}
+
+	public static List<CoopBase> CreateBases()
+	{
+		return CreateBases(1);
+	}
+
+	public static List<CoopBase> CreateBases(int missionId)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			List<CoopBase> bases = new List<CoopBase>();
+			if (_coopNpcs == null || _coopNpcs.Count == 0 || missionId < 1 || missionId > BaseCountByMission.Length)
+			{
+				return bases;
+			}
+			int offset = 0;
+			for (int i = 0; i < missionId - 1; i++)
+			{
+				offset += BaseCountByMission[i];
+			}
+			int count = BaseCountByMission[missionId - 1];
+			for (int slot = 0; slot < count; slot++)
+			{
+				Npcs npc = _coopNpcs[(offset + slot) % _coopNpcs.Count];
+				int defenses = Math.Max(1, npc.DefenseValue);
+				bases.Add(new CoopBase
+				{
+					BaseId = slot + 1,
+					TileIndex = slot + 1,
+					NpcGlobalId = npc.Id,
+					Name = string.IsNullOrEmpty(npc.TID) ? npc.Name : npc.TID,
+					LevelJson = ReadLevelJson(npc.LevelFile),
+					LevelFile = npc.LevelFile ?? "",
+					State = 0,
+					RemainingHpPercent = 100,
+					SabotageCount = 0,
+					Note = "",
+					NoteEditorName = "",
+					RemainingHp = defenses * 100,
+					RemainingDefenses = defenses,
+					AttackCount = 0
+				});
+			}
+			return bases;
+		}
+	}
+
+	public static int ResolveBaseIndex(List<CoopBase> bases, int baseIndex)
+	{
+		if (bases == null || bases.Count == 0)
+		{
+			return -1;
+		}
+		int byId = bases.FindIndex((CoopBase b) => b.BaseId == baseIndex);
+		if (byId >= 0)
+		{
+			return byId;
+		}
+		int byTile = bases.FindIndex((CoopBase b) => b.TileIndex == baseIndex);
+		if (byTile >= 0)
+		{
+			return byTile;
+		}
+		if (baseIndex >= 0 && baseIndex < bases.Count)
+		{
+			return baseIndex;
+		}
+		if (baseIndex > 0 && baseIndex - 1 < bases.Count)
+		{
+			return baseIndex - 1;
+		}
+		return -1;
+	}
+
+	public static string GetLevelJson(int baseId)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			if (_levelJsonByNpcId != null && _levelJsonByNpcId.TryGetValue(baseId, out string json))
+			{
+				return json;
+			}
+			return "";
+		}
+	}
+
+	public static string GetLevelJson(CoopBase coopBase)
+	{
+		if (coopBase == null)
+		{
+			return "";
+		}
+		if (!string.IsNullOrEmpty(coopBase.LevelJson))
+		{
+			return coopBase.LevelJson;
+		}
+		string byNpc = GetLevelJson(coopBase.NpcGlobalId);
+		if (!string.IsNullOrEmpty(byNpc))
+		{
+			return byNpc;
+		}
+		return GetLevelJson(coopBase.BaseId);
+	}
+
+	private static void EnsureLoaded()
+	{
+		if (_configurations != null && _coopNpcs != null)
+		{
+			return;
+		}
+		List<CoopMissionConfiguration> configs = new List<CoopMissionConfiguration>();
+		List<Npcs> coopNpcs = new List<Npcs>();
+		Dictionary<int, string> jsonById = new Dictionary<int, string>();
+		try
+		{
+			var table = CSVManager.Tables?.Get(17);
+			if (table != null)
+			{
+				foreach (Data data in table.Datas)
+				{
+					if (data is not Npcs npc || !npc.IsCoop)
+					{
+						continue;
+					}
+					coopNpcs.Add(npc);
+					jsonById[npc.Id] = ReadLevelJson(npc.LevelFile);
+				}
+			}
+			for (int missionId = 1; missionId <= BaseCountByMission.Length; missionId++)
+			{
+				int difficulty = Math.Min(4, (missionId - 1) / 4);
+				int requiredBuildings = Math.Max(1, BaseCountByMission[missionId - 1] * 10);
+				configs.Add(new CoopMissionConfiguration(missionId, difficulty, requiredBuildings));
+			}
+			Logger.Write($"[Alliance] coop catalog: {configs.Count} operations, {coopNpcs.Count} unique power bases, {TotalTileCount} map tiles");
+		}
+		catch (Exception ex)
+		{
+			Logger.WriteError("[Alliance] failed to build coop catalog: " + ex.Message);
+		}
+		_configurations = configs;
+		_coopNpcs = coopNpcs;
+		_levelJsonByNpcId = jsonById;
+	}
+
+	private static string ReadLevelJson(string levelFile)
+	{
+		if (string.IsNullOrWhiteSpace(levelFile))
+		{
+			return "";
+		}
+		try
+		{
+			string path = Path.Combine("Gamefiles", levelFile);
+			return File.Exists(path) ? File.ReadAllText(path) : "";
+		}
+		catch (Exception ex)
+		{
+			Logger.WriteDebug("[Alliance] failed to read coop level file " + levelFile + ": " + ex.Message);
+			return "";
+		}
+	}
+}

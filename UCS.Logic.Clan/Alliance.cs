@@ -1,0 +1,517 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using UCS.Core;
+using UCS.Helpers.List;
+
+namespace UCS.Logic.Clan;
+
+public class AllianceMember
+{
+	public long AvatarId;
+	public string Name = "";
+	public int Role = 1;   // 1 MEMBER, 2 LEADER, 3 OFFICER, 4 COLEADER
+	public int Score;
+	public int Level;
+}
+
+public class Alliance
+{
+	public long AllianceId;
+	public string AllianceName = "";
+	public string AllianceCode = "";
+	public string AllianceDescription = "";
+	public int AllianceType;        // 0 = open (anyone can join)
+	public int AllianceBadge;
+	public int RequiredScore;
+	public bool ChatFilterOn;
+	public int Score;
+	public int MaxMembers = 50;
+	public List<AllianceMember> Members = new List<AllianceMember>();
+	public List<long> PendingRequests = new List<long>();
+	public CoopMissionState CoopMission { get; set; } = new CoopMissionState();
+
+	[JsonIgnore]
+	public int NumberOfMembers => Members.Count;
+
+	public AllianceMember GetMember(long avatarId) => Members.FirstOrDefault((AllianceMember m) => m.AvatarId == avatarId);
+
+	public AllianceMember Leader => Members.FirstOrDefault((AllianceMember m) => m.Role == 2) ?? Members.FirstOrDefault();
+
+	// Refresh Level and Score for all members from in-memory player data.
+	// Call before encoding to ensure fresh stats.
+	public void RefreshMemberStats()
+	{
+		foreach (AllianceMember m in Members.ToList())
+		{
+			bool refreshed = false;
+			if (ResourcesManager.m_vInMemoryLevels.TryGetValue(m.AvatarId, out Level lvl))
+			{
+				m.Name = lvl.Avatar.AvatarName ?? m.Name;
+				m.Level = lvl.Avatar.AvatarLevel < 1 ? 1 : lvl.Avatar.AvatarLevel;
+				m.Score = lvl.Avatar.m_vScore;
+				refreshed = true;
+			}
+			else
+			{
+				refreshed = TryHydrateFromSave(m);
+			}
+
+			if (!refreshed)
+			{
+				m.Name = m.Name ?? "";
+				if (m.Level < 1)
+				{
+					m.Level = 1;
+				}
+			}
+		}
+	}
+
+	private static bool TryHydrateFromSave(AllianceMember member)
+	{
+		try
+		{
+			string savePath = Path.Combine("Saves", "pp", $"{member.AvatarId}.json");
+			if (!File.Exists(savePath))
+			{
+				string exeSavePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Saves", "pp", $"{member.AvatarId}.json");
+				if (File.Exists(exeSavePath))
+				{
+					savePath = exeSavePath;
+				}
+			}
+			if (!File.Exists(savePath))
+			{
+				return false;
+			}
+
+			var jObject = JObject.Parse(File.ReadAllText(savePath));
+			if (string.IsNullOrWhiteSpace(member.Name))
+			{
+				string name = jObject.Value<string>("PlayerName") ?? jObject.Value<string>("avatar_name");
+				if (!string.IsNullOrWhiteSpace(name))
+				{
+					member.Name = name;
+				}
+			}
+
+			int? level = jObject.Value<int?>("Level") ?? jObject.Value<int?>("avatar_level");
+			if (level.HasValue && level.Value > 0)
+			{
+				member.Level = level.Value;
+			}
+
+			int? score = jObject.Value<int?>("VictoryPoint") ?? jObject.Value<int?>("avatar_trophies");
+			if (score.HasValue)
+			{
+				member.Score = score.Value;
+			}
+
+			return true;
+		}
+		catch (Exception ex)
+		{
+			Logger.Write($"[Alliance] Failed to hydrate member {member.AvatarId} from Saves/pp: {ex.Message}");
+			return false;
+		}
+	}
+}
+
+// In-memory registry with simple JSON persistence (Config/alliances.json) so Task
+// Forces survive server restarts. Authoritative store for all alliance ops.
+public static class AllianceManager
+{
+	private static readonly string StorePath;
+
+	static AllianceManager()
+	{
+		string exeDirPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Config", "alliances.json");
+		string cwdPath = Path.Combine(Directory.GetCurrentDirectory(), "Config", "alliances.json");
+		StorePath = File.Exists(exeDirPath) ? exeDirPath : cwdPath;
+		Logger.Write($"[Alliance] resolved store path: {StorePath}");
+	}
+
+	private static readonly object _lock = new object();
+	private static Dictionary<long, Alliance> _alliances;
+	private static long _seed = 1L;
+
+	private static void EnsureLoaded()
+	{
+		if (_alliances != null)
+		{
+			return;
+		}
+		_alliances = new Dictionary<long, Alliance>();
+		try
+		{
+			if (File.Exists(StorePath))
+			{
+				List<Alliance> list = JsonConvert.DeserializeObject<List<Alliance>>(File.ReadAllText(StorePath));
+				if (list != null)
+				{
+					foreach (Alliance a in list)
+					{
+						_alliances[a.AllianceId] = a;
+						if (a.AllianceId >= _seed)
+						{
+							_seed = a.AllianceId + 1;
+						}
+					}
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			Logger.Write($"[Alliance] failed to load '{StorePath}': {ex}");
+		}
+	}
+
+	private static void Save()
+	{
+		try
+		{
+			string directory = Path.GetDirectoryName(StorePath);
+			if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+			{
+				Directory.CreateDirectory(directory);
+			}
+			File.WriteAllText(StorePath, JsonConvert.SerializeObject(_alliances.Values.ToList(), Formatting.Indented));
+		}
+		catch (Exception ex)
+		{
+			Logger.Write($"[Alliance] failed to save '{StorePath}': {ex}");
+		}
+	}
+
+	public static Alliance Create(string name, string description, int type, int badge, int requiredScore, bool chatFilterOn, AllianceMember founder)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			Alliance a = new Alliance
+			{
+				AllianceId = _seed++,
+				AllianceName = name ?? "",
+				AllianceCode = name ?? "",
+				AllianceDescription = description ?? "",
+				AllianceType = type,
+				AllianceBadge = badge,
+				RequiredScore = requiredScore,
+				ChatFilterOn = chatFilterOn
+			};
+			founder.Role = 2; // LEADER
+			a.Members.Add(founder);
+			_alliances[a.AllianceId] = a;
+			Save();
+			return a;
+		}
+	}
+
+	public static Alliance Get(long id)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			return _alliances.TryGetValue(id, out Alliance a) ? a : null;
+		}
+	}
+
+	public static List<Alliance> All()
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			return _alliances.Values.ToList();
+		}
+	}
+
+	// The alliance the avatar currently belongs to per the authoritative roster, or
+	// null. Used to restore membership on login: the avatar save can go stale (kicked,
+	// promoted, or disbanded while offline) and historically didn't persist AllianceId.
+	public static Alliance FindByMember(long avatarId)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			return _alliances.Values.FirstOrDefault((Alliance a) => a.GetMember(avatarId) != null);
+		}
+	}
+
+	public static List<Alliance> Search(string nameFilter)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			if (string.IsNullOrEmpty(nameFilter))
+			{
+				return _alliances.Values.ToList();
+			}
+			return _alliances.Values.Where((Alliance a) => a.AllianceName != null && a.AllianceName.ToLower().Contains(nameFilter.ToLower())).ToList();
+		}
+	}
+
+	public static void Join(Alliance a, AllianceMember m)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			if (a.GetMember(m.AvatarId) == null)
+			{
+				m.Role = 1; // MEMBER
+				a.Members.Add(m);
+				Save();
+			}
+		}
+	}
+
+	// Removes a member; if the alliance becomes empty it is disbanded; if the leader
+	// left, the next member is promoted. Returns true if removed.
+	public static bool RemoveMember(Alliance a, long avatarId)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			AllianceMember m = a.GetMember(avatarId);
+			if (m == null)
+			{
+				return false;
+			}
+			bool wasLeader = m.Role == 2;
+			a.Members.Remove(m);
+			if (a.Members.Count == 0)
+			{
+				_alliances.Remove(a.AllianceId);
+			}
+			else if (wasLeader)
+			{
+				a.Members[0].Role = 2;
+			}
+			Save();
+			return true;
+		}
+	}
+
+	public static void SetRole(Alliance a, long avatarId, int role)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			AllianceMember m = a.GetMember(avatarId);
+			if (m != null)
+			{
+				m.Role = role;
+				Save();
+			}
+		}
+	}
+
+	public static void AddRequest(Alliance a, long avatarId)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			if (a.GetMember(avatarId) == null && !a.PendingRequests.Contains(avatarId))
+			{
+				a.PendingRequests.Add(avatarId);
+				Save();
+			}
+		}
+	}
+
+	// Returns true if avatarId had a pending request (now removed). Caller adds the member.
+	public static bool TakeRequest(Alliance a, long avatarId)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			bool had = a.PendingRequests.Remove(avatarId);
+			if (had)
+			{
+				Save();
+			}
+			return had;
+		}
+	}
+
+	public static void UpdateSettings(Alliance a, string description, int badge, int type, int requiredScore, bool chatFilterOn)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			a.AllianceDescription = description ?? "";
+			a.AllianceBadge = badge;
+			a.AllianceType = type;
+			a.RequiredScore = requiredScore;
+			a.ChatFilterOn = chatFilterOn;
+			Save();
+		}
+	}
+
+	public static List<CoopMissionConfiguration> GetCoopMissionConfigurations()
+	{
+		return CoopMissionCatalog.GetConfigurations();
+	}
+
+	public static bool TryStartCoopMission(long allianceId, int missionId, out Alliance alliance, out string failureReason)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			alliance = null;
+			failureReason = null;
+			if (_alliances == null || !_alliances.TryGetValue(allianceId, out alliance))
+			{
+				failureReason = "alliance_not_found";
+				return false;
+			}
+			CoopMissionConfiguration config = CoopMissionCatalog.GetConfiguration(missionId);
+			if (config == null)
+			{
+				failureReason = "mission_not_found";
+				return false;
+			}
+			int now = (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+			if (alliance.CoopMission != null && alliance.CoopMission.State == 1 && alliance.CoopMission.EndTime > now)
+			{
+				failureReason = "mission_active";
+				return false;
+			}
+			alliance.CoopMission ??= new CoopMissionState();
+			alliance.CoopMission.MissionId = config.MissionId;
+			alliance.CoopMission.StartTime = now;
+			alliance.CoopMission.State = 1;
+			alliance.CoopMission.EndTime = now + 86400;
+			alliance.CoopMission.Difficulty = config.Difficulty;
+			alliance.CoopMission.IntelCost = CoopMissionCatalog.GetIntelCost(config.MissionId);
+			alliance.CoopMission.StartedMissions = 1;
+			alliance.CoopMission.LastStartedMissionId = config.MissionId;
+			alliance.CoopMission.MostStartedMissionId = config.MissionId;
+			alliance.CoopMission.TotalAmountOfStartedMissions++;
+			alliance.CoopMission.SummaryReported = false;
+			alliance.CoopMission.Bases = CoopMissionCatalog.CreateBases(config.MissionId);
+			Save();
+			return true;
+		}
+	}
+
+	public static bool TryGetCoopBase(long allianceId, int baseIndex, out Alliance alliance, out CoopBase coopBase)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			alliance = null;
+			coopBase = null;
+			if (_alliances == null || !_alliances.TryGetValue(allianceId, out alliance))
+			{
+				return false;
+			}
+			if (alliance.CoopMission == null || alliance.CoopMission.Bases == null || alliance.CoopMission.Bases.Count == 0)
+			{
+				return false;
+			}
+			int resolved = CoopMissionCatalog.ResolveBaseIndex(alliance.CoopMission.Bases, baseIndex);
+			if (resolved < 0 || resolved >= alliance.CoopMission.Bases.Count)
+			{
+				return false;
+			}
+			coopBase = alliance.CoopMission.Bases[resolved];
+			if (coopBase != null && string.IsNullOrEmpty(coopBase.LevelJson))
+			{
+				coopBase.LevelJson = CoopMissionCatalog.GetLevelJson(coopBase);
+			}
+			return coopBase != null;
+		}
+	}
+
+	public static bool TryUpdateCoopBaseNote(long allianceId, int baseIndex, string note, string editorName, out Alliance alliance, out CoopBase coopBase)
+	{
+		lock (_lock)
+		{
+			if (!TryGetCoopBase(allianceId, baseIndex, out alliance, out coopBase))
+			{
+				return false;
+			}
+			coopBase.Note = note ?? "";
+			coopBase.NoteEditorName = editorName ?? "";
+			if (coopBase.State < 0)
+			{
+				coopBase.State = 0;
+			}
+			Save();
+			return true;
+		}
+	}
+
+	public static bool TryRegisterCoopAttack(long allianceId, int baseIndex, out Alliance alliance, out CoopBase coopBase)
+	{
+		lock (_lock)
+		{
+			if (!TryGetCoopBase(allianceId, baseIndex, out alliance, out coopBase))
+			{
+				return false;
+			}
+			coopBase.AttackCount++;
+			coopBase.State = 1;
+			coopBase.RemainingDefenses = Math.Max(0, coopBase.RemainingDefenses - 1);
+			coopBase.RemainingHpPercent = Math.Max(0, coopBase.RemainingHpPercent - 10);
+			coopBase.RemainingHp = Math.Max(0, coopBase.RemainingHp - 100);
+			if (coopBase.RemainingHpPercent == 0 || coopBase.RemainingHp == 0)
+			{
+				coopBase.State = 2;
+			}
+			alliance.CoopMission.StartedMissions = Math.Max(alliance.CoopMission.StartedMissions, 1);
+			alliance.CoopMission.State = coopBase.State == 2 ? 2 : 1;
+			Save();
+			return true;
+		}
+	}
+
+	public static bool TryRegisterCoopSabotage(long allianceId, int baseIndex, out Alliance alliance, out CoopBase coopBase)
+	{
+		lock (_lock)
+		{
+			if (!TryGetCoopBase(allianceId, baseIndex, out alliance, out coopBase))
+			{
+				return false;
+			}
+			coopBase.SabotageCount++;
+			coopBase.State = 1;
+			coopBase.RemainingDefenses = Math.Max(0, coopBase.RemainingDefenses - 1);
+			coopBase.RemainingHpPercent = Math.Max(0, coopBase.RemainingHpPercent - 20);
+			coopBase.RemainingHp = Math.Max(0, coopBase.RemainingHp - 200);
+			if (coopBase.RemainingHpPercent == 0 || coopBase.RemainingHp == 0)
+			{
+				coopBase.State = 2;
+			}
+			alliance.CoopMission.StartedMissions = Math.Max(alliance.CoopMission.StartedMissions, 1);
+			alliance.CoopMission.State = coopBase.State == 2 ? 2 : 1;
+			Save();
+			return true;
+		}
+	}
+
+	public static bool TryMarkCoopSummaryReported(long allianceId, out Alliance alliance)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			alliance = null;
+			if (_alliances == null || !_alliances.TryGetValue(allianceId, out alliance))
+			{
+				return false;
+			}
+			alliance.CoopMission ??= new CoopMissionState();
+			if (alliance.CoopMission.SummaryReported)
+			{
+				return false;
+			}
+			alliance.CoopMission.SummaryReported = true;
+			Save();
+			return true;
+		}
+	}
+}

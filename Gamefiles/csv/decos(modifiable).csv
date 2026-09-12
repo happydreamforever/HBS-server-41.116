@@ -1,0 +1,306 @@
+Name,TID,InfoTID,SWF,ExportName,ExportNameConstruction,BuildCost,RequiredExpLevel,MaxCount,Width,Height,Icon,ExportNameBase,VillagerProbability,EventProbability
+String,String,String,String,String,String,String,int,int,int,int,String,String,int,int
+Cage,TID_ISLANDER_CAGE,TID_ISLANDER_CAGE,sc/in-game.sc,islander_cage,empty_state,100#100#100,,1,2,2,,empty_state,10,0
+Old Native Hut,TID_ISLANDER_HUT,TID_ISLANDER_HUT,sc/in-game.sc,islander_hut,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+New Native Hut1,TID_ISLANDER_HUT,TID_ISLANDER_HUT,sc/in-game.sc,damaged_hut_1,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+New Native Hut2,TID_ISLANDER_HUT,TID_ISLANDER_HUT,sc/in-game.sc,damaged_hut_2,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+New Native Hut3,TID_ISLANDER_HUT,TID_ISLANDER_HUT,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Burned Hut,TID_DAMAGED_HUT2,TID_ISLANDER_HUT,sc/in-game.sc,destroyed_hut_1,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Campfire,TID_CAMPFIRE,TID_CAMPFIRE,sc/in-game.sc,campfire,empty_state,100#100#100,,1,2,2,,empty_state,10,0
+Debris2,TID_DEBRIS,TID_DEBRIS,sc/in-game.sc,gen_destroyed_2_native,empty_state,100#100#100,,1,2,2,,empty_state,10,0
+Debris3,TID_DEBRIS,TID_DEBRIS,sc/in-game.sc,gen_destroyed_3_native,empty_state,100#100#100,,1,3,3,,empty_state,10,0
+Debris4,TID_DEBRIS,TID_DEBRIS,sc/in-game.sc,gen_destroyed_3_native,empty_state,100#100#100,,1,3,3,,empty_state,10,0
+Debris5,TID_DEBRIS,TID_DEBRIS,sc/in-game.sc,gen_destroyed_3_native,empty_state,100#100#100,,1,3,3,,empty_state,10,0
+Megacrab Standard,TID_MEGACRAB_STATUE,TID_MEGACRAB_STATUE_INFO,sc/in-game.sc,statue_crab_01,empty_state,0#0#0,,1,2,2,,reef_b_base_crates1,10,0
+,,,sc/in-game.sc,statue_crab_02,,,,,,,,,,
+,,,sc/in-game.sc,statue_crab_03,,,,,,,,,,
+Christmas_Tree,TID_XMAS_TREE,TID_XMAS_TREE_INFO,sc/in-game.sc,christmas_tree,empty_state,0#0#0,,1,3,3,,reef_b_base_3x3_ice_2,40,0
+No_Decos,TID_NO_DECOS,TID_NO_DECOS_INFO,sc/in-game.sc,icon_deco_locked,empty_state,0#0#0,,0,2,2,,empty_state,10,0
+Megacrab Birthday 1,TID_MEGABASE_BIRTHDAY_CRAB_WOOD_TROPHY,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Birthday 2,TID_MEGABASE_BIRTHDAY_CRAB_IRON_TROPHY,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Birthday 3,TID_MEGABASE_BIRTHDAY_CRAB_GOLD_TROPHY,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Birthday 4,TID_MEGABASE_BIRTHDAY_CRAB_DIAMOND_TROPHY,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 1,TID_MEGABASE_HASTY_CRAB_WOOD_TROPHY,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 2,TID_MEGABASE_HASTY_CRAB_IRON_TROPHY,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 3,TID_MEGABASE_HASTY_CRAB_GOLD_TROPHY,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 4,TID_MEGABASE_HASTY_CRAB_DIAMOND_TROPHY,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 1,TID_MEGABASE_WARRIOR_CRAB_WOOD_TROPHY,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 2,TID_MEGABASE_WARRIOR_CRAB_IRON_TROPHY,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 3,TID_MEGABASE_WARRIOR_CRAB_GOLD_TROPHY,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 4,TID_MEGABASE_WARRIOR_CRAB_DIAMOND_TROPHY,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 1,TID_MEGABASE_ICE_CRAB_WOOD_TROPHY,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 2,TID_MEGABASE_ICE_CRAB_IRON_TROPHY,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 3,TID_MEGABASE_ICE_CRAB_GOLD_TROPHY,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 4,TID_MEGABASE_ICE_CRAB_DIAMOND_TROPHY,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 1,TID_MEGABASE_FIRE_CRAB_WOOD_TROPHY,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 2,TID_MEGABASE_FIRE_CRAB_IRON_TROPHY,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 3,TID_MEGABASE_FIRE_CRAB_GOLD_TROPHY,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 4,TID_MEGABASE_FIRE_CRAB_DIAMOND_TROPHY,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 1,TID_MEGABASE_DEATH_CRAB_WOOD_TROPHY,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 2,TID_MEGABASE_DEATH_CRAB_IRON_TROPHY,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 3,TID_MEGABASE_DEATH_CRAB_GOLD_TROPHY,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 4,TID_MEGABASE_DEATH_CRAB_DIAMOND_TROPHY,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 1,TID_MEGABASE_GUNBOAT_CRAB_WOOD_TROPHY,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 2,TID_MEGABASE_GUNBOAT_CRAB_IRON_TROPHY,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 3,TID_MEGABASE_GUNBOAT_CRAB_GOLD_TROPHY,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 4,TID_MEGABASE_GUNBOAT_CRAB_DIAMOND_TROPHY,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 1,TID_MEGABASE_HALLOWEEN_CRAB_WOOD_TROPHY,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 2,TID_MEGABASE_HALLOWEEN_CRAB_IRON_TROPHY,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 3,TID_MEGABASE_HALLOWEEN_CRAB_GOLD_TROPHY,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 4,TID_MEGABASE_HALLOWEEN_CRAB_DIAMOND_TROPHY,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 1,TID_MEGABASE_PROTO_CRAB_WOOD_TROPHY,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 2,TID_MEGABASE_PROTO_CRAB_IRON_TROPHY,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 3,TID_MEGABASE_PROTO_CRAB_GOLD_TROPHY,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 4,TID_MEGABASE_PROTO_CRAB_DIAMOND_TROPHY,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Newyear 1,TID_MEGABASE_NEWYEAR_CRAB_WOOD_TROPHY,TID_MEGABASE_NEWYEAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_2019_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Newyear 2,TID_MEGABASE_NEWYEAR_CRAB_IRON_TROPHY,TID_MEGABASE_NEWYEAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_2019_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Newyear 3,TID_MEGABASE_NEWYEAR_CRAB_GOLD_TROPHY,TID_MEGABASE_NEWYEAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_2019_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Newyear 4,TID_MEGABASE_NEWYEAR_CRAB_DIAMOND_TROPHY,TID_MEGABASE_NEWYEAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_2019_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 1,TID_MEGABASE_VAMPIRE_CRAB_WOOD_TROPHY,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 2,TID_MEGABASE_VAMPIRE_CRAB_IRON_TROPHY,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 3,TID_MEGABASE_VAMPIRE_CRAB_GOLD_TROPHY,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 4,TID_MEGABASE_VAMPIRE_CRAB_DIAMOND_TROPHY,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Year of Pig 1,TID_MEGABASE_PIG_CRAB_WOOD_TROPHY,TID_MEGABASE_PIG_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_pig_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Year of Pig 2,TID_MEGABASE_PIG_CRAB_IRON_TROPHY,TID_MEGABASE_PIG_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_pig_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Year of Pig 3,TID_MEGABASE_PIG_CRAB_GOLD_TROPHY,TID_MEGABASE_PIG_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_pig_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Year of Pig 4,TID_MEGABASE_PIG_CRAB_DIAMOND_TROPHY,TID_MEGABASE_PIG_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_pig_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Buildings 1,TID_MEGABASE_BUILDING_CRAB_WOOD_TROPHY,TID_MEGACRAB_STATUE_INFO,sc/in-game.sc,statue_birthday_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Buildings 2,TID_MEGABASE_BUILDING_CRAB_IRON_TROPHY,TID_MEGACRAB_STATUE_INFO,sc/in-game.sc,statue_birthday_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Buildings 3,TID_MEGABASE_BUILDING_CRAB_GOLD_TROPHY,TID_MEGACRAB_STATUE_INFO,sc/in-game.sc,statue_birthday_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Buildings 4,TID_MEGABASE_BUILDING_CRAB_DIAMOND_TROPHY,TID_MEGACRAB_STATUE_INFO,sc/in-game.sc,statue_birthday_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 1,TID_MEGABASE_LUNAR_CRAB_WOOD_TROPHY,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 2,TID_MEGABASE_LUNAR_CRAB_IRON_TROPHY,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 3,TID_MEGABASE_LUNAR_CRAB_GOLD_TROPHY,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 4,TID_MEGABASE_LUNAR_CRAB_DIAMOND_TROPHY,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 5,TID_MEGABASE_LUNAR_CRAB_LEGENDARY_TROPHY,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 6,TID_MEGABASE_LUNAR_CRAB_LEGENDARY_TROPHY_2,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 7,TID_MEGABASE_LUNAR_CRAB_LEGENDARY_TROPHY_3,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 8,TID_MEGABASE_LUNAR_CRAB_LEGENDARY_TROPHY_4,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 9,TID_MEGABASE_LUNAR_CRAB_LEGENDARY_TROPHY_5,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 10,TID_MEGABASE_LUNAR_CRAB_LEGENDARY_TROPHY_6,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 11,TID_MEGABASE_LUNAR_CRAB_LEGENDARY_TROPHY_7,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 12,TID_MEGABASE_LUNAR_CRAB_LEGENDARY_TROPHY_8,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 13,TID_MEGABASE_LUNAR_CRAB_LEGENDARY_TROPHY_9,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 14,TID_MEGABASE_LUNAR_CRAB_LEGENDARY_TROPHY_10,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 15,TID_MEGABASE_LUNAR_CRAB_LEGENDARY_TROPHY_11,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lunar New Year 16,TID_MEGABASE_LUNAR_CRAB_LEGENDARY_TROPHY_12,TID_MEGABASE_LUNAR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_lunar_new_year_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 1,TID_MEGABASE_FIREWORKS_CRAB_WOOD_TROPHY,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 2,TID_MEGABASE_FIREWORKS_CRAB_IRON_TROPHY,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 3,TID_MEGABASE_FIREWORKS_CRAB_GOLD_TROPHY,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 4,TID_MEGABASE_FIREWORKS_CRAB_DIAMOND_TROPHY,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 5,TID_MEGABASE_FIREWORKS_CRAB_LEGENDARY_TROPHY,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 6,TID_MEGABASE_FIREWORKS_CRAB_LEGENDARY_TROPHY_2,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 7,TID_MEGABASE_FIREWORKS_CRAB_LEGENDARY_TROPHY_3,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 8,TID_MEGABASE_FIREWORKS_CRAB_LEGENDARY_TROPHY_4,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 9,TID_MEGABASE_FIREWORKS_CRAB_LEGENDARY_TROPHY_5,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 10,TID_MEGABASE_FIREWORKS_CRAB_LEGENDARY_TROPHY_6,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 11,TID_MEGABASE_FIREWORKS_CRAB_LEGENDARY_TROPHY_7,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 12,TID_MEGABASE_FIREWORKS_CRAB_LEGENDARY_TROPHY_8,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 13,TID_MEGABASE_FIREWORKS_CRAB_LEGENDARY_TROPHY_9,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 14,TID_MEGABASE_FIREWORKS_CRAB_LEGENDARY_TROPHY_10,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 15,TID_MEGABASE_FIREWORKS_CRAB_LEGENDARY_TROPHY_11,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Fireworks 16,TID_MEGABASE_FIREWORKS_CRAB_LEGENDARY_TROPHY_12,TID_MEGABASE_FIREWORKS_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_newyear_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Birthday 5,TID_MEGABASE_BIRTHDAY_CRAB_LEGENDARY_TROPHY,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Birthday 6,TID_MEGABASE_BIRTHDAY_CRAB_LEGENDARY_TROPHY_2,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Birthday 7,TID_MEGABASE_BIRTHDAY_CRAB_LEGENDARY_TROPHY_3,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Birthday 8,TID_MEGABASE_BIRTHDAY_CRAB_LEGENDARY_TROPHY_4,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Birthday 9,TID_MEGABASE_BIRTHDAY_CRAB_LEGENDARY_TROPHY_5,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Birthday 10,TID_MEGABASE_BIRTHDAY_CRAB_LEGENDARY_TROPHY_6,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Birthday 11,TID_MEGABASE_BIRTHDAY_CRAB_LEGENDARY_TROPHY_7,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Birthday 12,TID_MEGABASE_BIRTHDAY_CRAB_LEGENDARY_TROPHY_8,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Birthday 13,TID_MEGABASE_BIRTHDAY_CRAB_LEGENDARY_TROPHY_9,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Birthday 14,TID_MEGABASE_BIRTHDAY_CRAB_LEGENDARY_TROPHY_10,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Birthday 15,TID_MEGABASE_BIRTHDAY_CRAB_LEGENDARY_TROPHY_11,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Birthday 16,TID_MEGABASE_BIRTHDAY_CRAB_LEGENDARY_TROPHY_12,TID_MEGABASE_BIRTHDAY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_birthday_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 5,TID_MEGABASE_HASTY_CRAB_LEGENDARY_TROPHY,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 6,TID_MEGABASE_HASTY_CRAB_LEGENDARY_TROPHY_2,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 7,TID_MEGABASE_HASTY_CRAB_LEGENDARY_TROPHY_3,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 8,TID_MEGABASE_HASTY_CRAB_LEGENDARY_TROPHY_4,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 9,TID_MEGABASE_HASTY_CRAB_LEGENDARY_TROPHY_5,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 10,TID_MEGABASE_HASTY_CRAB_LEGENDARY_TROPHY_6,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 11,TID_MEGABASE_HASTY_CRAB_LEGENDARY_TROPHY_7,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 12,TID_MEGABASE_HASTY_CRAB_LEGENDARY_TROPHY_8,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 13,TID_MEGABASE_HASTY_CRAB_LEGENDARY_TROPHY_9,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 14,TID_MEGABASE_HASTY_CRAB_LEGENDARY_TROPHY_10,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 15,TID_MEGABASE_HASTY_CRAB_LEGENDARY_TROPHY_11,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Hasty 16,TID_MEGABASE_HASTY_CRAB_LEGENDARY_TROPHY_12,TID_MEGABASE_HASTY_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_haste_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 5,TID_MEGABASE_WARRIOR_CRAB_LEGENDARY_TROPHY,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 6,TID_MEGABASE_WARRIOR_CRAB_LEGENDARY_TROPHY_2,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 7,TID_MEGABASE_WARRIOR_CRAB_LEGENDARY_TROPHY_3,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 8,TID_MEGABASE_WARRIOR_CRAB_LEGENDARY_TROPHY_4,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 9,TID_MEGABASE_WARRIOR_CRAB_LEGENDARY_TROPHY_5,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 10,TID_MEGABASE_WARRIOR_CRAB_LEGENDARY_TROPHY_6,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 11,TID_MEGABASE_WARRIOR_CRAB_LEGENDARY_TROPHY_7,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 12,TID_MEGABASE_WARRIOR_CRAB_LEGENDARY_TROPHY_8,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 13,TID_MEGABASE_WARRIOR_CRAB_LEGENDARY_TROPHY_9,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 14,TID_MEGABASE_WARRIOR_CRAB_LEGENDARY_TROPHY_10,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 15,TID_MEGABASE_WARRIOR_CRAB_LEGENDARY_TROPHY_11,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Jungle 16,TID_MEGABASE_WARRIOR_CRAB_LEGENDARY_TROPHY_12,TID_MEGABASE_WARRIOR_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warrior_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 5,TID_MEGABASE_ICE_CRAB_LEGENDARY_TROPHY,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 6,TID_MEGABASE_ICE_CRAB_LEGENDARY_TROPHY_2,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 7,TID_MEGABASE_ICE_CRAB_LEGENDARY_TROPHY_3,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 8,TID_MEGABASE_ICE_CRAB_LEGENDARY_TROPHY_4,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 9,TID_MEGABASE_ICE_CRAB_LEGENDARY_TROPHY_5,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 10,TID_MEGABASE_ICE_CRAB_LEGENDARY_TROPHY_6,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 11,TID_MEGABASE_ICE_CRAB_LEGENDARY_TROPHY_7,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 12,TID_MEGABASE_ICE_CRAB_LEGENDARY_TROPHY_8,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 13,TID_MEGABASE_ICE_CRAB_LEGENDARY_TROPHY_9,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 14,TID_MEGABASE_ICE_CRAB_LEGENDARY_TROPHY_10,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 15,TID_MEGABASE_ICE_CRAB_LEGENDARY_TROPHY_11,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Ice 16,TID_MEGABASE_ICE_CRAB_LEGENDARY_TROPHY_12,TID_MEGABASE_ICE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_ice_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 5,TID_MEGABASE_FIRE_CRAB_LEGENDARY_TROPHY,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 6,TID_MEGABASE_FIRE_CRAB_LEGENDARY_TROPHY_2,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 7,TID_MEGABASE_FIRE_CRAB_LEGENDARY_TROPHY_3,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 8,TID_MEGABASE_FIRE_CRAB_LEGENDARY_TROPHY_4,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 9,TID_MEGABASE_FIRE_CRAB_LEGENDARY_TROPHY_5,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 10,TID_MEGABASE_FIRE_CRAB_LEGENDARY_TROPHY_6,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 11,TID_MEGABASE_FIRE_CRAB_LEGENDARY_TROPHY_7,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 12,TID_MEGABASE_FIRE_CRAB_LEGENDARY_TROPHY_8,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 13,TID_MEGABASE_FIRE_CRAB_LEGENDARY_TROPHY_9,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 14,TID_MEGABASE_FIRE_CRAB_LEGENDARY_TROPHY_10,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 15,TID_MEGABASE_FIRE_CRAB_LEGENDARY_TROPHY_11,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Flaming 16,TID_MEGABASE_FIRE_CRAB_LEGENDARY_TROPHY_12,TID_MEGABASE_FIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_fire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 5,TID_MEGABASE_DEATH_CRAB_LEGENDARY_TROPHY,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 6,TID_MEGABASE_DEATH_CRAB_LEGENDARY_TROPHY_2,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 7,TID_MEGABASE_DEATH_CRAB_LEGENDARY_TROPHY_3,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 8,TID_MEGABASE_DEATH_CRAB_LEGENDARY_TROPHY_4,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 9,TID_MEGABASE_DEATH_CRAB_LEGENDARY_TROPHY_5,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 10,TID_MEGABASE_DEATH_CRAB_LEGENDARY_TROPHY_6,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 11,TID_MEGABASE_DEATH_CRAB_LEGENDARY_TROPHY_7,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 12,TID_MEGABASE_DEATH_CRAB_LEGENDARY_TROPHY_8,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 13,TID_MEGABASE_DEATH_CRAB_LEGENDARY_TROPHY_9,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 14,TID_MEGABASE_DEATH_CRAB_LEGENDARY_TROPHY_10,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 15,TID_MEGABASE_DEATH_CRAB_LEGENDARY_TROPHY_11,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Death 16,TID_MEGABASE_DEATH_CRAB_LEGENDARY_TROPHY_12,TID_MEGABASE_DEATH_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_crab_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 5,TID_MEGABASE_GUNBOAT_CRAB_LEGENDARY_TROPHY,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 6,TID_MEGABASE_GUNBOAT_CRAB_LEGENDARY_TROPHY_2,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 7,TID_MEGABASE_GUNBOAT_CRAB_LEGENDARY_TROPHY_3,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 8,TID_MEGABASE_GUNBOAT_CRAB_LEGENDARY_TROPHY_4,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 9,TID_MEGABASE_GUNBOAT_CRAB_LEGENDARY_TROPHY_5,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 10,TID_MEGABASE_GUNBOAT_CRAB_LEGENDARY_TROPHY_6,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 11,TID_MEGABASE_GUNBOAT_CRAB_LEGENDARY_TROPHY_7,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 12,TID_MEGABASE_GUNBOAT_CRAB_LEGENDARY_TROPHY_8,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 13,TID_MEGABASE_GUNBOAT_CRAB_LEGENDARY_TROPHY_9,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 14,TID_MEGABASE_GUNBOAT_CRAB_LEGENDARY_TROPHY_10,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 15,TID_MEGABASE_GUNBOAT_CRAB_LEGENDARY_TROPHY_11,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Energy 16,TID_MEGABASE_GUNBOAT_CRAB_LEGENDARY_TROPHY_12,TID_MEGABASE_GUNBOAT_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_gunboat_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 5,TID_MEGABASE_HALLOWEEN_CRAB_LEGENDARY_TROPHY,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 6,TID_MEGABASE_HALLOWEEN_CRAB_LEGENDARY_TROPHY_2,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 7,TID_MEGABASE_HALLOWEEN_CRAB_LEGENDARY_TROPHY_3,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 8,TID_MEGABASE_HALLOWEEN_CRAB_LEGENDARY_TROPHY_4,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 9,TID_MEGABASE_HALLOWEEN_CRAB_LEGENDARY_TROPHY_5,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 10,TID_MEGABASE_HALLOWEEN_CRAB_LEGENDARY_TROPHY_6,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 11,TID_MEGABASE_HALLOWEEN_CRAB_LEGENDARY_TROPHY_7,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 12,TID_MEGABASE_HALLOWEEN_CRAB_LEGENDARY_TROPHY_8,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 13,TID_MEGABASE_HALLOWEEN_CRAB_LEGENDARY_TROPHY_9,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 14,TID_MEGABASE_HALLOWEEN_CRAB_LEGENDARY_TROPHY_10,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 15,TID_MEGABASE_HALLOWEEN_CRAB_LEGENDARY_TROPHY_11,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Halloween 16,TID_MEGABASE_HALLOWEEN_CRAB_LEGENDARY_TROPHY_12,TID_MEGABASE_HALLOWEEN_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_halloween_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 5,TID_MEGABASE_PROTO_CRAB_LEGENDARY_TROPHY,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 6,TID_MEGABASE_PROTO_CRAB_LEGENDARY_TROPHY_2,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 7,TID_MEGABASE_PROTO_CRAB_LEGENDARY_TROPHY_3,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 8,TID_MEGABASE_PROTO_CRAB_LEGENDARY_TROPHY_4,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 9,TID_MEGABASE_PROTO_CRAB_LEGENDARY_TROPHY_5,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 10,TID_MEGABASE_PROTO_CRAB_LEGENDARY_TROPHY_6,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 11,TID_MEGABASE_PROTO_CRAB_LEGENDARY_TROPHY_7,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 12,TID_MEGABASE_PROTO_CRAB_LEGENDARY_TROPHY_8,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 13,TID_MEGABASE_PROTO_CRAB_LEGENDARY_TROPHY_9,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 14,TID_MEGABASE_PROTO_CRAB_LEGENDARY_TROPHY_10,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 15,TID_MEGABASE_PROTO_CRAB_LEGENDARY_TROPHY_11,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Proto 16,TID_MEGABASE_PROTO_CRAB_LEGENDARY_TROPHY_12,TID_MEGABASE_PROTO_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_proto_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 5,TID_MEGABASE_VAMPIRE_CRAB_LEGENDARY_TROPHY,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 6,TID_MEGABASE_VAMPIRE_CRAB_LEGENDARY_TROPHY_2,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 7,TID_MEGABASE_VAMPIRE_CRAB_LEGENDARY_TROPHY_3,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 8,TID_MEGABASE_VAMPIRE_CRAB_LEGENDARY_TROPHY_4,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 9,TID_MEGABASE_VAMPIRE_CRAB_LEGENDARY_TROPHY_5,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 10,TID_MEGABASE_VAMPIRE_CRAB_LEGENDARY_TROPHY_6,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 11,TID_MEGABASE_VAMPIRE_CRAB_LEGENDARY_TROPHY_7,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 12,TID_MEGABASE_VAMPIRE_CRAB_LEGENDARY_TROPHY_8,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 13,TID_MEGABASE_VAMPIRE_CRAB_LEGENDARY_TROPHY_9,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 14,TID_MEGABASE_VAMPIRE_CRAB_LEGENDARY_TROPHY_10,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 15,TID_MEGABASE_VAMPIRE_CRAB_LEGENDARY_TROPHY_11,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megacrab Lifesteal 16,TID_MEGABASE_VAMPIRE_CRAB_LEGENDARY_TROPHY_12,TID_MEGABASE_VAMPIRE_CRAB_TROPHY_DESCRIPTION,sc/in-game.sc,statue_vampire_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Warship Trophy 1,TID_WARSHIP_STONE_TROPHY,TID_WARSHIP_STONE_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warships_01,empty_state,0#0#0,,1,3,3,,reef_native_base_3x3,10,0
+Warship Trophy 2,TID_WARSHIP_IRON_TROPHY,TID_WARSHIP_IRON_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warships_02,empty_state,0#0#0,,1,3,3,,reef_native_base_3x3,10,0
+Warship Trophy 3,TID_WARSHIP_GOLD_TROPHY,TID_WARSHIP_GOLD_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warships_03,empty_state,0#0#0,,1,3,3,,reef_native_base_3x3,10,0
+Warship Trophy 4,TID_WARSHIP_DIAMOND_TROPHY,TID_WARSHIP_DIAMOND_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warships_04,empty_state,0#0#0,,1,3,3,,reef_native_base_3x3,10,0
+Warship Trophy 5,TID_WARSHIP_LEGENDARY_TROPHY,TID_WARSHIP_LEGENDARY_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warships_05,empty_state,0#0#0,,1,3,3,,reef_native_base_3x3,10,0
+Warship Rank 500 Trophy,TID_WARSHIP_RANK_500_TROPHY,TID_WARSHIP_RANK_500_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warship_top500,empty_state,0#0#0,,1,3,3,,reef_native_base_3x3,10,0
+Warship Rank 50 Trophy,TID_WARSHIP_RANK_50_TROPHY,TID_WARSHIP_RANK_50_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warship_top50,empty_state,0#0#0,,1,3,3,,reef_native_base_3x3,10,0
+Warship Rank 5 Trophy,TID_WARSHIP_RANK_5_TROPHY,TID_WARSHIP_RANK_5_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warship_top5,empty_state,0#0#0,,1,3,3,,reef_native_base_3x3,10,0
+Warship Rank 1 Trophy,TID_WARSHIP_RANK_1_TROPHY,TID_WARSHIP_RANK_1_TROPHY_DESCRIPTION,sc/in-game.sc,statue_warship_top1,empty_state,0#0#0,,1,3,3,,reef_native_base_3x3,10,0
+Speaker,TID_PARTY_SPEAKER,TID_PARTY_SPEAKER_DESCRIPTION,sc/in-game.sc,speaker,empty_state,0#0#0,,2,3,3,,reef_b_base_wood_storage,80,0
+Scid Statue,TID_SCID_STATUE,TID_SCID_STATUE_DESCRIPTION,sc/in-game.sc,Supercell_ID_Statue,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Turtle Statue,TID_TURTLE_STATUE,TID_TURTLE_STATUE_DESCRIPTION,sc/in-game.sc,statue_turtle_shop,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megaturtle 1,TID_MEGABASE_TURTLE_1,TID_MEGABASE_TURTLE_1_DESCRIPTION,sc/in-game.sc,statue_turtle_01,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megaturtle 2,TID_MEGABASE_TURTLE_2,TID_MEGABASE_TURTLE_2_DESCRIPTION,sc/in-game.sc,statue_turtle_02,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megaturtle 3,TID_MEGABASE_TURTLE_3,TID_MEGABASE_TURTLE_3_DESCRIPTION,sc/in-game.sc,statue_turtle_03,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megaturtle 4,TID_MEGABASE_TURTLE_4,TID_MEGABASE_TURTLE_4_DESCRIPTION,sc/in-game.sc,statue_turtle_04,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megaturtle 5,TID_MEGABASE_TURTLE_5,TID_MEGABASE_TURTLE_5_DESCRIPTION,sc/in-game.sc,statue_turtle_06,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Lazor Ball,TID_LAZORBALL,TID_LAZORBALL_DESCRIPTION,sc/in-game.sc,statue_lazor_ball,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megaturtle 6,TID_MEGABASE_TURTLE_5,TID_MEGABASE_TURTLE_5_DESCRIPTION,sc/in-game.sc,statue_turtle_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megaturtle 7,TID_MEGABASE_TURTLE_5,TID_MEGABASE_TURTLE_5_DESCRIPTION,sc/in-game.sc,statue_turtle_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megaturtle 8,TID_MEGABASE_TURTLE_5,TID_MEGABASE_TURTLE_5_DESCRIPTION,sc/in-game.sc,statue_turtle_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megaturtle 9,TID_MEGABASE_TURTLE_5,TID_MEGABASE_TURTLE_5_DESCRIPTION,sc/in-game.sc,statue_turtle_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megaturtle 10,TID_MEGABASE_TURTLE_5,TID_MEGABASE_TURTLE_5_DESCRIPTION,sc/in-game.sc,statue_turtle_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megaturtle 11,TID_MEGABASE_TURTLE_5,TID_MEGABASE_TURTLE_5_DESCRIPTION,sc/in-game.sc,statue_turtle_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megaturtle 12,TID_MEGABASE_TURTLE_5,TID_MEGABASE_TURTLE_5_DESCRIPTION,sc/in-game.sc,statue_turtle_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megaturtle 13,TID_MEGABASE_TURTLE_5,TID_MEGABASE_TURTLE_5_DESCRIPTION,sc/in-game.sc,statue_turtle_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megaturtle 14,TID_MEGABASE_TURTLE_5,TID_MEGABASE_TURTLE_5_DESCRIPTION,sc/in-game.sc,statue_turtle_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+Megaturtle 15,TID_MEGABASE_TURTLE_5,TID_MEGABASE_TURTLE_5_DESCRIPTION,sc/in-game.sc,statue_turtle_05,empty_state,0#0#0,,1,2,2,,reef_b_base_decorations_1,10,0
+,,,,,,,,,,,,,,
+Placeholder246,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder247,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder248,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder249,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder250,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder251,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder252,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder253,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder254,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder255,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder256,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder257,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder258,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder259,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder260,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder261,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder262,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder263,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder264,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder265,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder266,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder267,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder268,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder269,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder270,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder271,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder272,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder273,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder274,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder275,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder276,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder277,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder278,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder279,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder280,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder281,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder282,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder283,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder284,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder285,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder286,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder287,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder288,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder289,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder290,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder291,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder292,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder293,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder294,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder295,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder296,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder297,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder298,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder299,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0
+Placeholder300,TID_PLACEHOLDER,PLACEHOLDER,sc/in-game.sc,damaged_hut_3,empty_state,100#100#100,,1,3,3,,reef_native_base_3x3,10,0

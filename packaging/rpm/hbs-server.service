@@ -1,0 +1,17 @@
+[Unit]
+Description=HBS game server (Boom Beach private server)
+After=network.target mysql.service mariadb.service redis.service
+Wants=mysql.service
+
+[Service]
+Type=simple
+User=hbs
+Group=hbs
+WorkingDirectory=/opt/hbs-server
+ExecStart=/usr/bin/dotnet /opt/hbs-server/HBS.dll
+Restart=on-failure
+RestartSec=5
+StandardInput=null
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,71 @@
+using UCS.Core.Checker;
+using UCS.Core.Events;
+using UCS.Core.Settings;
+using UCS.Core.Threading;
+using UCS.Database;
+using UCS.Helpers;
+using UCS.Packets;
+using UCS.WebAPI;
+
+namespace UCS.Core;
+
+internal class Loader
+{
+	internal API API = null;
+
+	internal Patch Patch = null;
+
+	internal CommandFactory CommandFactory = null;
+
+	internal CSVManager Csv = null;
+
+	internal DirectoryChecker DirectoryChecker = null;
+
+	internal EventsHandler Events = null;
+
+	internal Logger Logger = null;
+
+	internal MemoryThread MemThread = null;
+
+	internal MessageFactory MessageFactory = null;
+
+	internal ObjectManager ObjectManager = null;
+
+	internal ParserThread Parser = null;
+
+	internal Redis Redis = null;
+
+	internal ResourcesManager ResourcesManager = null;
+
+	internal UCS.Core.Settings.Settings Settings = null;
+
+	public Loader()
+	{
+		Logger = new Logger();
+		DirectoryChecker = new DirectoryChecker();
+		ActivityLogInitializer.InitializeAsync().GetAwaiter().GetResult();
+		ActivityLogManager.InitializeAsync().GetAwaiter().GetResult();
+		Csv = new CSVManager();
+		PublishedMapManager.Initialize();
+		Settings = new UCS.Core.Settings.Settings();
+		if (Utils.ParseConfigBoolean("UseWebAPI"))
+		{
+			API = new API();
+		}
+		if (Utils.ParseConfigBoolean("useCustomPatch"))
+		{
+			Patch = new Patch();
+		}
+		ResourcesManager = new ResourcesManager();
+		ObjectManager = new ObjectManager();
+		Events = new EventsHandler();
+		if (Constants.UseCacheServer)
+		{
+			Redis = new Redis();
+		}
+		CommandFactory = new CommandFactory();
+		MessageFactory = new MessageFactory();
+		MemThread = new MemoryThread();
+		Parser = new ParserThread();
+	}
+}
