@@ -15,6 +15,16 @@ namespace UCS.Logic;
 
 internal class ClientAvatar : Avatar
 {
+	private const long HammermanTestPlayerId = 100026L;
+
+	private const int HammermanEventIndex = 7;
+
+	private const int CurrentEventCommodityGlobalId = 17000004;
+
+	private const int CurrentEventProgressCommodityGlobalId = 17000005;
+
+	private const int CurrentEventAttacksCommodityGlobalId = 17000020;
+
 	internal bool AccountBanned = false;
 
 	internal long AccountBanTime = 0L;
@@ -277,15 +287,26 @@ internal class ClientAvatar : Avatar
 			list.AddInt(Resource_Scrap);
 			list.AddInt(3000023);
 			list.AddInt(Resource_Ticket);
+			bool isHammermanTestPlayer = UserID == HammermanTestPlayerId;
 			list.AddRange(BoatsInfo.EncodeDataSlotList());
 			list.AddRange(CharacterLevel.EncodeDataSlotList());
 			list.AddRange(SpellLevel.EncodeDataSlotList());
 			list.AddRange(HeroAbilityLevel.EncodeDataSlotList());
 			JObject jObject = JObject.Parse(File.ReadAllText("Config/test_values.json"));
-			foreach (JToken item in (IEnumerable<JToken>)jObject["OwnHomeDataMessage_test1"])
+			if (isHammermanTestPlayer)
 			{
-				int value = (int)item;
-				list.AddInt(value);
+				// LogicClientAvatar::decode expects a counted list here. Keep the
+				// Weapon Lab building-level list at its native field offset even if
+				// an old or empty runtime test_values.json is present.
+				list.AddInt(0);
+			}
+			else
+			{
+				foreach (JToken item in (IEnumerable<JToken>)jObject["OwnHomeDataMessage_test1"])
+				{
+					int value = (int)item;
+					list.AddInt(value);
+				}
 			}
 			list.AddRange(TrapLevel.EncodeDataSlotList());
 			JArray home_buildings = homeBaseManager.jsonObject.Value<JArray>("buildings");
@@ -296,13 +317,46 @@ internal class ClientAvatar : Avatar
 			list.AddRange(MissionCompleted.EncodeDataSlotListKeyOnly());
 			list.AddRange(AchievementClaimed.EncodeDataSlotListKeyOnly());
 			list.AddRange(AchievementProgresses.EncodeDataSlotList());
-			list.AddRange(TestValueManager.ReadJToken(jObject["OwnHomeDataMessage_test2A"]));
+			if (isHammermanTestPlayer)
+			{
+				// Subscription-expiration and hero-status are separate counted
+				// lists in the 30.125 client.
+				list.AddInt(0);
+				list.AddInt(0);
+			}
+			else
+			{
+				list.AddRange(TestValueManager.ReadJToken(jObject["OwnHomeDataMessage_test2A"]));
+			}
 			list.AddRange(HeroSelectedAbilities.EncodeDataSlotList());
-			list.AddRange(TestValueManager.ReadJToken(jObject["OwnHomeDataMessage_test2B"]));
+			if (isHammermanTestPlayer)
+			{
+				// Discard stale test commodities such as 17000004=1. The first two
+				// integers frame the hero-seen lists; the third frames the five
+				// custom-commodity pairs completed below. Event table item 7 is the
+				// installed OBB's weekly Hammerman Strikes Back event.
+				list.AddInt(0);
+				list.AddInt(0);
+				list.AddInt(5);
+				list.AddInt(CurrentEventCommodityGlobalId);
+				list.AddInt(HammermanEventIndex);
+				list.AddInt(CurrentEventProgressCommodityGlobalId);
+				list.AddInt(0);
+				list.AddInt(CurrentEventAttacksCommodityGlobalId);
+				list.AddInt(0);
+			}
+			else
+			{
+				list.AddRange(TestValueManager.ReadJToken(jObject["OwnHomeDataMessage_test2B"]));
+			}
 			list.AddInt(17000014);
 			list.AddInt(m_vScore);
 			list.AddInt(17000022);
 			list.AddInt(Commodity_SelectedHero);
+			if (isHammermanTestPlayer)
+			{
+				Logger.WriteDebug("Hammerman Strikes Back: encoded event 7 with stable avatar-list framing for player 100026.");
+			}
 			list.AddRange(EnsurePlayerMapState().Encode(this));
 			list.AddRange(TestValueManager.ReadJToken(jObject["ClientAvatar_end"]));
 			return list.ToArray();
