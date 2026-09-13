@@ -1,5 +1,11 @@
 bin/
 obj/
+/publish-linux/*.dll
+/publish-linux/*.so
+/publish-linux/HBS
+/publish-linux/HBS.deps.json
+/publish-linux/HBS.runtimeconfig.json
+/publish-linux/HBS.dll.config
 Logs/
 Saves/
 *.user
