@@ -139,7 +139,7 @@ internal sealed class PlayerMapState
 			}
 			for (int j = 0; j < region.Nodes.Length; j++)
 			{
-				EncodeNode(list, i, j, region.Nodes[j] ?? string.Empty);
+				EncodeNode(list, i, j, region);
 			}
 		}
 		if (bitPos > 0)
@@ -308,8 +308,9 @@ internal sealed class PlayerMapState
 		}
 	}
 
-	private static void EncodeNode(List<byte> list, int regionIndex, int nodeIndex, string nodeName)
+	private static void EncodeNode(List<byte> list, int regionIndex, int nodeIndex, Regions region)
 	{
+		string nodeName = region?.Nodes?[nodeIndex] ?? string.Empty;
 		list.AddInt(regionIndex);
 		list.AddInt(nodeIndex);
 		list.AddString(nodeName ?? string.Empty);
@@ -318,13 +319,42 @@ internal sealed class PlayerMapState
 			list.AddInt(0);
 		}
 		list.AddInt((int)MapNodeTypeFromName(nodeName));
-		list.AddInt(nodeIndex);
+		list.AddInt(GetNodeSubtype(region, nodeIndex, nodeName));
 		list.AddBool(false);
 		list.AddInt(0);
 		list.AddInt(regionIndex);
 		list.AddInt(0);
 		list.AddString(null);
 		list.AddInt(0);
+	}
+
+	private static int GetNodeSubtype(Regions region, int nodeIndex, string nodeName)
+	{
+		if (!string.Equals(nodeName, "npc_outpost", StringComparison.Ordinal))
+		{
+			return nodeIndex;
+		}
+
+		// LogicMapNode offset 0x44 is the producing resource for an NPC
+		// outpost, not its position inside the region. PlayerMapItem accepts
+		// exactly 1=wood, 2=stone, or 3=metal and aborts on any other value.
+		string levelFile = null;
+		if (region?.LevelFile != null && nodeIndex >= 0 && nodeIndex < region.LevelFile.Length)
+		{
+			levelFile = region.LevelFile[nodeIndex];
+		}
+		if (!string.IsNullOrEmpty(levelFile))
+		{
+			if (levelFile.IndexOf("/stone_", StringComparison.OrdinalIgnoreCase) >= 0)
+			{
+				return 2;
+			}
+			if (levelFile.IndexOf("/metal_", StringComparison.OrdinalIgnoreCase) >= 0)
+			{
+				return 3;
+			}
+		}
+		return 1;
 	}
 
 	private static MapNodeType MapNodeTypeFromName(string nodeName)
