@@ -99,7 +99,16 @@ internal class NpcDataMessage : Message
 			}
 			else
 			{
-				text = ((Regions)CSVManager.Tables.GetWithGlobalID(globalID)).LevelFile[num3];
+				Regions regions = CSVManager.Tables.GetWithGlobalID(globalID) as Regions;
+				if (regions != null && regions.LevelFile != null && num3 >= 0 && num3 < regions.LevelFile.Length && !string.IsNullOrEmpty(regions.LevelFile[num3]))
+				{
+					text = regions.LevelFile[num3];
+				}
+				else
+				{
+					Logger.WriteDebug($"[NpcData] Invalid region lookup for globalID={globalID}, tile={LevelID}, using fallback harbor_empty.json");
+					text = "level/generate/harbor_empty.json";
+				}
 			}
 		}
 		if (string.IsNullOrEmpty(text))
@@ -204,6 +213,16 @@ internal class NpcDataMessage : Message
 			basePath = "Gamefiles/level/generate/harbor_empty.json";
 			text2 = File.ReadAllText(basePath);
 		}
+		try
+		{
+			JObject.Parse(text2);
+		}
+		catch (Exception exJson)
+		{
+			Logger.WriteDebug("[NpcData] Invalid level json: " + exJson.Message);
+			basePath = "Gamefiles/level/generate/harbor_empty.json";
+			text2 = File.ReadAllText(basePath);
+		}
 		// If this outpost is owned by a player, use their customised defense layout.
 		long outpostOwner = OutpostManager.GetOwner(Device.PendingOutpostLevelId);
 		if (Device.PendingOutpostLevelId != 0 && outpostOwner > 0)
@@ -223,8 +242,17 @@ internal class NpcDataMessage : Message
 		}
 		if (flag)
 		{
-			text2 = ((JObject)JObject.Parse(File.ReadAllText("Gamefiles/" + text))["home"]).ToString();
-			num8 = 17000315;
+			try
+			{
+				text2 = ((JObject)JObject.Parse(File.ReadAllText("Gamefiles/" + text))["home"]).ToString();
+				num8 = 17000315;
+			}
+			catch (Exception exFlag)
+			{
+				Logger.WriteDebug("[NpcData] Failed parsing empire template home block: " + exFlag.Message);
+				text2 = File.ReadAllText("Gamefiles/level/generate/harbor_empty.json");
+				num8 = 17000315;
+			}
 		}
 		if (flag && NpcBaseGenerationManager.IsEnabled())
 		{
