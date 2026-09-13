@@ -48,6 +48,67 @@ internal class NpcDataMessage : Message
 
 	internal int WarFactoryArtifactType = 999;
 
+	private static string ResolveSafeLevelPath(string levelPath)
+	{
+		if (string.IsNullOrWhiteSpace(levelPath))
+		{
+			return "level/generate/harbor_empty.json";
+		}
+		string normalized = levelPath.Replace("\\", "/").Trim();
+		if (File.Exists(Path.Combine("Gamefiles", normalized)))
+		{
+			return normalized;
+		}
+		string lower = normalized.ToLowerInvariant();
+		if (lower.StartsWith("layout/") && lower.EndsWith(".level"))
+		{
+			string fallbackFile = Path.GetFileNameWithoutExtension(normalized) + ".json";
+			if (File.Exists(Path.Combine("Gamefiles", fallbackFile)))
+			{
+				Logger.WriteDebug($"[NpcData] layout level fallback -> {fallbackFile}");
+				return fallbackFile;
+			}
+			string levelRoot = Path.Combine("level", fallbackFile).Replace("\\", "/");
+			if (File.Exists(Path.Combine("Gamefiles", levelRoot)))
+			{
+				Logger.WriteDebug($"[NpcData] layout level fallback -> {levelRoot}");
+				return levelRoot;
+			}
+		}
+		Match megaMatch = Regex.Match(lower, @"^level/megabase/stage(\d+)\.json$");
+		if (megaMatch.Success && int.TryParse(megaMatch.Groups[1].Value, out int requestedStage))
+		{
+			string selected = ResolveClosestMegabaseStage(requestedStage);
+			if (!string.IsNullOrEmpty(selected))
+			{
+				Logger.WriteDebug($"[NpcData] megabase stage fallback -> {selected}");
+				return $"level/megabase/{selected}";
+			}
+		}
+		Logger.WriteDebug($"[NpcData] missing level file '{levelPath}', using fallback harbor_empty");
+		return "level/generate/harbor_empty.json";
+	}
+
+	private static string ResolveClosestMegabaseStage(int requestedStage)
+	{
+		for (int stage = requestedStage; stage >= 1; stage--)
+		{
+			string candidate = $"stage{stage}.json";
+			if (File.Exists(Path.Combine("Gamefiles", "level/megabase", candidate)))
+			{
+				return candidate;
+			}
+		}
+		return File.Exists(Path.Combine("Gamefiles", "level/megabase/dummy.json")) ? "dummy.json" : null;
+	}
+
+	private static string ReadSafeLevel(string levelPath)
+	{
+		string safePath = ResolveSafeLevelPath(levelPath);
+		string fullPath = Path.Combine("Gamefiles", safePath);
+		return File.ReadAllText(fullPath);
+	}
+
 	public NpcDataMessage(Device client)
 		: base(client)
 	{
@@ -130,9 +191,17 @@ internal class NpcDataMessage : Message
 		{
 			string[] array = new string[7] { "hq10-11", "hq12-13", "hq14-15", "hq16-17", "hq18-19", "hq20-21", "hq22" };
 			int num4 = random.Next(0, array.Length);
-			string[] files = Directory.GetFiles("Gamefiles\\level\\mercenarybase\\" + array[num4]);
-			int num5 = random.Next(0, files.Length);
-			text = files[num5].Replace("\\", "/").Replace("Gamefiles/", "");
+			string[] files = Directory.GetFiles($"Gamefiles/level/mercenarybase/{array[num4]}", "*.json");
+			if (files.Length == 0)
+			{
+				text = "level/generate/harbor_empty.json";
+				Logger.WriteDebug("[NpcData] mercenarybase templates missing, using harbor_empty");
+			}
+			else
+			{
+				int num5 = random.Next(0, files.Length);
+				text = files[num5].Replace("\\", "/").Replace("Gamefiles/", "");
+			}
 			Logger.WriteDebug("检测到NPC为帝国基地。");
 			flag = true;
 		}
@@ -157,10 +226,18 @@ internal class NpcDataMessage : Message
 		}
 		else if (text == null)
 		{
-			string[] files2 = Directory.GetFiles("Gamefiles\\level\\base\\");
-			int num7 = random.Next(0, files2.Length);
-			text = files2[num7].Replace("\\", "/").Replace("Gamefiles/", "");
-			Logger.WriteDebug("警告：现在基地会采用随机NPC基地。");
+			string[] files2 = Directory.GetFiles("Gamefiles/level/base", "*.json");
+			if (files2.Length == 0)
+			{
+				text = "level/generate/harbor_empty.json";
+				Logger.WriteDebug("[NpcData] base templates missing, using harbor_empty");
+			}
+			else
+			{
+				int num7 = random.Next(0, files2.Length);
+				text = files2[num7].Replace("\\", "/").Replace("Gamefiles/", "");
+				Logger.WriteDebug("警告：现在基地会采用随机NPC基地。");
+			}
 		}
 		// Detect outpost attacks: set pending fields on Device so EndCombatCommand can capture.
 		Device.PendingOutpostLevelId   = 0;
@@ -202,17 +279,8 @@ internal class NpcDataMessage : Message
 		JArray jArray = (JArray)jsonObject["buildings"];
 		Data.AddInt(0);
 		string text2;
-		string basePath = "Gamefiles/" + text;
-		if (File.Exists(basePath))
-		{
-			text2 = File.ReadAllText(basePath);
-		}
-		else
-		{
-			Logger.WriteDebug($"[NpcData] Missing level file: {basePath}, using harbor empty fallback.");
-			basePath = "Gamefiles/level/generate/harbor_empty.json";
-			text2 = File.ReadAllText(basePath);
-		}
+		text = ResolveSafeLevelPath(text);
+		text2 = ReadSafeLevel(text);
 		try
 		{
 			JObject.Parse(text2);
@@ -220,8 +288,7 @@ internal class NpcDataMessage : Message
 		catch (Exception exJson)
 		{
 			Logger.WriteDebug("[NpcData] Invalid level json: " + exJson.Message);
-			basePath = "Gamefiles/level/generate/harbor_empty.json";
-			text2 = File.ReadAllText(basePath);
+			text2 = ReadSafeLevel("level/generate/harbor_empty.json");
 		}
 		// If this outpost is owned by a player, use their customised defense layout.
 		long outpostOwner = OutpostManager.GetOwner(Device.PendingOutpostLevelId);
@@ -244,13 +311,13 @@ internal class NpcDataMessage : Message
 		{
 			try
 			{
-				text2 = ((JObject)JObject.Parse(File.ReadAllText("Gamefiles/" + text))["home"]).ToString();
+				text2 = ((JObject)JObject.Parse(ReadSafeLevel(text))["home"]).ToString();
 				num8 = 17000315;
 			}
 			catch (Exception exFlag)
 			{
 				Logger.WriteDebug("[NpcData] Failed parsing empire template home block: " + exFlag.Message);
-				text2 = File.ReadAllText("Gamefiles/level/generate/harbor_empty.json");
+				text2 = ReadSafeLevel("level/generate/harbor_empty.json");
 				num8 = 17000315;
 			}
 		}
@@ -284,7 +351,7 @@ internal class NpcDataMessage : Message
 		}
 		if (SingleTypeBuildingGlobalID != 0)
 		{
-			text2 = File.ReadAllText("Gamefiles/level/harbor_all_3x3.json");
+			text2 = ReadSafeLevel("level/harbor_all_3x3.json");
 			Regex regex = new Regex("1000120");
 			text2 = regex.Replace(text2, SingleTypeBuildingGlobalID.ToString());
 		}
