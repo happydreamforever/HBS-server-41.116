@@ -1,4 +1,5 @@
 using System;
+using UCS.Core;
 using UCS.Core.Network;
 using UCS.Helpers.Binary;
 using UCS.Packets.Messages.Server;
