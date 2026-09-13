@@ -106,16 +106,31 @@ internal sealed class PlayerMapState
 		List<byte> list = new List<byte>();
 		int regionCount = dataTable?.Datas.Count ?? 0;
 		Logger.WriteDebug($"Encode: dataTable.Datas.Count={regionCount}, exploredRegions=[{string.Join(",", exploredRegions)}]");
+		int bitBuf = 0;
+		int bitPos = 0;
 		for (int i = 0; i < regionCount; i++)
 		{
 			bool explored = exploredRegions.BinarySearch(i) >= 0;
-			// LogicPlayerMap::decode calls LogicMapRegion::decode once for every
-			// CSV region. Each region consumes a full ByteStream boolean before
-			// optionally decoding its nodes; these flags are not a bit field.
-			list.AddBool(explored);
+			if (explored)
+			{
+				bitBuf |= (1 << bitPos);
+			}
+			bitPos++;
+			if (bitPos == 8)
+			{
+				list.Add((byte)bitBuf);
+				bitBuf = 0;
+				bitPos = 0;
+			}
 			if (!explored)
 			{
 				continue;
+			}
+			if (bitPos > 0)
+			{
+				list.Add((byte)bitBuf);
+				bitBuf = 0;
+				bitPos = 0;
 			}
 			Regions region = dataTable.Datas[i] as Regions;
 			if (region?.Nodes == null)
@@ -126,6 +141,10 @@ internal sealed class PlayerMapState
 			{
 				EncodeNode(list, i, j, region.Nodes[j] ?? string.Empty);
 			}
+		}
+		if (bitPos > 0)
+		{
+			list.Add((byte)bitBuf);
 		}
 		list.AddInt(ExploringRegionIndex);
 		list.AddBool(ExplorationInProgress);
