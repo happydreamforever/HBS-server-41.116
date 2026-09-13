@@ -13,6 +13,12 @@ internal class OwnHomeDataMessage : Message
 {
 	private const long HammermanTestPlayerId = 100026L;
 
+	private const int HeadquartersGlobalId = 1000000;
+
+	private const int MinimumHammermanHeadquartersLevel = 14;
+
+	private const int MinimumHammermanCommanderLevel = 37;
+
 	private const int WeaponLabGlobalId = 1000066;
 
 	private const int WeaponLabX = 4;
@@ -82,17 +88,15 @@ internal class OwnHomeDataMessage : Message
 			homeJson["buildings"] = buildings;
 		}
 
-		JObject weaponLab = null;
-		for (int i = 0; i < buildings.Count; i++)
+		bool homeChanged = false;
+		JObject headquarters = FindBuilding(buildings, HeadquartersGlobalId);
+		if (headquarters != null && headquarters.Value<int?>("lvl").GetValueOrDefault() < MinimumHammermanHeadquartersLevel)
 		{
-			if (buildings[i].Value<int?>("data") == WeaponLabGlobalId)
-			{
-				weaponLab = buildings[i] as JObject;
-				break;
-			}
+			headquarters["lvl"] = MinimumHammermanHeadquartersLevel;
+			homeChanged = true;
 		}
 
-		bool changed = false;
+		JObject weaponLab = FindBuilding(buildings, WeaponLabGlobalId);
 		if (weaponLab == null)
 		{
 			weaponLab = new JObject
@@ -104,29 +108,63 @@ internal class OwnHomeDataMessage : Message
 				{ "proto_prod", new JObject() }
 			};
 			buildings.Add(weaponLab);
-			changed = true;
+			homeChanged = true;
 		}
 		else
 		{
+			if (weaponLab.Value<int?>("lvl").GetValueOrDefault() < 0)
+			{
+				weaponLab["lvl"] = 0;
+				homeChanged = true;
+			}
 			// Commit 71cc650 injected this land building at (54,8), which is in
 			// the landing-craft area. Repair that exact placement on next login.
 			if (weaponLab.Value<int?>("x") == 54 && weaponLab.Value<int?>("y") == 8)
 			{
 				weaponLab["x"] = WeaponLabX;
 				weaponLab["y"] = WeaponLabY;
-				changed = true;
+				homeChanged = true;
 			}
 			if (weaponLab["proto_prod"] is not JObject)
 			{
 				weaponLab["proto_prod"] = new JObject();
-				changed = true;
+				homeChanged = true;
 			}
 		}
 
-		if (changed)
+		if (homeChanged)
 		{
 			Device.Player.homeBaseManager.SaveHomeBase();
-			Logger.WriteDebug("Hammerman Strikes Back: repaired Weapon Lab 1000066 for player 100026.");
 		}
+
+		bool avatarChanged = false;
+		if (Device.Player.Avatar.AvatarLevel < MinimumHammermanCommanderLevel)
+		{
+			Device.Player.Avatar.AvatarLevel = MinimumHammermanCommanderLevel;
+			avatarChanged = true;
+		}
+
+		int previousHeadquartersLevel = Device.Player.Avatar.HQLevel;
+		Device.Player.Avatar.refreshHQLevel();
+		avatarChanged |= Device.Player.Avatar.HQLevel != previousHeadquartersLevel;
+		Device.Player.Avatar.EnsurePlayerMapState();
+
+		if (homeChanged || avatarChanged)
+		{
+			File.WriteAllText(Device.Player.Avatar.PPFilePath, Device.Player.Avatar.SaveTOJSONHBVer);
+			Logger.WriteDebug("Hammerman Strikes Back: persisted HQ 15, commander level 37, Weapon Lab level 1, and player map for player 100026.");
+		}
+	}
+
+	private static JObject FindBuilding(JArray buildings, int globalId)
+	{
+		for (int i = 0; i < buildings.Count; i++)
+		{
+			if (buildings[i].Value<int?>("data") == globalId)
+			{
+				return buildings[i] as JObject;
+			}
+		}
+		return null;
 	}
 }
