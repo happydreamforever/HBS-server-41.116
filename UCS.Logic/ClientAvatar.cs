@@ -10,6 +10,7 @@ using UCS.Helpers.List;
 using UCS.Logic.Clan;
 using UCS.Logic.DataSlots;
 using UCS.Logic.Manager;
+using UCS.Logic.Trader;
 
 namespace UCS.Logic;
 
@@ -179,6 +180,8 @@ internal class ClientAvatar : Avatar
 
 	internal PlayerMapState PlayerMap;
 
+	internal TraderPlayerState Trader;
+
 	public List<DataSlot> MissionCompleted { get; set; }
 
 	public List<DataSlot> AchievementProgresses { get; set; }
@@ -299,10 +302,7 @@ internal class ClientAvatar : Avatar
 			list.AddRange(TestValueManager.ReadJToken(jObject["OwnHomeDataMessage_test2A"]));
 			list.AddRange(HeroSelectedAbilities.EncodeDataSlotList());
 			list.AddRange(TestValueManager.ReadJToken(jObject["OwnHomeDataMessage_test2B"]));
-			list.AddInt(17000014);
-			list.AddInt(m_vScore);
-			list.AddInt(17000022);
-			list.AddInt(Commodity_SelectedHero);
+			list.AddRange(TraderAvatarCodec.EncodeCustomCommodities(this));
 			list.AddRange(EnsurePlayerMapState().Encode(this));
 			list.AddRange(TestValueManager.ReadJToken(jObject["ClientAvatar_end"]));
 			return list.ToArray();
@@ -350,6 +350,7 @@ internal class ClientAvatar : Avatar
 				{ "Layout", Layout },
 				{ "LastHBCheatCommand", LastHBCheatCommand },
 				{ "Commodity_SelectedHero", Commodity_SelectedHero },
+				{ "Trader", (Trader ??= new TraderPlayerState()).Save() },
 				{ "EnableAlliance", EnableAlliance },
 				{ "AllianceId", AllianceId },
 				{ "AllianceName", AllianceName },
@@ -444,6 +445,7 @@ internal class ClientAvatar : Avatar
 	{
 		AchievementProgresses = new List<DataSlot>();
 		AchievementClaimed = new List<DataSlot>();
+		Trader = new TraderPlayerState();
 	}
 
 	public ClientAvatar(long id, string token, HomeBaseManager homeBaseManager)
@@ -661,6 +663,7 @@ internal class ClientAvatar : Avatar
 		Layout = jObject.Value<string>("Layout");
 		LastHBCheatCommand = jObject.Value<string>("LastHBCheatCommand");
 		Commodity_SelectedHero = jObject.Value<int>("Commodity_SelectedHero");
+		Trader = TraderPlayerState.Load(jObject["Trader"]);
 		EnableAlliance = jObject.Value<bool>("EnableAlliance");
 		AllianceId = jObject.Value<long>("AllianceId");
 		AllianceName = jObject.Value<string>("AllianceName");
