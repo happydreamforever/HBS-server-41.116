@@ -36,6 +36,8 @@ internal class Device
 
 	internal string OSVersion;
 
+	internal OutboundSocketQueue Outbound;
+
 	internal Level Player;
 
 	internal State PlayerState = State.DISCONNECTED;
@@ -83,6 +85,7 @@ internal class Device
 	{
 		Socket = so;
 		Keys = new Crypto();
+		Outbound = new OutboundSocketQueue(this);
 		SocketHandle = so.Handle;
 	}
 
@@ -90,6 +93,7 @@ internal class Device
 	{
 		Socket = so;
 		Keys = new Crypto();
+		Outbound = new OutboundSocketQueue(this);
 		Token = token;
 		SocketHandle = so.Handle;
 	}

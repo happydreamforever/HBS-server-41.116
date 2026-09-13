@@ -16,14 +16,19 @@ internal static class Processor
 	{
 		try
 		{
-			Message.Encode();
-			Message.Encrypt();
-			Resources.Gateway.Send(Message);
-			Logger.Write($"{Message.GetType().ToString()} ({Message.Identifier})  has been sent.");
-			Message.Process();
+			lock (Message.Device.Outbound.SerializationRoot)
+			{
+				Message.Encode();
+				Message.Encrypt();
+				Resources.Gateway.Send(Message);
+				Logger.Write($"{Message.GetType().ToString()} ({Message.Identifier})  has been sent.");
+				Message.Process();
+			}
 		}
-		catch (Exception)
+		catch (Exception exception)
 		{
+			Logger.WriteError(
+				$"Failed to send {Message.GetType()} ({Message.Identifier}): {exception}");
 		}
 	}
 
