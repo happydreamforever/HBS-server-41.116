@@ -15,6 +15,10 @@ internal class OwnHomeDataMessage : Message
 
 	private const int WeaponLabGlobalId = 1000066;
 
+	private const int WeaponLabX = 4;
+
+	private const int WeaponLabY = 18;
+
 	// Monday 2026-09-14 12:00:00 UTC. The installed client OBB runs
 	// Hammerman Strikes Back for one day every Monday.
 	private const int HammermanTestUnixTime = 1789387200;
@@ -78,22 +82,51 @@ internal class OwnHomeDataMessage : Message
 			homeJson["buildings"] = buildings;
 		}
 
+		JObject weaponLab = null;
 		for (int i = 0; i < buildings.Count; i++)
 		{
 			if (buildings[i].Value<int?>("data") == WeaponLabGlobalId)
 			{
-				return;
+				weaponLab = buildings[i] as JObject;
+				break;
 			}
 		}
 
-		buildings.Add(new JObject
+		bool changed = false;
+		if (weaponLab == null)
 		{
-			{ "data", WeaponLabGlobalId },
-			{ "lvl", 0 },
-			{ "x", 54 },
-			{ "y", 8 }
-		});
-		Device.Player.homeBaseManager.SaveHomeBase();
-		Logger.WriteDebug("Hammerman Strikes Back: added Weapon Lab 1000066 for player 100026.");
+			weaponLab = new JObject
+			{
+				{ "data", WeaponLabGlobalId },
+				{ "lvl", 0 },
+				{ "x", WeaponLabX },
+				{ "y", WeaponLabY },
+				{ "proto_prod", new JObject() }
+			};
+			buildings.Add(weaponLab);
+			changed = true;
+		}
+		else
+		{
+			// Commit 71cc650 injected this land building at (54,8), which is in
+			// the landing-craft area. Repair that exact placement on next login.
+			if (weaponLab.Value<int?>("x") == 54 && weaponLab.Value<int?>("y") == 8)
+			{
+				weaponLab["x"] = WeaponLabX;
+				weaponLab["y"] = WeaponLabY;
+				changed = true;
+			}
+			if (weaponLab["proto_prod"] is not JObject)
+			{
+				weaponLab["proto_prod"] = new JObject();
+				changed = true;
+			}
+		}
+
+		if (changed)
+		{
+			Device.Player.homeBaseManager.SaveHomeBase();
+			Logger.WriteDebug("Hammerman Strikes Back: repaired Weapon Lab 1000066 for player 100026.");
+		}
 	}
 }
