@@ -77,14 +77,35 @@ internal class NpcDataMessage : Message
 		int globalID = num2 + 38000000;
 		Logger.WriteDebug($"RegionIndex: {num2}, RegionNodeIndex: {num3}");
 		string text = "";
-		if (!string.IsNullOrEmpty(LevelFileOverride))
+		if (NpcGlobalIdOverride > 0)
 		{
-			text = LevelFileOverride;
-			Logger.WriteDebug("[Coop] LevelFileOverride=" + text);
+			for (int gi = 0; gi < CSVManager.Tables.DataTables[17].Datas.Count; gi++)
+			{
+				Npcs npcsById = (Npcs)CSVManager.Tables.DataTables[17].Datas[gi];
+				if (npcsById.GetGlobalID() == NpcGlobalIdOverride)
+				{
+					text = npcsById.LevelFile;
+					Logger.WriteDebug("[NpcData] Resolved level from NPCGlobalID " + NpcGlobalIdOverride + " -> " + text);
+					break;
+				}
+			}
 		}
-		else
+		if (string.IsNullOrEmpty(text))
 		{
-			text = ((Regions)CSVManager.Tables.GetWithGlobalID(globalID)).LevelFile[num3];
+			if (!string.IsNullOrEmpty(LevelFileOverride))
+			{
+				text = LevelFileOverride;
+				Logger.WriteDebug("[Coop] LevelFileOverride=" + text);
+			}
+			else
+			{
+				text = ((Regions)CSVManager.Tables.GetWithGlobalID(globalID)).LevelFile[num3];
+			}
+		}
+		if (string.IsNullOrEmpty(text))
+		{
+			Logger.WriteDebug("[NpcData] Level path empty, using fallback harbor_empty.json");
+			text = "level/generate/harbor_empty.json";
 		}
 		if (string.IsNullOrEmpty(LevelFileOverride) && num2 == 23 && num3 == 0)
 		{
@@ -171,7 +192,18 @@ internal class NpcDataMessage : Message
 		JObject jsonObject = Device.Player.homeBaseManager.jsonObject;
 		JArray jArray = (JArray)jsonObject["buildings"];
 		Data.AddInt(0);
-		string text2 = File.ReadAllText("Gamefiles/" + text);
+		string text2;
+		string basePath = "Gamefiles/" + text;
+		if (File.Exists(basePath))
+		{
+			text2 = File.ReadAllText(basePath);
+		}
+		else
+		{
+			Logger.WriteDebug($"[NpcData] Missing level file: {basePath}, using harbor empty fallback.");
+			basePath = "Gamefiles/level/generate/harbor_empty.json";
+			text2 = File.ReadAllText(basePath);
+		}
 		// If this outpost is owned by a player, use their customised defense layout.
 		long outpostOwner = OutpostManager.GetOwner(Device.PendingOutpostLevelId);
 		if (Device.PendingOutpostLevelId != 0 && outpostOwner > 0)

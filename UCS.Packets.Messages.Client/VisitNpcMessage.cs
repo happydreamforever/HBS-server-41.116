@@ -24,11 +24,13 @@ internal class VisitNpcMessage : Message
 
 	internal override void Process()
 	{
+		Logger.WriteDebug($"[VisitNpc] User={Device.Player?.Avatar?.UserID ?? 0} NPCGlobalID={NPCGlobalID} TileIndex={TileIndex}");
 		new NpcDataMessage(Device)
 		{
 			LevelID = TileIndex,
 			CoopBaseTileIndex = -1,
-			ScoutMode = true
+			ScoutMode = true,
+			NpcGlobalIdOverride = NPCGlobalID
 		}.Send();
 		Console.WriteLine($"NPCGlobalID from VisitNpcMessage: {NPCGlobalID}");
 		Console.WriteLine($"TileIndex from VisitNpcMessage: {TileIndex}");
