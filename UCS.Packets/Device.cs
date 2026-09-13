@@ -36,8 +36,6 @@ internal class Device
 
 	internal string OSVersion;
 
-	internal OutboundSocketQueue Outbound;
-
 	internal Level Player;
 
 	internal State PlayerState = State.DISCONNECTED;
@@ -64,15 +62,6 @@ internal class Device
 	internal long   PendingBattleTargetId    = 0L;
 	internal bool   PendingBattleIsNpc       = false;
 
-	// A world-map Scout response and its corresponding Attack must use the
-	// same immutable published-map assignment even when an administrator hot
-	// publishes in between. The explicit boolean also snapshots "no active
-	// assignment"; a null assignment alone cannot distinguish that from no
-	// prior Scout. This is deliberately bounded to one snapshot per connection.
-	private bool _hasPublishedMapScoutSnapshot;
-	private int _publishedMapScoutLevelId;
-	private PublishedMapAssignment _publishedMapScoutAssignment;
-
 	// Set true after the first ExecuteCommandsMessage (14102) is processed.
 	// Used to notify the client app that gameplay has started and loading is done.
 	internal bool FirstExecuteCommandsProcessed = false;
@@ -85,7 +74,6 @@ internal class Device
 	{
 		Socket = so;
 		Keys = new Crypto();
-		Outbound = new OutboundSocketQueue(this);
 		SocketHandle = so.Handle;
 	}
 
@@ -93,46 +81,8 @@ internal class Device
 	{
 		Socket = so;
 		Keys = new Crypto();
-		Outbound = new OutboundSocketQueue(this);
 		Token = token;
 		SocketHandle = so.Handle;
-	}
-
-	internal void PinPublishedMapScoutResolution(
-		int levelId,
-		PublishedMapAssignment assignment)
-	{
-		_hasPublishedMapScoutSnapshot = true;
-		_publishedMapScoutLevelId = levelId;
-		_publishedMapScoutAssignment = assignment;
-	}
-
-	internal bool TryGetPublishedMapScoutResolution(
-		int levelId,
-		out PublishedMapAssignment assignment)
-	{
-		if (!_hasPublishedMapScoutSnapshot)
-		{
-			assignment = null;
-			return false;
-		}
-
-		if (_publishedMapScoutLevelId != levelId)
-		{
-			assignment = null;
-			ClearPublishedMapScoutResolution();
-			return false;
-		}
-
-		assignment = _publishedMapScoutAssignment;
-		return true;
-	}
-
-	internal void ClearPublishedMapScoutResolution()
-	{
-		_hasPublishedMapScoutSnapshot = false;
-		_publishedMapScoutLevelId = 0;
-		_publishedMapScoutAssignment = null;
 	}
 
 	public bool IsClientSocketConnected()

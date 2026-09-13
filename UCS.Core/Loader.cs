@@ -46,7 +46,6 @@ internal class Loader
 		ActivityLogInitializer.InitializeAsync().GetAwaiter().GetResult();
 		ActivityLogManager.InitializeAsync().GetAwaiter().GetResult();
 		Csv = new CSVManager();
-		PublishedMapManager.Initialize();
 		Settings = new UCS.Core.Settings.Settings();
 		if (Utils.ParseConfigBoolean("UseWebAPI"))
 		{

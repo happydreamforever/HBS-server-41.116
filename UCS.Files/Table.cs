@@ -26,11 +26,7 @@ public class Table
 		}
 		_rows = new RowCollection();
 		_columns = new ColumnCollection();
-		using FileStream stream = new FileStream(
-			path,
-			FileMode.Open,
-			FileAccess.Read,
-			FileShare.Read);
+		using FileStream stream = new FileStream(path, FileMode.Open);
 		ParseTable(stream);
 	}
 

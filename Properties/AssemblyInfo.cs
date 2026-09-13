@@ -10,4 +10,3 @@ using System.Runtime.Versioning;
 [assembly: AssemblyProduct("HBS")]
 [assembly: AssemblyTitle("HBS")]
 [assembly: AssemblyVersion("1.0.0.0")]
-[assembly: InternalsVisibleTo("HBS.IntegrationTests")]

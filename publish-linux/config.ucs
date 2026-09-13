@@ -1,8 +1,0 @@
-<?xml version="1.0"?>
-<appSettings>
-  <add key="startingTrophies" value="1000" />
-  <add key="startingLevel" value="1" />
-  <add key="startingExp" value="0" />
-  <add key="startingGems" value="10000" />
-  <add key="startingName" value="Commander" />
-</appSettings>

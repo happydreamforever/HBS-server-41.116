@@ -253,8 +253,7 @@ internal sealed class PlayerSaveRepository
 			}
 			catch (Exception ex)
 			{
-				Exception rootCause = ex.GetBaseException();
-				Logger.WriteError($"PlayerSaveRepository.EnsureSchema failed: {rootCause.GetType().Name}: {rootCause.Message}");
+				Logger.WriteError("PlayerSaveRepository.EnsureSchema failed: " + ex.Message);
 			}
 		}
 	}

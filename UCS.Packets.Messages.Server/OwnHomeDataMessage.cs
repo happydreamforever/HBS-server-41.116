@@ -1,13 +1,13 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using Newtonsoft.Json.Linq;
 using UCS.Helpers.List;
 using UCS.Logic.Enums;
 using UCS.Logic.Manager;
-using UCS.Logic.Trader;
 
 namespace UCS.Packets.Messages.Server;
 
-/// <summary>Current HBS OwnHomeDataMessage with Trader initialization and state delivery.</summary>
 internal class OwnHomeDataMessage : Message
 {
 	public OwnHomeDataMessage(Device client)
@@ -19,10 +19,6 @@ internal class OwnHomeDataMessage : Message
 	internal override void Encode()
 	{
 		Device.Player.homeBaseManager.ProcessHomeBase();
-		TraderService.PrepareForHome(Device);
-		CoopRewardShipService.RebuildSessionIndex(
-			Device,
-			Device.Player.homeBaseManager.jsonObject);
 		Data.AddInt(0);
 		Device.Player.Avatar.CalculateAvatarExp();
 		Device.Player.Avatar.refreshBoatUnitDisplay();
@@ -42,10 +38,5 @@ internal class OwnHomeDataMessage : Message
 		Data.AddString(null);
 		Data.AddString(null);
 		Device.PlayerState = State.LOGGED;
-	}
-
-	internal override void Process()
-	{
-		TraderService.SendState(Device);
 	}
 }

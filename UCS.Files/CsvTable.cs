@@ -26,11 +26,7 @@ public class CsvTable
 		}
 		_rows = new CsvRowCollection();
 		_columns = new CsvColumnCollection();
-		using FileStream stream = new FileStream(
-			path,
-			FileMode.Open,
-			FileAccess.Read,
-			FileShare.Read);
+		using FileStream stream = new FileStream(path, FileMode.Open);
 		ParseTable(stream);
 	}
 

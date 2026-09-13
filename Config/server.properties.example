@@ -6,7 +6,6 @@ MysqlConnectionString=server=localhost;port=3306;user id=root;password=;CharSet=
 Animation=false
 LogLevel=1
 MaxOnlinePlayers=200
-MapEditorPublishedMapsFile=map-editor/published-maps.json
 
 ClientVersion=30.125
 MaintenanceTimeLeft=0

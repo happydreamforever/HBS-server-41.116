@@ -171,29 +171,11 @@ internal class Logger
 		}
 	}
 
-	public static void WriteCenter(string value)
+	public static void WriteCenter(string _String)
 	{
-		value ??= string.Empty;
-		if (Console.IsOutputRedirected)
-		{
-			Console.WriteLine(value);
-			return;
-		}
-
-		try
-		{
-			int left = Math.Max(0, (Console.WindowWidth - value.Length) / 2);
-			Console.SetCursorPosition(left, Console.CursorTop);
-			Console.WriteLine(value);
-		}
-		catch (IOException)
-		{
-			Console.WriteLine(value);
-		}
-		catch (ArgumentOutOfRangeException)
-		{
-			Console.WriteLine(value);
-		}
+		Console.SetCursorPosition((Console.WindowWidth - _String.Length) / 2, Console.CursorTop);
+		Console.WriteLine(_String);
+		Console.SetCursorPosition(Console.CursorLeft, Console.CursorTop);
 	}
 
 	public static void WriteColored(string _String, int ColorID = 1)

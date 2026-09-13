@@ -21,9 +21,12 @@ internal class Gateway
 
 	internal SocketAsyncEventArgsPool ReadPool;
 
+	internal SocketAsyncEventArgsPool WritePool;
+
 	internal Gateway()
 	{
 		ReadPool = new SocketAsyncEventArgsPool();
+		WritePool = new SocketAsyncEventArgsPool();
 		Initialize();
 		Listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)
 		{
@@ -50,6 +53,9 @@ internal class Gateway
 			e.SetBuffer(new byte[2048], 0, 2048);
 			e.Completed += OnReceiveCompleted;
 			ReadPool.Enqueue(e);
+			SocketAsyncEventArgs e2 = new SocketAsyncEventArgs();
+			e2.Completed += OnSendCompleted;
+			WritePool.Enqueue(e2);
 		}
 	}
 
@@ -153,6 +159,43 @@ internal class Gateway
 
 	internal void Send(Message Message)
 	{
-		Message.Device.Outbound.Enqueue(Message.ToBytes);
+		SocketAsyncEventArgs e = WritePool.Dequeue();
+		if (e != null)
+		{
+			e.SetBuffer(Message.ToBytes, Message.Offset, Message.Length + 7 - Message.Offset);
+			e.AcceptSocket = Message.Device.Socket;
+			e.RemoteEndPoint = Message.Device.Socket.RemoteEndPoint;
+			if (!Message.Device.Socket.SendAsync(e))
+			{
+				ProcessSend(Message, e);
+			}
+			return;
+		}
+		e = new SocketAsyncEventArgs();
+		e.SetBuffer(Message.ToBytes, Message.Offset, Message.Length + 7 - Message.Offset);
+		e.AcceptSocket = Message.Device.Socket;
+		e.RemoteEndPoint = Message.Device.Socket.RemoteEndPoint;
+		if (!Message.Device.Socket.SendAsync(e))
+		{
+			ProcessSend(Message, e);
+		}
+	}
+
+	internal void ProcessSend(Message Message, SocketAsyncEventArgs Args)
+	{
+		Message.Offset += Args.BytesTransferred;
+		if (Message.Length + 7 > Message.Offset && Message.Device.Connected)
+		{
+			Args.SetBuffer(Message.Offset, Message.Length + 7 - Message.Offset);
+			if (!Message.Device.Socket.SendAsync(Args))
+			{
+				ProcessSend(Message, Args);
+			}
+		}
+	}
+
+	internal void OnSendCompleted(object Sender, SocketAsyncEventArgs AsyncEvent)
+	{
+		WritePool.Enqueue(AsyncEvent);
 	}
 }

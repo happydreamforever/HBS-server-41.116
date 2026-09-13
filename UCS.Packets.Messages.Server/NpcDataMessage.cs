@@ -76,44 +76,8 @@ internal class NpcDataMessage : Message
 		int num3 = LevelID - (num2 << 8);
 		int globalID = num2 + 38000000;
 		Logger.WriteDebug($"RegionIndex: {num2}, RegionNodeIndex: {num3}");
-		bool canUsePublishedMapRegistry = CanUsePublishedMapRegistry();
-		bool pinPublishedMapScoutResolution = false;
-		bool consumePublishedMapScoutResolution = false;
-		PublishedMapAssignment publishedAssignment = null;
-		if (!canUsePublishedMapRegistry)
-		{
-			// Explicit content sources own their selection and must not leave a
-			// stale ordinary-world-map Scout snapshot for a later Attack.
-			Device.ClearPublishedMapScoutResolution();
-		}
-		else if (ScoutMode)
-		{
-			// Do not retain an older Scout if this response fails to encode.
-			Device.ClearPublishedMapScoutResolution();
-			publishedAssignment = PublishedMapManager.Resolve(LevelID);
-			pinPublishedMapScoutResolution = true;
-		}
-		else if (Device.TryGetPublishedMapScoutResolution(
-			LevelID,
-			out publishedAssignment))
-		{
-			// Clear only after the Attack packet has encoded successfully. A
-			// transient failure must not lose the base the player scouted.
-			consumePublishedMapScoutResolution = true;
-		}
-		else
-		{
-			// Direct attacks and attacks for a different tile use the current
-			// registry. TryGet also clears any mismatched stale snapshot.
-			publishedAssignment = PublishedMapManager.Resolve(LevelID);
-		}
-		bool hasPublishedAssignment = publishedAssignment != null;
 		string text = "";
-		if (hasPublishedAssignment)
-		{
-			text = publishedAssignment.LevelFile;
-		}
-		else if (!string.IsNullOrEmpty(LevelFileOverride))
+		if (!string.IsNullOrEmpty(LevelFileOverride))
 		{
 			text = LevelFileOverride;
 			Logger.WriteDebug("[Coop] LevelFileOverride=" + text);
@@ -122,54 +86,51 @@ internal class NpcDataMessage : Message
 		{
 			text = ((Regions)CSVManager.Tables.GetWithGlobalID(globalID)).LevelFile[num3];
 		}
-		if (!hasPublishedAssignment)
+		if (string.IsNullOrEmpty(LevelFileOverride) && num2 == 23 && num3 == 0)
 		{
-			if (string.IsNullOrEmpty(LevelFileOverride) && num2 == 23 && num3 == 0)
+			Logger.WriteDebug("恐怖博士的热带岛，启动！");
+			text = "level/generate/small_b_dummy.json";
+		}
+		else if (num2 == 33 && num3 == 1)
+		{
+			Logger.WriteDebug("恐怖博士的火山岛，启动！");
+			text = "level/generate/enemybase_dummy.json";
+		}
+		else if (string.Compare(text, "level/reference/hq1.json") == 0)
+		{
+			string[] array = new string[7] { "hq10-11", "hq12-13", "hq14-15", "hq16-17", "hq18-19", "hq20-21", "hq22" };
+			int num4 = random.Next(0, array.Length);
+			string[] files = Directory.GetFiles("Gamefiles\\level\\mercenarybase\\" + array[num4]);
+			int num5 = random.Next(0, files.Length);
+			text = files[num5].Replace("\\", "/").Replace("Gamefiles/", "");
+			Logger.WriteDebug("检测到NPC为帝国基地。");
+			flag = true;
+		}
+		else if (string.Compare(text, "level/megabase/dummy.json") == 0)
+		{
+			int num6 = Device.Player.Avatar.MegabaseCompletedStageCount + 1;
+			try
 			{
-				Logger.WriteDebug("恐怖博士的热带岛，启动！");
-				text = "level/generate/small_b_dummy.json";
+				text = $"level/megabase/stage{num6}.json";
+				Logger.WriteDebug($"玩家 {Device.Player.Avatar.UserID} 进入了 超级基地 第{num6}阶段");
 			}
-			else if (num2 == 33 && num3 == 1)
+			catch (FileNotFoundException)
 			{
-				Logger.WriteDebug("恐怖博士的火山岛，启动！");
-				text = "level/generate/enemybase_dummy.json";
+				Logger.WriteDebug($"试图进入超级基地，但是level/megabase/stage{num6}.json 未找到。");
+				text = "level/megabase/dummy.json";
 			}
-			else if (string.Compare(text, "level/reference/hq1.json") == 0)
-			{
-				string[] array = new string[7] { "hq10-11", "hq12-13", "hq14-15", "hq16-17", "hq18-19", "hq20-21", "hq22" };
-				int num4 = random.Next(0, array.Length);
-				string[] files = Directory.GetFiles("Gamefiles\\level\\mercenarybase\\" + array[num4]);
-				int num5 = random.Next(0, files.Length);
-				text = files[num5].Replace("\\", "/").Replace("Gamefiles/", "");
-				Logger.WriteDebug("检测到NPC为帝国基地。");
-				flag = true;
-			}
-			else if (string.Compare(text, "level/megabase/dummy.json") == 0)
-			{
-				int num6 = Device.Player.Avatar.MegabaseCompletedStageCount + 1;
-				try
-				{
-					text = $"level/megabase/stage{num6}.json";
-					Logger.WriteDebug($"玩家 {Device.Player.Avatar.UserID} 进入了 超级基地 第{num6}阶段");
-				}
-				catch (FileNotFoundException)
-				{
-					Logger.WriteDebug($"试图进入超级基地，但是level/megabase/stage{num6}.json 未找到。");
-					text = "level/megabase/dummy.json";
-				}
-			}
-			else if (num2 == 10 && num3 == 3)
-			{
-				Logger.WriteDebug("超级螃蟹，启动！");
-				text = "level/generate/octobase.json";
-			}
-			else if (text == null)
-			{
-				string[] files2 = Directory.GetFiles("Gamefiles\\level\\base\\");
-				int num7 = random.Next(0, files2.Length);
-				text = files2[num7].Replace("\\", "/").Replace("Gamefiles/", "");
-				Logger.WriteDebug("警告：现在基地会采用随机NPC基地。");
-			}
+		}
+		else if (num2 == 10 && num3 == 3)
+		{
+			Logger.WriteDebug("超级螃蟹，启动！");
+			text = "level/generate/octobase.json";
+		}
+		else if (text == null)
+		{
+			string[] files2 = Directory.GetFiles("Gamefiles\\level\\base\\");
+			int num7 = random.Next(0, files2.Length);
+			text = files2[num7].Replace("\\", "/").Replace("Gamefiles/", "");
+			Logger.WriteDebug("警告：现在基地会采用随机NPC基地。");
 		}
 		// Detect outpost attacks: set pending fields on Device so EndCombatCommand can capture.
 		Device.PendingOutpostLevelId   = 0;
@@ -195,10 +156,8 @@ internal class NpcDataMessage : Message
 
 		Logger.WriteDebug("level_file_path: " + text);
 		List<Data> datas = CSVManager.Tables.DataTables[17].Datas;
-		int num8 = hasPublishedAssignment
-			? publishedAssignment.NpcGlobalId
-			: (NpcGlobalIdOverride > 0 ? NpcGlobalIdOverride : 17000000);
-		if (!hasPublishedAssignment && NpcGlobalIdOverride <= 0)
+		int num8 = NpcGlobalIdOverride > 0 ? NpcGlobalIdOverride : 17000000;
+		if (NpcGlobalIdOverride <= 0)
 		{
 			for (int i = 0; i < CSVManager.Tables.DataTables[17].Datas.Count; i++)
 			{
@@ -212,12 +171,10 @@ internal class NpcDataMessage : Message
 		JObject jsonObject = Device.Player.homeBaseManager.jsonObject;
 		JArray jArray = (JArray)jsonObject["buildings"];
 		Data.AddInt(0);
-		string text2 = hasPublishedAssignment
-			? publishedAssignment.LevelJson
-			: File.ReadAllText("Gamefiles/" + text);
+		string text2 = File.ReadAllText("Gamefiles/" + text);
 		// If this outpost is owned by a player, use their customised defense layout.
 		long outpostOwner = OutpostManager.GetOwner(Device.PendingOutpostLevelId);
-		if (!hasPublishedAssignment && Device.PendingOutpostLevelId != 0 && outpostOwner > 0)
+		if (Device.PendingOutpostLevelId != 0 && outpostOwner > 0)
 		{
 			string ownerSave = OutpostManager.GetSavePath(outpostOwner, Device.PendingOutpostLevelId);
 			if (File.Exists(ownerSave))
@@ -227,17 +184,17 @@ internal class NpcDataMessage : Message
 			}
 		}
 		Logger.WriteDebug("NPC_Data覆盖前测试通过");
-		if (!hasPublishedAssignment && LevelID == 0)
+		if (LevelID == 0)
 		{
 			Device.Player.homeBaseManager.ProcessHomeBase();
 			text2 = Device.Player.homeBaseManager.jsonObject.ToString();
 		}
-		if (!hasPublishedAssignment && flag)
+		if (flag)
 		{
 			text2 = ((JObject)JObject.Parse(File.ReadAllText("Gamefiles/" + text))["home"]).ToString();
 			num8 = 17000315;
 		}
-		if (!hasPublishedAssignment && flag && NpcBaseGenerationManager.IsEnabled())
+		if (flag && NpcBaseGenerationManager.IsEnabled())
 		{
 			try
 			{
@@ -254,7 +211,7 @@ internal class NpcDataMessage : Message
 				Logger.WriteDebug("【堆栈信息】 " + exGen.StackTrace);
 			}
 		}
-		if (!hasPublishedAssignment && AttackPlayerID != -1)
+		if (AttackPlayerID != -1)
 		{
 			try
 			{
@@ -265,13 +222,13 @@ internal class NpcDataMessage : Message
 				text2 = File.ReadAllText("Saves/level/0.json");
 			}
 		}
-		if (!hasPublishedAssignment && SingleTypeBuildingGlobalID != 0)
+		if (SingleTypeBuildingGlobalID != 0)
 		{
 			text2 = File.ReadAllText("Gamefiles/level/harbor_all_3x3.json");
 			Regex regex = new Regex("1000120");
 			text2 = regex.Replace(text2, SingleTypeBuildingGlobalID.ToString());
 		}
-		if (!hasPublishedAssignment && doGenerateBase)
+		if (doGenerateBase)
 		{
 			try
 			{
@@ -286,7 +243,7 @@ internal class NpcDataMessage : Message
 				Logger.WriteDebug("【堆栈信息】 " + ex3.StackTrace);
 			}
 		}
-		if (!hasPublishedAssignment && doNewGenerateBase)
+		if (doNewGenerateBase)
 		{
 			try
 			{
@@ -303,7 +260,7 @@ internal class NpcDataMessage : Message
 				Logger.WriteDebug("【堆栈信息】 " + ex4.StackTrace);
 			}
 		}
-		if (!hasPublishedAssignment && doLoadEditorBase)
+		if (doLoadEditorBase)
 		{
 			try
 			{
@@ -319,7 +276,7 @@ internal class NpcDataMessage : Message
 				Logger.WriteDebug("【堆栈信息】 " + ex5.StackTrace);
 			}
 		}
-		if (!hasPublishedAssignment && LevelOverride.Length > 0)
+		if (LevelOverride.Length > 0)
 		{
 			try
 			{
@@ -339,23 +296,23 @@ internal class NpcDataMessage : Message
 		Data.AddString(value);
 		Data.AddInt(-1);
 		Data.AddRange(Device.Player.Avatar.Encode);
-		if (!hasPublishedAssignment && LevelID == 5888)
+		if (LevelID == 5888)
 		{
 			num8 = 17000336;
 		}
-		else if (!hasPublishedAssignment && LevelID == 8449)
+		else if (LevelID == 8449)
 		{
 			num8 = 17000387;
 		}
-		else if (!hasPublishedAssignment && LevelID == 14848)
+		else if (LevelID == 14848)
 		{
 			num8 = 17000693;
 		}
-		else if (!hasPublishedAssignment && LevelID == 28416)
+		else if (LevelID == 28416)
 		{
 			num8 = 17000594;
 		}
-		if (!hasPublishedAssignment && LayoutOverride != null && !LayoutOverride.Equals(""))
+		if (LayoutOverride != null && !LayoutOverride.Equals(""))
 		{
 			string layoutOverride = LayoutOverride;
 			if (1 == 0)
@@ -382,33 +339,20 @@ internal class NpcDataMessage : Message
 			}
 			num8 = num9;
 		}
-		if (!hasPublishedAssignment)
+		switch (WarFactoryArtifactType)
 		{
-			switch (WarFactoryArtifactType)
-			{
-			case 0:
-				LevelID = 3;
-				break;
-			case 1:
-				LevelID = 2305;
-				break;
-			case 2:
-				LevelID = 11520;
-				break;
-			case 3:
-				LevelID = 2560;
-				break;
-			}
-		}
-		if (hasPublishedAssignment)
-		{
-			if (LevelID != publishedAssignment.LevelId ||
-				num8 != publishedAssignment.NpcGlobalId ||
-				!string.Equals(text, publishedAssignment.LevelFile, StringComparison.Ordinal))
-			{
-				throw new InvalidOperationException("A legacy NPC override changed a validated published-map assignment.");
-			}
-			Logger.Write($"[PublishedMap] player={Device.Player.Avatar.UserID} tile={LevelID} mode={(ScoutMode ? "scout" : "attack")} slot={publishedAssignment.SlotId} slotRevision={publishedAssignment.SlotRevision} build={publishedAssignment.BuildId} levelFile={publishedAssignment.LevelFile} npcGlobalId={publishedAssignment.NpcGlobalId}");
+		case 0:
+			LevelID = 3;
+			break;
+		case 1:
+			LevelID = 2305;
+			break;
+		case 2:
+			LevelID = 11520;
+			break;
+		case 3:
+			LevelID = 2560;
+			break;
 		}
 		Data.AddInt(num8);
 		Logger.WriteDebug($"最终的npc_global_id数值：{num8}");
@@ -416,34 +360,5 @@ internal class NpcDataMessage : Message
 		Data.AddInt(CoopBaseTileIndex);
 		Data.AddBool(ScoutMode);
 		Data.AddRange(TestValueManager.ReadJToken(jObject["NpcDataMessage_end"]));
-		if (pinPublishedMapScoutResolution)
-		{
-			// Pin null too: publishing a new assignment after this successful
-			// Scout must not switch its corresponding Attack from legacy content.
-			Device.PinPublishedMapScoutResolution(LevelID, publishedAssignment);
-		}
-		else if (consumePublishedMapScoutResolution)
-		{
-			Device.ClearPublishedMapScoutResolution();
-		}
-	}
-
-	private bool CanUsePublishedMapRegistry()
-	{
-		// Only ordinary world-map scout/attack requests are eligible. Coop,
-		// PvP, cheat/debug generators, and other explicit sources already own
-		// their content selection and must never collide with a numeric tile ID.
-		return LevelID > 0 &&
-			CoopBaseTileIndex == -1 &&
-			string.IsNullOrEmpty(LevelFileOverride) &&
-			NpcGlobalIdOverride <= 0 &&
-			AttackPlayerID == -1L &&
-			SingleTypeBuildingGlobalID == 0 &&
-			!doGenerateBase &&
-			!doNewGenerateBase &&
-			!doLoadEditorBase &&
-			string.IsNullOrEmpty(LevelOverride) &&
-			string.IsNullOrEmpty(LayoutOverride) &&
-			WarFactoryArtifactType == 999;
 	}
 }

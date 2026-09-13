@@ -35,14 +35,6 @@ internal class CommandFactory
 			{
 				539,
 				typeof(DebugCommand)
-			},
-			{
-				529,
-				typeof(UseTraderTicketCommand)
-			},
-			{
-				587,
-				typeof(BuyTraderOfferCommand)
 			}
 		};
 		Dictionary<int, Type> dictionary2 = new Dictionary<int, Type>
@@ -178,14 +170,6 @@ internal class CommandFactory
 			{
 				528,
 				typeof(UpgradeHeroAbilityCommand)
-			},
-			{
-				529,
-				typeof(UseTraderTicketCommand)
-			},
-			{
-				587,
-				typeof(BuyTraderOfferCommand)
 			},
 			{
 				515,
