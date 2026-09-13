@@ -17,8 +17,6 @@ internal class ClientAvatar : Avatar
 {
 	private const long HammermanTestPlayerId = 100026L;
 
-	private const int HammermanEventIndex = 7;
-
 	private const int CurrentEventCommodityGlobalId = 17000004;
 
 	private const int CurrentEventProgressCommodityGlobalId = 17000005;
@@ -319,10 +317,18 @@ internal class ClientAvatar : Avatar
 			list.AddRange(AchievementProgresses.EncodeDataSlotList());
 			if (isHammermanTestPlayer)
 			{
-				// Subscription-expiration and hero-status are separate counted
-				// lists in the 30.125 client.
-				list.AddInt(0);
-				list.AddInt(0);
+				List<byte> configuredAvatarLists = TestValueManager.ReadJToken(jObject["OwnHomeDataMessage_test2A"]);
+				if (configuredAvatarLists.Count > 0)
+				{
+					list.AddRange(configuredAvatarLists);
+				}
+				else
+				{
+					// Subscription-expiration and hero-status are separate counted
+					// lists in the 30.125 client.
+					list.AddInt(0);
+					list.AddInt(0);
+				}
 			}
 			else
 			{
@@ -331,19 +337,7 @@ internal class ClientAvatar : Avatar
 			list.AddRange(HeroSelectedAbilities.EncodeDataSlotList());
 			if (isHammermanTestPlayer)
 			{
-				// Discard stale test commodities such as 17000004=1. The first two
-				// integers frame the hero-seen lists; the third frames the five
-				// custom-commodity pairs completed below. Event table item 7 is the
-				// installed OBB's weekly Hammerman Strikes Back event.
-				list.AddInt(0);
-				list.AddInt(0);
-				list.AddInt(5);
-				list.AddInt(CurrentEventCommodityGlobalId);
-				list.AddInt(HammermanEventIndex);
-				list.AddInt(CurrentEventProgressCommodityGlobalId);
-				list.AddInt(0);
-				list.AddInt(CurrentEventAttacksCommodityGlobalId);
-				list.AddInt(0);
+				list.AddRange(EncodeHammermanEventTestValues(jObject["OwnHomeDataMessage_test2B"]));
 			}
 			else
 			{
@@ -355,12 +349,54 @@ internal class ClientAvatar : Avatar
 			list.AddInt(Commodity_SelectedHero);
 			if (isHammermanTestPlayer)
 			{
-				Logger.WriteDebug("Hammerman Strikes Back: encoded event 7 with stable avatar-list framing for player 100026.");
+				Logger.WriteDebug("Hammerman Strikes Back: reset stale event selection; the client scheduler will start Monday event 7 for player 100026.");
 			}
 			list.AddRange(EnsurePlayerMapState().Encode(this));
 			list.AddRange(TestValueManager.ReadJToken(jObject["ClientAvatar_end"]));
 			return list.ToArray();
 		}
+	}
+
+	private static List<byte> EncodeHammermanEventTestValues(JToken configuredValues)
+	{
+		if (configuredValues is JArray configuredArray)
+		{
+			JArray patchedArray = (JArray)configuredArray.DeepClone();
+			for (int i = 0; i < patchedArray.Count; i++)
+			{
+				if (patchedArray[i].Type != JTokenType.Integer || patchedArray[i].Value<int>() != CurrentEventCommodityGlobalId)
+				{
+					continue;
+				}
+
+				for (int j = i + 1; j < patchedArray.Count; j++)
+				{
+					if (patchedArray[j].Type == JTokenType.Integer)
+					{
+						// Zero means no event is active yet. With the test player's
+						// Monday clock, LogicEventManager::tick selects item 7 and
+						// initializes its seed, progress, attacks, and map node itself.
+						patchedArray[j] = 0;
+						return TestValueManager.ReadJToken(patchedArray);
+					}
+				}
+			}
+		}
+
+		// A clean checkout has empty test-value arrays. Emit the same native
+		// list framing with only the event state and the two pairs appended by
+		// Encode below.
+		List<byte> fallback = new List<byte>();
+		fallback.AddInt(0);
+		fallback.AddInt(0);
+		fallback.AddInt(5);
+		fallback.AddInt(CurrentEventCommodityGlobalId);
+		fallback.AddInt(0);
+		fallback.AddInt(CurrentEventProgressCommodityGlobalId);
+		fallback.AddInt(0);
+		fallback.AddInt(CurrentEventAttacksCommodityGlobalId);
+		fallback.AddInt(0);
+		return fallback;
 	}
 
 	public string SaveToJSON
