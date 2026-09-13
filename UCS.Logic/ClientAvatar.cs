@@ -284,12 +284,11 @@ internal class ClientAvatar : Avatar
 			list.AddRange(CharacterLevel.EncodeDataSlotList());
 			list.AddRange(SpellLevel.EncodeDataSlotList());
 			list.AddRange(HeroAbilityLevel.EncodeDataSlotList());
+			// LogicClientAvatar::decode always reads a counted unit-skin list here.
+			// An empty JSON test-value array emits no bytes and shifts every field
+			// that follows, so encode the empty list explicitly.
+			list.AddInt(0);
 			JObject jObject = JObject.Parse(File.ReadAllText("Config/test_values.json"));
-			foreach (JToken item in (IEnumerable<JToken>)jObject["OwnHomeDataMessage_test1"])
-			{
-				int value = (int)item;
-				list.AddInt(value);
-			}
 			list.AddRange(TrapLevel.EncodeDataSlotList());
 			JArray home_buildings = homeBaseManager.jsonObject.Value<JArray>("buildings");
 			list.AddRange(encodeNecessaryBuildings(home_buildings));
@@ -299,9 +298,14 @@ internal class ClientAvatar : Avatar
 			list.AddRange(MissionCompleted.EncodeDataSlotListKeyOnly());
 			list.AddRange(AchievementClaimed.EncodeDataSlotListKeyOnly());
 			list.AddRange(AchievementProgresses.EncodeDataSlotList());
-			list.AddRange(TestValueManager.ReadJToken(jObject["OwnHomeDataMessage_test2A"]));
+			// The native decoder reads subscription-expiration and hero-status
+			// DataSlot lists before the selected-ability list.
+			list.AddInt(0);
+			list.AddInt(0);
 			list.AddRange(HeroSelectedAbilities.EncodeDataSlotList());
-			list.AddRange(TestValueManager.ReadJToken(jObject["OwnHomeDataMessage_test2B"]));
+			// Hero-seen and hero-ability-seen are also independent counted lists.
+			list.AddInt(0);
+			list.AddInt(0);
 			list.AddRange(TraderAvatarCodec.EncodeCustomCommodities(this));
 			list.AddRange(EnsurePlayerMapState().Encode(this));
 			list.AddRange(TestValueManager.ReadJToken(jObject["ClientAvatar_end"]));

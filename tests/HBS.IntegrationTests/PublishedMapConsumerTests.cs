@@ -8,6 +8,7 @@ using Newtonsoft.Json.Linq;
 using UCS.Core;
 using UCS.Files;
 using UCS.Helpers;
+using UCS.Helpers.Binary;
 using UCS.Logic;
 using UCS.Logic.DataSlots;
 using UCS.Logic.Enums;
@@ -55,6 +56,8 @@ public sealed class PublishedMapConsumerTests
 
             LoadRequiredCsvTables(testRoot);
             PublishedMapManager.Initialize();
+
+            AssertClientAvatarListFraming(CreatePlayerLevel().Avatar);
 
             PublishedMapAssignment? assignment = PublishedMapManager.Resolve(LevelId);
             Assert.NotNull(assignment);
@@ -341,9 +344,6 @@ public sealed class PublishedMapConsumerTests
         JObject testValues = new()
         {
             ["NpcDataMessage_end"] = new JArray(),
-            ["OwnHomeDataMessage_test1"] = new JArray(),
-            ["OwnHomeDataMessage_test2A"] = new JArray(),
-            ["OwnHomeDataMessage_test2B"] = new JArray(),
             ["ClientAvatar_end"] = new JArray()
         };
         WriteUtf8Json(Path.Combine(configDirectory, "test_values.json"), testValues);
@@ -614,6 +614,45 @@ public sealed class PublishedMapConsumerTests
         Assert.Equal(LevelId, BinaryPrimitives.ReadInt32BigEndian(packetTail.Slice(4, 4)));
         Assert.Equal(-1, BinaryPrimitives.ReadInt32BigEndian(packetTail.Slice(8, 4)));
         Assert.Equal(scoutMode ? (byte)1 : (byte)0, packetTail[12]);
+    }
+
+    private static void AssertClientAvatarListFraming(ClientAvatar avatar)
+    {
+        byte[] encoded = avatar.Encode;
+        using Reader reader = new(encoded);
+
+        reader.ReadInt64();
+        reader.ReadInt64();
+        Assert.False(reader.ReadBoolean());
+        reader.ReadInt32();
+        reader.ReadString();
+        reader.ReadString();
+        for (int i = 0; i < 7; i++)
+        {
+            reader.ReadInt32();
+        }
+        reader.ReadBoolean();
+        reader.ReadInt32();
+        reader.ReadInt32();
+
+        int[] expectedCounts =
+        {
+            4, 23,
+            0, 0, 0, 0, 0, 0, 5, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0,
+            31
+        };
+        for (int listIndex = 0; listIndex < expectedCounts.Length; listIndex++)
+        {
+            int count = reader.ReadInt32();
+            Assert.Equal(expectedCounts[listIndex], count);
+            bool keyOnly = listIndex is 12 or 13;
+            reader.ReadBytes(checked(count * (keyOnly ? sizeof(int) : 2 * sizeof(int))));
+        }
+
+        byte[] expectedMap = avatar.EnsurePlayerMapState().Encode(avatar);
+        Assert.Equal(expectedMap, reader.ReadBytes(expectedMap.Length));
+        Assert.True(reader.EndOfStream);
     }
 
     private static void CopyFixture(string fixtureDirectory, string destinationDirectory, string fileName)
