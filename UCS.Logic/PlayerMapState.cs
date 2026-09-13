@@ -12,6 +12,18 @@ namespace UCS.Logic;
 
 internal sealed class PlayerMapState
 {
+	private const long HammermanTestPlayerId = 100026L;
+
+	private const string HammermanNodeName = "defence_event";
+
+	private const int HammermanRegionIndex = 0;
+
+	private const int HammermanNodeIndex = 5;
+
+	private const int HammermanEventProgress = 1;
+
+	private const int HammermanTestUnixTime = 1789387200;
+
 	private const string MapRoomBuildingName = "Map Room";
 
 	private const int ResourceBundleCount = 5;
@@ -139,7 +151,7 @@ internal sealed class PlayerMapState
 			}
 			for (int j = 0; j < region.Nodes.Length; j++)
 			{
-				EncodeNode(list, i, j, region);
+				EncodeNode(list, i, j, region, avatar?.UserID == HammermanTestPlayerId);
 			}
 		}
 		if (bitPos > 0)
@@ -308,9 +320,17 @@ internal sealed class PlayerMapState
 		}
 	}
 
-	private static void EncodeNode(List<byte> list, int regionIndex, int nodeIndex, Regions region)
+	private static void EncodeNode(List<byte> list, int regionIndex, int nodeIndex, Regions region, bool activateHammerman)
 	{
 		string nodeName = region?.Nodes?[nodeIndex] ?? string.Empty;
+		if (activateHammerman && regionIndex == HammermanRegionIndex && nodeIndex == HammermanNodeIndex &&
+			string.Equals(nodeName, HammermanNodeName, StringComparison.Ordinal))
+		{
+			EncodeActiveHammermanNode(list);
+			Logger.WriteDebug("Hammerman Strikes Back: encoded active fleet map node 14 at region 0, node 5 for player 100026.");
+			return;
+		}
+
 		list.AddInt(regionIndex);
 		list.AddInt(nodeIndex);
 		list.AddString(nodeName ?? string.Empty);
@@ -326,6 +346,28 @@ internal sealed class PlayerMapState
 		list.AddInt(0);
 		list.AddString(null);
 		list.AddInt(0);
+	}
+
+	private static void EncodeActiveHammermanNode(List<byte> list)
+	{
+		// This mirrors LogicEventManager::spawnEventNpc for a player-defence
+		// event. The patched 30.125 client preserves type 14 when
+		// LogicPlayerMap::fixEventNode refreshes the archipelago.
+		list.AddInt(0);
+		list.AddInt(0);
+		list.AddString(string.Empty);
+		for (int i = 0; i < ResourceBundleCount; i++)
+		{
+			list.AddInt(0);
+		}
+		list.AddInt((int)MapNodeType.Node0E);
+		list.AddInt(HammermanNodeIndex);
+		list.AddBool(false);
+		list.AddInt(-1);
+		list.AddInt(HammermanEventProgress);
+		list.AddInt(0);
+		list.AddString(null);
+		list.AddInt(HammermanTestUnixTime);
 	}
 
 	private static int GetNodeSubtype(Regions region, int nodeIndex, string nodeName)
