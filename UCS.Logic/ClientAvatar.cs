@@ -17,9 +17,17 @@ internal class ClientAvatar : Avatar
 {
 	private const long HammermanTestPlayerId = 100026L;
 
+	private const int HammermanEventIndex = 7;
+
+	private const int HammermanEventProgress = 1;
+
+	private const int HammermanEventSeed = 522;
+
 	private const int CurrentEventCommodityGlobalId = 17000004;
 
 	private const int CurrentEventProgressCommodityGlobalId = 17000005;
+
+	private const int CurrentEventSeedCommodityGlobalId = 17000008;
 
 	private const int CurrentEventAttacksCommodityGlobalId = 17000020;
 
@@ -349,7 +357,7 @@ internal class ClientAvatar : Avatar
 			list.AddInt(Commodity_SelectedHero);
 			if (isHammermanTestPlayer)
 			{
-				Logger.WriteDebug("Hammerman Strikes Back: preserved runtime avatar data and reset event selection; the client scheduler will initialize Monday event 7 for player 100026.");
+				Logger.WriteDebug("Hammerman Strikes Back: encoded active Monday event 7, stage 1, and recurrence seed 522 for player 100026.");
 			}
 			list.AddRange(EnsurePlayerMapState().Encode(this));
 			list.AddRange(TestValueManager.ReadJToken(jObject["ClientAvatar_end"]));
@@ -362,41 +370,57 @@ internal class ClientAvatar : Avatar
 		if (configuredValues is JArray configuredArray)
 		{
 			JArray patchedArray = (JArray)configuredArray.DeepClone();
-			for (int i = 0; i < patchedArray.Count; i++)
+			bool currentEventPatched = PatchCommodityValue(patchedArray, CurrentEventCommodityGlobalId, HammermanEventIndex);
+			bool progressPatched = PatchCommodityValue(patchedArray, CurrentEventProgressCommodityGlobalId, HammermanEventProgress);
+			bool seedPatched = PatchCommodityValue(patchedArray, CurrentEventSeedCommodityGlobalId, HammermanEventSeed);
+			bool attacksPatched = PatchCommodityValue(patchedArray, CurrentEventAttacksCommodityGlobalId, 0);
+			if (currentEventPatched && progressPatched && seedPatched && attacksPatched)
 			{
-				if (patchedArray[i].Type != JTokenType.Integer || patchedArray[i].Value<int>() != CurrentEventCommodityGlobalId)
-				{
-					continue;
-				}
-
-				for (int j = i + 1; j < patchedArray.Count; j++)
-				{
-					if (patchedArray[j].Type == JTokenType.Integer)
-					{
-						// Zero means no event is active yet. The Monday test clock lets
-						// LogicEventManager::tick select event 7 and initialize its seed,
-						// progress, attacks, and map node through the normal client path.
-						patchedArray[j] = 0;
-						return TestValueManager.ReadJToken(patchedArray);
-					}
-				}
+				// The copied runtime config contains an old event seed. An active
+				// event with a mismatched positive seed is ended by
+				// LogicEventManager::tick before it can replace the type-15 map
+				// placeholder with Hammerman's type-14 fleet.
+				return TestValueManager.ReadJToken(patchedArray);
 			}
 		}
 
 		// A clean checkout has empty test-value arrays. Emit two empty hero
-		// lists and a five-entry custom-commodity list. Encode appends the
-		// OldScore and SelectedHero entries after these first three pairs.
+		// lists and a six-entry custom-commodity list. Encode appends the
+		// OldScore and SelectedHero entries after these first four pairs.
 		List<byte> fallback = new List<byte>();
 		fallback.AddInt(0);
 		fallback.AddInt(0);
-		fallback.AddInt(5);
+		fallback.AddInt(6);
 		fallback.AddInt(CurrentEventCommodityGlobalId);
-		fallback.AddInt(0);
+		fallback.AddInt(HammermanEventIndex);
 		fallback.AddInt(CurrentEventProgressCommodityGlobalId);
-		fallback.AddInt(0);
+		fallback.AddInt(HammermanEventProgress);
+		fallback.AddInt(CurrentEventSeedCommodityGlobalId);
+		fallback.AddInt(HammermanEventSeed);
 		fallback.AddInt(CurrentEventAttacksCommodityGlobalId);
 		fallback.AddInt(0);
 		return fallback;
+	}
+
+	private static bool PatchCommodityValue(JArray values, int commodityGlobalId, int value)
+	{
+		for (int i = 0; i < values.Count - 1; i++)
+		{
+			if (values[i].Type != JTokenType.Integer || values[i].Value<int>() != commodityGlobalId)
+			{
+				continue;
+			}
+
+			for (int j = i + 1; j < values.Count; j++)
+			{
+				if (values[j].Type == JTokenType.Integer)
+				{
+					values[j] = value;
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	public string SaveToJSON
