@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json.Linq;
+using UCS.Core;
 using UCS.Helpers.List;
 using UCS.Logic.Enums;
 using UCS.Logic.Manager;
@@ -10,6 +11,14 @@ namespace UCS.Packets.Messages.Server;
 
 internal class OwnHomeDataMessage : Message
 {
+	private const long HammermanTestPlayerId = 100026L;
+
+	private const int WeaponLabGlobalId = 1000066;
+
+	// Monday 2026-09-14 12:00:00 UTC. The installed client OBB runs
+	// Hammerman Strikes Back for one day every Monday.
+	private const int HammermanTestUnixTime = 1789387200;
+
 	public OwnHomeDataMessage(Device client)
 		: base(client)
 	{
@@ -18,6 +27,7 @@ internal class OwnHomeDataMessage : Message
 
 	internal override void Encode()
 	{
+		EnsureHammermanTestPlayerEligibility();
 		Device.Player.homeBaseManager.ProcessHomeBase();
 		Data.AddInt(0);
 		Device.Player.Avatar.CalculateAvatarExp();
@@ -32,11 +42,58 @@ internal class OwnHomeDataMessage : Message
 		Data.AddRange(Device.Player.Avatar.Encode);
 		Data.AddInt(-1);
 		Data.AddInt(0);
-		Data.AddInt(0);
+		Data.AddInt(GetClientUnixTime());
 		Data.AddInt(0);
 		Data.AddInt(0);
 		Data.AddString(null);
 		Data.AddString(null);
 		Device.PlayerState = State.LOGGED;
+	}
+
+	private int GetClientUnixTime()
+	{
+		if (Device.Player.Avatar.UserID == HammermanTestPlayerId)
+		{
+			return HammermanTestUnixTime;
+		}
+		return checked((int)DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+	}
+
+	private void EnsureHammermanTestPlayerEligibility()
+	{
+		if (Device.Player.Avatar.UserID != HammermanTestPlayerId)
+		{
+			return;
+		}
+
+		JObject homeJson = Device.Player.homeBaseManager.jsonObject;
+		if (homeJson == null)
+		{
+			return;
+		}
+		JArray buildings = homeJson?["buildings"] as JArray;
+		if (buildings == null)
+		{
+			buildings = new JArray();
+			homeJson["buildings"] = buildings;
+		}
+
+		for (int i = 0; i < buildings.Count; i++)
+		{
+			if (buildings[i].Value<int?>("data") == WeaponLabGlobalId)
+			{
+				return;
+			}
+		}
+
+		buildings.Add(new JObject
+		{
+			{ "data", WeaponLabGlobalId },
+			{ "lvl", 0 },
+			{ "x", 54 },
+			{ "y", 8 }
+		});
+		Device.Player.homeBaseManager.SaveHomeBase();
+		Logger.WriteDebug("Hammerman Strikes Back: added Weapon Lab 1000066 for player 100026.");
 	}
 }
