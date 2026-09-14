@@ -90,7 +90,8 @@ internal class ResourcesManager : IDisposable
 		{
 			Device value = null;
 			m_vClients.TryRemove(socketHandle, out value);
-			if (value.Player != null)
+			value?.StopDiamondAddTestLoop();
+			if (value?.Player != null)
 			{
 				LogPlayerOut(value.Player);
 			}
@@ -104,6 +105,7 @@ internal class ResourcesManager : IDisposable
 	{
 		try
 		{
+			client.StopDiamondAddTestLoop();
 			m_vClients.TryRemove(client.SocketHandle);
 			if (client.Player != null)
 			{

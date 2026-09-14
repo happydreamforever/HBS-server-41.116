@@ -16,10 +16,13 @@ internal static class Processor
 	{
 		try
 		{
-			Message.Encode();
-			Message.Encrypt();
-			Resources.Gateway.Send(Message);
-			Logger.Write($"{Message.GetType().ToString()} ({Message.Identifier})  has been sent.");
+			lock (Message.Device.SendSyncRoot)
+			{
+				Message.Encode();
+				Message.Encrypt();
+				Resources.Gateway.Send(Message);
+				Logger.Write($"{Message.GetType().ToString()} ({Message.Identifier})  has been sent.");
+			}
 			Message.Process();
 		}
 		catch (Exception)

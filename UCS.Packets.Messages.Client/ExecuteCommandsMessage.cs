@@ -5,7 +5,6 @@ using UCS.Core;
 using UCS.Core.Network;
 using UCS.Helpers.Binary;
 using UCS.Logic.Enums;
-using UCS.Packets.Commands.Server;
 using UCS.Packets.Messages.Server;
 
 namespace UCS.Packets.Messages.Client;
@@ -47,7 +46,7 @@ internal class ExecuteCommandsMessage : Message
 		{
 			Device.FirstExecuteCommandsProcessed = true;
 			NotifyClientLoadingComplete();
-			SendDiamondAddTestGrant();
+			Device.StartDiamondAddTestLoop();
 		}
 		Device.Player.Tick();
 		if (Count > -1 && Count <= 400)
@@ -78,21 +77,6 @@ internal class ExecuteCommandsMessage : Message
 			// AttackResultMessage (14116) which still needs PendingBattleTargetId.
 			new CanProceedMessage(Device).Send();
 		}
-	}
-
-	private void SendDiamondAddTestGrant()
-	{
-		if (Device.Player?.Avatar == null || Device.Player.Avatar.UserID != 100026L || Device.Player.Avatar.Resource_Diamonds != 0)
-		{
-			return;
-		}
-
-		if (!DiamondsAddedCommand.GrantFreeAndSend(Device, 500, out int balance, out string error))
-		{
-			Logger.WriteError("[Diamonds] kkk test grant failed: " + error);
-			return;
-		}
-		Logger.Write($"[Diamonds] kkk test grant completed after client load: 0 -> {balance}");
 	}
 
 	private void NotifyClientLoadingComplete()

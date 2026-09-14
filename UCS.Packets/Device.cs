@@ -1,5 +1,6 @@
 using System;
 using System.Net.Sockets;
+using System.Threading;
 using UCS.Core;
 using UCS.Core.Network;
 using UCS.Helpers;
@@ -8,6 +9,7 @@ using UCS.Logic;
 using UCS.Logic.Clan.StreamEntry;
 using UCS.Logic.StreamEntry;
 using UCS.Logic.Enums;
+using UCS.Packets.Commands.Server;
 using UCS.Packets.Messages.Server;
 
 namespace UCS.Packets;
@@ -15,6 +17,11 @@ namespace UCS.Packets;
 internal class Device
 {
 	private readonly object _preLoginSyncRoot = new object();
+	private Timer _diamondAddTestTimer;
+	private int _diamondAddTestLoopRunning;
+	private int _diamondAddTestGrantNumber;
+
+	internal readonly object SendSyncRoot = new object();
 
 	internal string AdvertiseID;
 
@@ -201,6 +208,76 @@ internal class Device
 		{
 			server_command = server_command
 		}.Send();
+	}
+
+	internal void StartDiamondAddTestLoop()
+	{
+		if (Player?.Avatar == null || Player.Avatar.UserID != 100026L)
+		{
+			return;
+		}
+		if (Interlocked.CompareExchange(ref _diamondAddTestLoopRunning, 1, 0) != 0)
+		{
+			return;
+		}
+
+		Timer timer = new Timer(DiamondAddTestTick, null, Timeout.Infinite, Timeout.Infinite);
+		_diamondAddTestTimer = timer;
+		if (Volatile.Read(ref _diamondAddTestLoopRunning) == 1)
+		{
+			timer.Change(TimeSpan.FromSeconds(10), Timeout.InfiniteTimeSpan);
+			Logger.Write("[Diamonds] kkk repeat test started: +500 every 10 seconds until disconnect.");
+		}
+		else
+		{
+			timer.Dispose();
+		}
+	}
+
+	internal void StopDiamondAddTestLoop()
+	{
+		if (Interlocked.Exchange(ref _diamondAddTestLoopRunning, 0) == 0)
+		{
+			return;
+		}
+
+		Timer timer = Interlocked.Exchange(ref _diamondAddTestTimer, null);
+		timer?.Dispose();
+		Logger.Write($"[Diamonds] kkk repeat test stopped after {_diamondAddTestGrantNumber} grant(s).");
+	}
+
+	private void DiamondAddTestTick(object state)
+	{
+		if (Volatile.Read(ref _diamondAddTestLoopRunning) == 0)
+		{
+			return;
+		}
+		if (!IsClientSocketConnected() || Player?.Avatar == null || Player.Avatar.UserID != 100026L)
+		{
+			StopDiamondAddTestLoop();
+			return;
+		}
+
+		if (!DiamondsAddedCommand.GrantFreeAndSend(this, 500, out int balance, out string error))
+		{
+			Logger.WriteError("[Diamonds] kkk repeat test stopped after a failed grant: " + error);
+			StopDiamondAddTestLoop();
+			return;
+		}
+
+		int grantNumber = Interlocked.Increment(ref _diamondAddTestGrantNumber);
+		Logger.Write($"[Diamonds] kkk repeat grant #{grantNumber}: +500, balance={balance}");
+
+		if (Volatile.Read(ref _diamondAddTestLoopRunning) == 1)
+		{
+			try
+			{
+				_diamondAddTestTimer?.Change(TimeSpan.FromSeconds(10), Timeout.InfiniteTimeSpan);
+			}
+			catch (ObjectDisposedException)
+			{
+			}
+		}
 	}
 
 	internal void SendServerErrorMessage(int Reason)
