@@ -68,7 +68,7 @@ internal sealed class StartDeepseaCommand : Command
 
 		avatar.Resource_Resource1 -= mission.GoldCost;
 		int serverNow = ClientTimeManager.GetServerUnixTime();
-		int clientNow = ClientTimeManager.GetClientSecondsOfDay(avatar.UserID);
+		int clientNow = ClientTimeManager.GetClientUnixTime(avatar.UserID);
 		int completedAfterStart = DeepseaMissionManager.CountCompletedMissions(completedMask | (1 << MissionIndex));
 		map.StartDeepseaMission(TileIndex, MissionIndex, mission.DurationSeconds,
 			mission.MissionQuota - completedAfterStart, clientNow, serverNow);

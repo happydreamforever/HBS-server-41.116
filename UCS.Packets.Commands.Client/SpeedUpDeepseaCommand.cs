@@ -38,7 +38,7 @@ internal sealed class SpeedUpDeepseaCommand : Command
 		}
 
 		int serverNow = ClientTimeManager.GetServerUnixTime();
-		int clientNow = ClientTimeManager.GetClientSecondsOfDay(avatar.UserID);
+		int clientNow = ClientTimeManager.GetClientUnixTime(avatar.UserID);
 		int remaining = map.GetDeepseaRemainingSeconds(clientNow, serverNow);
 		int diamondCost = GamePlayUtil.getSpeedUpCostDeepsea(remaining);
 		if (diamondCost > avatar.Resource_Diamonds)

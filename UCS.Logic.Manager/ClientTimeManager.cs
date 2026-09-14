@@ -19,11 +19,4 @@ internal static class ClientTimeManager
 	{
 		return playerId == HammermanTestPlayerId ? HammermanTestUnixTime : GetServerUnixTime();
 	}
-
-	internal static int GetClientSecondsOfDay(long playerId)
-	{
-		int unixTime = GetClientUnixTime(playerId);
-		int secondsOfDay = unixTime % 86400;
-		return secondsOfDay < 0 ? secondsOfDay + 86400 : secondsOfDay;
-	}
 }
