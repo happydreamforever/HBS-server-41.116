@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using UCS.Core;
 using UCS.Logic.StreamEntry;
 using UCS.Packets;
 
@@ -13,16 +14,16 @@ internal static class ActivityReplayManager
 	internal const long TestReplayId = 1919810L;
 	internal const string ReplayFilePath = "Config/activity_replay.json";
 
+	internal static bool IsTestPlayer(Device device)
+	{
+		return device?.Player?.Avatar != null && device.Player.Avatar.UserID == TestPlayerId;
+	}
+
 	internal static bool TryCreateTestEntry(Device device, out AvatarStreamEntry entry, out string error)
 	{
 		entry = null;
 		error = null;
-		if (device?.Player?.Avatar == null || device.Player.Avatar.UserID != TestPlayerId)
-		{
-			return false;
-		}
-
-		if (!TryLoadReplay(TestReplayId, out _, out error))
+		if (!IsTestPlayer(device))
 		{
 			return false;
 		}
@@ -57,6 +58,22 @@ internal static class ActivityReplayManager
 		return true;
 	}
 
+	internal static void SendTestEntryAfterClientLoad(Device device)
+	{
+		if (!IsTestPlayer(device) || device.ActivityReplayEntrySent)
+			return;
+
+		if (!TryCreateTestEntry(device, out AvatarStreamEntry entry, out string error))
+		{
+			Logger.WriteError("[ActivityReplay] could not create live test entry: " + error);
+			return;
+		}
+
+		device.SendAvatarStreamEntry(entry);
+		device.ActivityReplayEntrySent = true;
+		Logger.Write($"[ActivityReplay] pushed replay {TestReplayId} via 24412 after client load for player {TestPlayerId}.");
+	}
+
 	internal static bool TryLoadReplay(long replayId, out string replayJson, out string error)
 	{
 		replayJson = null;
@@ -69,13 +86,14 @@ internal static class ActivityReplayManager
 
 		try
 		{
-			if (!File.Exists(ReplayFilePath))
+			string resolvedPath = ResolveReplayFilePath();
+			if (resolvedPath == null)
 			{
-				error = $"Replay file is missing: {ReplayFilePath}";
+				error = $"Replay file is missing. Checked the executable and working-directory Config folders for {Path.GetFileName(ReplayFilePath)}.";
 				return false;
 			}
 
-			JObject replay = JObject.Parse(File.ReadAllText(ReplayFilePath));
+			JObject replay = JObject.Parse(File.ReadAllText(resolvedPath));
 			string[] requiredObjects = { "level", "attacker", "defender" };
 			foreach (string name in requiredObjects)
 			{
@@ -92,6 +110,7 @@ internal static class ActivityReplayManager
 			}
 
 			replayJson = replay.ToString(Formatting.None);
+			Logger.Write($"[ActivityReplay] loaded replay {replayId} from {resolvedPath}.");
 			return true;
 		}
 		catch (Exception ex)
@@ -99,5 +118,22 @@ internal static class ActivityReplayManager
 			error = "Replay file could not be loaded: " + ex.Message;
 			return false;
 		}
+	}
+
+	private static string ResolveReplayFilePath()
+	{
+		string fileName = Path.GetFileName(ReplayFilePath);
+		string[] candidates =
+		{
+			Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Config", fileName),
+			Path.GetFullPath(ReplayFilePath)
+		};
+
+		foreach (string candidate in candidates)
+		{
+			if (File.Exists(candidate))
+				return candidate;
+		}
+		return null;
 	}
 }

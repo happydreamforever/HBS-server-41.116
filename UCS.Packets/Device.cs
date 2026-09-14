@@ -73,6 +73,10 @@ internal class Device
 	// Used to notify the client app that gameplay has started and loading is done.
 	internal bool FirstExecuteCommandsProcessed = false;
 
+	// The activity replay fixture is pushed once after gameplay finishes loading.
+	// Sending it during authentication is too early for the native activity UI.
+	internal bool ActivityReplayEntrySent = false;
+
 	public byte _AddBool_BoolCounter;
 
 	internal bool Connected => Socket.Connected && (!Socket.Poll(1000, SelectMode.SelectRead) || Socket.Available != 0);

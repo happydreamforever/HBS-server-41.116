@@ -5,6 +5,7 @@ using UCS.Core;
 using UCS.Core.Network;
 using UCS.Helpers.Binary;
 using UCS.Logic.Enums;
+using UCS.Logic.Manager;
 using UCS.Packets.Messages.Server;
 
 namespace UCS.Packets.Messages.Client;
@@ -46,6 +47,7 @@ internal class ExecuteCommandsMessage : Message
 		{
 			Device.FirstExecuteCommandsProcessed = true;
 			NotifyClientLoadingComplete();
+			ActivityReplayManager.SendTestEntryAfterClientLoad(Device);
 		}
 		Device.Player.Tick();
 		if (Count > -1 && Count <= 400)

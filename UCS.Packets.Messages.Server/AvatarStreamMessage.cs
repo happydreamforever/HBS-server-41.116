@@ -27,12 +27,18 @@ internal class AvatarStreamMessage : Message
 		int entryCount = 0;
 		string testError = null;
 
-		if (StreamType == 1 && ActivityReplayManager.TryCreateTestEntry(Device, out AvatarStreamEntry testEntry, out testError))
+		if (StreamType == 1 && Device.FirstExecuteCommandsProcessed &&
+			ActivityReplayManager.TryCreateTestEntry(Device, out AvatarStreamEntry testEntry, out testError))
 		{
 			entriesData.AddInt(testEntry.StreamEntryType);
 			entriesData.AddRange(testEntry.Encode);
 			entryCount++;
 			Logger.Write($"[ActivityReplay] added replay {ActivityReplayManager.TestReplayId} to player {avatarId} activity log.");
+		}
+		else if (StreamType == 1 && ActivityReplayManager.IsTestPlayer(Device) &&
+			!Device.FirstExecuteCommandsProcessed)
+		{
+			Logger.Write("[ActivityReplay] deferred test entry until client gameplay loading completes.");
 		}
 		else if (!string.IsNullOrEmpty(testError))
 		{
@@ -67,6 +73,7 @@ internal class AvatarStreamMessage : Message
 		Data.AddInt((int)StreamType);
 		Data.AddInt(entryCount);
 		Data.AddRange(entriesData);
+		Logger.Write($"[ActivityReplay] encoded stream {StreamType} with {entryCount} entry/entries for player {avatarId}.");
 	}
 
 	private void PrepareBattleReportVersion(AvatarStreamEntry entry)
