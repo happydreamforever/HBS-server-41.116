@@ -47,7 +47,7 @@ internal class ExecuteCommandsMessage : Message
 		{
 			Device.FirstExecuteCommandsProcessed = true;
 			NotifyClientLoadingComplete();
-			ActivityReplayManager.SendTestEntryAfterClientLoad(Device);
+			ActivityReplayManager.SendTestEntriesAfterClientLoad(Device);
 		}
 		Device.Player.Tick();
 		if (Count > -1 && Count <= 400)

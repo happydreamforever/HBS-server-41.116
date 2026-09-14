@@ -30,12 +30,15 @@ internal class AvatarStreamMessage : Message
 		string testError = null;
 
 		if (StreamType == 0 && Device.FirstExecuteCommandsProcessed &&
-			ActivityReplayManager.TryCreateTestEntry(Device, out AvatarStreamEntry testEntry, out testError))
+			ActivityReplayManager.TryCreateTestEntries(Device, out List<AvatarStreamEntry> testEntries, out testError))
 		{
-			entriesData.AddInt(testEntry.StreamEntryType);
-			entriesData.AddRange(testEntry.Encode);
-			entryCount++;
-			Logger.Write($"[ActivityReplay] added replay {ActivityReplayManager.TestReplayId} to player {avatarId} activity log.");
+			foreach (AvatarStreamEntry testEntry in testEntries)
+			{
+				entriesData.AddInt(testEntry.StreamEntryType);
+				entriesData.AddRange(testEntry.Encode);
+				entryCount++;
+			}
+			Logger.Write($"[ActivityReplay] added {testEntries.Count} test replays to player {avatarId} Battle Log.");
 		}
 		else if (StreamType == 0 && ActivityReplayManager.IsTestPlayer(Device) &&
 			!Device.FirstExecuteCommandsProcessed)

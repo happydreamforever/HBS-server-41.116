@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -12,73 +13,113 @@ internal static class ActivityReplayManager
 {
 	internal const long TestPlayerId = 100026L;
 	internal const long TestReplayId = 1919810L;
+	internal const long PvpReplayId = 1919811L;
 	internal const string ReplayFilePath = "Config/activity_replay.json";
+	internal const string PvpReplayFilePath = "Config/activity_replay_pvp.json";
 
 	internal static bool IsTestPlayer(Device device)
 	{
 		return device?.Player?.Avatar != null && device.Player.Avatar.UserID == TestPlayerId;
 	}
 
-	internal static bool TryCreateTestEntry(Device device, out AvatarStreamEntry entry, out string error)
+	internal static bool TryCreateTestEntries(Device device, out List<AvatarStreamEntry> entries, out string error)
 	{
-		entry = null;
+		entries = null;
 		error = null;
 		if (!IsTestPlayer(device))
 		{
 			return false;
 		}
 
-		entry = new DefenseLogAvatarStreamEntry
+		long now = TimeManager.getLocalTimeStamp();
+		entries = new List<AvatarStreamEntry>
 		{
-			EntryID = TestReplayId,
-			CreationTimeStamp = TimeManager.getLocalTimeStamp(),
+			CreateDefenseEntry(
+				device,
+				PvpReplayId,
+				now,
+				"Rival Raider",
+				attackerMedals: 768,
+				scoreChange: -8,
+				hammerman: false),
+			CreateDefenseEntry(
+				device,
+				TestReplayId,
+				now - 120,
+				"Lt. Hammerman",
+				attackerMedals: 0,
+				scoreChange: 0,
+				hammerman: true)
+		};
+		return true;
+	}
+
+	private static AvatarStreamEntry CreateDefenseEntry(
+		Device device,
+		long replayId,
+		long creationTimeStamp,
+		string attackerName,
+		int attackerMedals,
+		int scoreChange,
+		bool hammerman)
+	{
+		return new DefenseLogAvatarStreamEntry
+		{
+			EntryID = replayId,
+			CreationTimeStamp = creationTimeStamp,
 			HasEntryId = true,
 			IsRemoved = false,
 			IsNew = true,
 			BattleReport = new BattleReportData
 			{
 				ReportKey = 1024,
-				ReportJson = "{\"l1\":[],\"st\":{\"o\":false,\"td\":false,\"h\":true},\"un\":[],\"l\":[],\"su\":[]}",
+				ReportJson = $"{{\"l1\":[],\"st\":{{\"o\":false,\"td\":false,\"h\":{hammerman.ToString().ToLowerInvariant()}}},\"un\":[],\"l\":[],\"su\":[]}}",
 				Field1 = device.ClientMajorVersion,
 				Field2 = device.ClientBuild,
 				Field3 = device.ClientContentVersion,
 				HasReplay = true,
-				ReplayId = TestReplayId
+				ReplayId = replayId
 			},
 			EnemyAttack = new EnemyAttackData
 			{
 				Stars = 1,
-				ScoreChange = 0,
+				ScoreChange = scoreChange,
 				AttackerLevel = 60,
-				AttackerMedals = 0,
+				AttackerMedals = attackerMedals,
 				AttackerNumberOnePosCounter = 0,
-				AttackerName = "Lt. Hammerman"
+				AttackerName = attackerName
 			}
 		};
-		return true;
 	}
 
-	internal static void SendTestEntryAfterClientLoad(Device device)
+	internal static void SendTestEntriesAfterClientLoad(Device device)
 	{
 		if (!IsTestPlayer(device) || device.ActivityReplayEntrySent)
 			return;
 
-		if (!TryCreateTestEntry(device, out AvatarStreamEntry entry, out string error))
+		if (!TryCreateTestEntries(device, out List<AvatarStreamEntry> entries, out string error))
 		{
-			Logger.WriteError("[ActivityReplay] could not create live test entry: " + error);
+			Logger.WriteError("[ActivityReplay] could not create live test entries: " + error);
 			return;
 		}
 
-		device.SendAvatarStreamEntry(entry, streamType: 0);
+		foreach (AvatarStreamEntry entry in entries)
+			device.SendAvatarStreamEntry(entry, streamType: 0);
+
 		device.ActivityReplayEntrySent = true;
-		Logger.Write($"[ActivityReplay] pushed replay {TestReplayId} to Battle Log stream 0 via 24412 after client load for player {TestPlayerId}.");
+		Logger.Write($"[ActivityReplay] pushed {entries.Count} replays ({PvpReplayId}, {TestReplayId}) to Battle Log stream 0 via 24412 after client load for player {TestPlayerId}.");
 	}
 
 	internal static bool TryLoadReplay(long replayId, out string replayJson, out string error)
 	{
 		replayJson = null;
 		error = null;
-		if (replayId != TestReplayId)
+		string replayFilePath;
+		if (replayId == TestReplayId)
+			replayFilePath = ReplayFilePath;
+		else if (replayId == PvpReplayId)
+			replayFilePath = PvpReplayFilePath;
+		else
 		{
 			error = $"Replay {replayId} is not available.";
 			return false;
@@ -86,10 +127,10 @@ internal static class ActivityReplayManager
 
 		try
 		{
-			string resolvedPath = ResolveReplayFilePath();
+			string resolvedPath = ResolveReplayFilePath(replayFilePath);
 			if (resolvedPath == null)
 			{
-				error = $"Replay file is missing. Checked the executable and working-directory Config folders for {Path.GetFileName(ReplayFilePath)}.";
+				error = $"Replay file is missing. Checked the executable and working-directory Config folders for {Path.GetFileName(replayFilePath)}.";
 				return false;
 			}
 
@@ -120,13 +161,13 @@ internal static class ActivityReplayManager
 		}
 	}
 
-	private static string ResolveReplayFilePath()
+	private static string ResolveReplayFilePath(string replayFilePath)
 	{
-		string fileName = Path.GetFileName(ReplayFilePath);
+		string fileName = Path.GetFileName(replayFilePath);
 		string[] candidates =
 		{
 			Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Config", fileName),
-			Path.GetFullPath(ReplayFilePath)
+			Path.GetFullPath(replayFilePath)
 		};
 
 		foreach (string candidate in candidates)
