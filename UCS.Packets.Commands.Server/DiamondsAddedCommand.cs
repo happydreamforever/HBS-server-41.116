@@ -103,7 +103,7 @@ internal class DiamondsAddedCommand : Command
 			GlobalPackageId = -1,
 			ServerCommandId = 123,
 			ExecuteSubTick = 0
-		});
+		}, forceExecute: true);
 		Logger.Write($"[Diamonds] sent 24111/type 5 free grant: player={avatar.UserID}, amount={amount}, balance={balance}");
 		return true;
 	}

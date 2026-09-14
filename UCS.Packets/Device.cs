@@ -202,11 +202,12 @@ internal class Device
 		}.Send();
 	}
 
-	internal void SendServerCommand(Command server_command)
+	internal void SendServerCommand(Command server_command, bool forceExecute = false)
 	{
 		new AvailableServerCommandMessage(this)
 		{
-			server_command = server_command
+			server_command = server_command,
+			ForceExecute = forceExecute
 		}.Send();
 	}
 
