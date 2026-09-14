@@ -1,6 +1,6 @@
 using System.Collections.Generic;
-using System.IO;
 using Newtonsoft.Json.Linq;
+using UCS.Core;
 using UCS.Database;
 using UCS.Helpers.List;
 using UCS.Logic.Manager;
@@ -25,7 +25,19 @@ internal class AvatarStreamMessage : Message
 
 		List<byte> entriesData = new List<byte>();
 		int entryCount = 0;
-		int unreadCount = 0;
+		string testError = null;
+
+		if (StreamType == 1 && ActivityReplayManager.TryCreateTestEntry(Device, out AvatarStreamEntry testEntry, out testError))
+		{
+			entriesData.AddInt(testEntry.StreamEntryType);
+			entriesData.AddRange(testEntry.Encode);
+			entryCount++;
+			Logger.Write($"[ActivityReplay] added replay {ActivityReplayManager.TestReplayId} to player {avatarId} activity log.");
+		}
+		else if (!string.IsNullOrEmpty(testError))
+		{
+			Logger.WriteError("[ActivityReplay] " + testError);
+		}
 
 		foreach (AuthMongoRepository.ActivityLogEntry activity in activities)
 		{
@@ -41,10 +53,10 @@ internal class AvatarStreamMessage : Message
 				AvatarStreamEntry entry = AvatarStreamEntryFactory.UniversalLoadAndCreate(jobj);
 				entry.EntryID = activity.Id;
 				entry.CreationTimeStamp = TimeManager.getTimeStampByDateTime(activity.Timestamp);
+				PrepareBattleReportVersion(entry);
+				entriesData.AddInt(entry.StreamEntryType);
 				entriesData.AddRange(entry.Encode);
 				entryCount++;
-				if (activity.IsImportant)
-					unreadCount++;
 			}
 			catch
 			{
@@ -52,23 +64,24 @@ internal class AvatarStreamMessage : Message
 			}
 		}
 
-		if (entryCount == 0)
-		{
-			JObject jObject = JObject.Parse(File.ReadAllText("Config/test_values.json"));
-			List<byte> payload = TestValueManager.ReadJToken(jObject["AvatarStreamEntry_test"]);
-			if (payload.Count > 0)
-			{
-				Data.AddRange(payload);
-				return;
-			}
-
-			Data.AddInt(0);
-			Data.AddInt(0);
-			return;
-		}
-
-		Data.AddInt(unreadCount);
+		Data.AddInt((int)StreamType);
 		Data.AddInt(entryCount);
 		Data.AddRange(entriesData);
+	}
+
+	private void PrepareBattleReportVersion(AvatarStreamEntry entry)
+	{
+		BattleReportData report = null;
+		if (entry is AttackLogAvatarStreamEntry attack)
+			report = attack.BattleReport;
+		else if (entry is DefenseLogAvatarStreamEntry defense)
+			report = defense.BattleReport;
+
+		if (report != null)
+		{
+			report.Field1 = Device.ClientMajorVersion;
+			report.Field2 = Device.ClientBuild;
+			report.Field3 = Device.ClientContentVersion;
+		}
 	}
 }

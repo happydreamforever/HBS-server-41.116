@@ -10,11 +10,11 @@ internal sealed class BattleReportData
 
 	public string ReportJson = "{\"l2\":[],\"st\":{\"o\":false,\"td\":false,\"h\":false,\"evp\":true},\"un\":[],\"l\":[],\"su\":[]}";
 
-	public int Field1 = 1;
+	public int Field1 = 30;
 
-	public int Field2 = 256;
+	public int Field2 = 125;
 
-	public int Field3 = 256;
+	public int Field3;
 
 	public bool HasReplay = true;
 
@@ -33,8 +33,10 @@ internal sealed class BattleReportData
 			list.AddInt(Field2);
 			list.AddInt(Field3);
 			list.AddBool(HasReplay);
-			list.AddInt(ReplayIndex);
-			list.AddLong(ReplayId);
+			if (HasReplay)
+			{
+				list.AddLong(ReplayId);
+			}
 			return list.ToArray();
 		}
 	}

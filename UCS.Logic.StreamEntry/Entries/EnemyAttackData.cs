@@ -16,6 +16,8 @@ internal sealed class EnemyAttackData
 
 	public long AttackerId;
 
+	public int AttackerNumberOnePosCounter;
+
 	public string AttackerName = string.Empty;
 
 	public byte[] Encode
@@ -27,7 +29,7 @@ internal sealed class EnemyAttackData
 			list.AddInt(ScoreChange);
 			list.AddInt(AttackerLevel);
 			list.AddInt(AttackerMedals);
-			list.AddLong(AttackerId);
+			list.AddInt(AttackerNumberOnePosCounter);
 			list.AddString(AttackerName);
 			return list.ToArray();
 		}
@@ -40,6 +42,7 @@ internal sealed class EnemyAttackData
 		{ "AttackerLevel", AttackerLevel },
 		{ "AttackerMedals", AttackerMedals },
 		{ "AttackerId", AttackerId },
+		{ "AttackerNumberOnePosCounter", AttackerNumberOnePosCounter },
 		{ "AttackerName", AttackerName }
 	};
 
@@ -50,6 +53,7 @@ internal sealed class EnemyAttackData
 		AttackerLevel = jobj.Value<int>("AttackerLevel");
 		AttackerMedals = jobj.Value<int>("AttackerMedals");
 		AttackerId = jobj.Value<long>("AttackerId");
+		AttackerNumberOnePosCounter = jobj.Value<int?>("AttackerNumberOnePosCounter") ?? 0;
 		AttackerName = jobj.Value<string>("AttackerName") ?? string.Empty;
 	}
 }

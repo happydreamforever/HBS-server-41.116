@@ -46,7 +46,6 @@ internal class ExecuteCommandsMessage : Message
 		{
 			Device.FirstExecuteCommandsProcessed = true;
 			NotifyClientLoadingComplete();
-			Device.StartDiamondAddTestLoop();
 		}
 		Device.Player.Tick();
 		if (Count > -1 && Count <= 400)

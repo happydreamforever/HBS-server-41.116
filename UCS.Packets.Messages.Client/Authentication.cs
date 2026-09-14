@@ -91,6 +91,9 @@ internal class Authentication : Message
 		MajorVersion = Reader.ReadInt32();
 		ContentVersion = Reader.ReadInt32();
 		MinorVersion = Reader.ReadInt32();
+		Device.ClientMajorVersion = MajorVersion;
+		Device.ClientBuild = MinorVersion;
+		Device.ClientContentVersion = ContentVersion;
 		MasterHash = Reader.ReadString();
 		UDID = Reader.ReadString();
 		OpenUDID = Reader.ReadString();

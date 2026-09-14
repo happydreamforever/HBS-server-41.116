@@ -25,7 +25,7 @@ internal sealed class OwnAttackData
 		get
 		{
 			List<byte> list = new List<byte>();
-			list.AddLong(TargetId);
+			list.AddInt(unchecked((int)TargetId));
 			list.AddInt(EvilEventType);
 			list.AddInt(EvilEventStage);
 			list.AddInt(TargetLevel);

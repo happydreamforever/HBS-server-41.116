@@ -12,6 +12,10 @@ internal class AvatarStreamEntry
 
 	public bool IsHighlighted = true;
 
+	public bool HasEntryId = true;
+
+	public bool IsRemoved;
+
 	public long SecondaryId;
 
 	public long EntryID = DateTime.UtcNow.Ticks;
@@ -27,12 +31,7 @@ internal class AvatarStreamEntry
 		get
 		{
 			List<byte> list = new List<byte>();
-			list.AddInt(StreamEntryType);
-			list.AddBool(IsHighlighted);
-			list.AddLong(SecondaryId);
-			list.AddLong(EntryID);
-			list.AddInt(AgeSeconds);
-			list.AddBool(IsNew);
+			EncodeBase(list);
 			return list.ToArray();
 		}
 	}
@@ -41,6 +40,8 @@ internal class AvatarStreamEntry
 	{
 		{ "StreamEntryType", StreamEntryType },
 		{ "IsHighlighted", IsHighlighted },
+		{ "HasEntryId", HasEntryId },
+		{ "IsRemoved", IsRemoved },
 		{ "SecondaryId", SecondaryId },
 		{ "EntryID", EntryID },
 		{ "CreationTimeStamp", CreationTimeStamp },
@@ -51,6 +52,8 @@ internal class AvatarStreamEntry
 	{
 		StreamEntryType = jobj.Value<int>("StreamEntryType");
 		IsHighlighted = jobj.Value<bool?>("IsHighlighted") ?? true;
+		HasEntryId = jobj.Value<bool?>("HasEntryId") ?? true;
+		IsRemoved = jobj.Value<bool?>("IsRemoved") ?? false;
 		SecondaryId = jobj.Value<long?>("SecondaryId") ?? 0L;
 		EntryID = jobj.Value<long>("EntryID");
 		CreationTimeStamp = jobj.Value<long>("CreationTimeStamp");
@@ -59,11 +62,14 @@ internal class AvatarStreamEntry
 
 	protected void EncodeBase(List<byte> list)
 	{
-		list.AddInt(StreamEntryType);
-		list.AddBool(IsHighlighted);
-		list.AddLong(SecondaryId);
-		list.AddLong(EntryID);
+		list.AddBool(HasEntryId);
+		if (HasEntryId)
+		{
+			list.AddLong(EntryID);
+		}
 		list.AddInt(AgeSeconds);
-		list.AddBool(IsNew);
+		// These consecutive ByteStream booleans share one byte: bit 0 is
+		// isRemoved and bit 1 is isNew.
+		list.AddByte((IsRemoved ? 1 : 0) | (IsNew ? 2 : 0));
 	}
 }

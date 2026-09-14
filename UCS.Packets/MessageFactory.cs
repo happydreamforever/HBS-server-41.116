@@ -46,6 +46,10 @@ internal class MessageFactory
 				typeof(VisitHomeMessage)
 			},
 			{
+				14114,
+				typeof(HomeBattleReplayMessage)
+			},
+			{
 				14135,
 				typeof(VisitNpcMessage)
 			},

@@ -22,6 +22,8 @@ internal class HomeBattleReplayDataMessage : Message
     internal long TargetPlayerId = 0L;
     internal bool IsNpc = false;
     internal bool IsHammermanDefence = false;
+    internal long ActivityReplayId;
+    internal string ActivityReplayJson;
 
     public HomeBattleReplayDataMessage(Device client)
         : base(client)
@@ -33,6 +35,15 @@ internal class HomeBattleReplayDataMessage : Message
     {
         long attackerId = Device.Player.Avatar.UserID;
         long targetId = TargetPlayerId != 0L ? TargetPlayerId : attackerId;
+
+        if (ActivityReplayJson != null)
+        {
+            Data.AddOptionalCompressed(ActivityReplayJson);
+            Data.AddInt(3);
+            Data.AddInt(3);
+            Logger.Write($"[ActivityReplay] sent 24114: player={attackerId}, replay={ActivityReplayId}, jsonBytes={System.Text.Encoding.UTF8.GetByteCount(ActivityReplayJson)}");
+            return;
+        }
 
         if (IsHammermanDefence)
         {
