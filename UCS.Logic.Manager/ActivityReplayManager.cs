@@ -44,7 +44,8 @@ internal static class ActivityReplayManager
 				attackerLevel: 35,
 				attackerMedals: 120,
 				scoreChange: -2,
-				hammerman: false),
+				hammerman: false,
+				reportJson: "{\"l1\":[],\"st\":{\"o\":false,\"td\":false,\"h\":false},\"un\":[[4000000,16]],\"l\":[[4000000,16]],\"su\":[]}"),
 			CreateDefenseEntry(
 				device,
 				PvpReplayId,
@@ -75,7 +76,8 @@ internal static class ActivityReplayManager
 		int attackerLevel,
 		int attackerMedals,
 		int scoreChange,
-		bool hammerman)
+		bool hammerman,
+		string reportJson = null)
 	{
 		return new DefenseLogAvatarStreamEntry
 		{
@@ -87,7 +89,7 @@ internal static class ActivityReplayManager
 			BattleReport = new BattleReportData
 			{
 				ReportKey = 1024,
-				ReportJson = $"{{\"l1\":[],\"st\":{{\"o\":false,\"td\":false,\"h\":{hammerman.ToString().ToLowerInvariant()}}},\"un\":[],\"l\":[],\"su\":[]}}",
+				ReportJson = reportJson ?? $"{{\"l1\":[],\"st\":{{\"o\":false,\"td\":false,\"h\":{hammerman.ToString().ToLowerInvariant()}}},\"un\":[],\"l\":[],\"su\":[]}}",
 				Field1 = device.ClientMajorVersion,
 				Field2 = device.ClientBuild,
 				Field3 = device.ClientContentVersion,
