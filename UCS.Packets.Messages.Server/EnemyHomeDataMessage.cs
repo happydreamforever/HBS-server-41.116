@@ -14,12 +14,6 @@ internal class EnemyHomeDataMessage : Message
 {
 	internal long EnemyPlayerID;
 
-	// Attack source 5 is the player-defence path selected by
-	// GameMode::initiateHammermanAttack. Keep the normal attack payload
-	// configurable, but encode this path explicitly so an old output
-	// Config/test_values.json cannot change its packet framing.
-	internal bool IsHammermanDefence;
-
 	public EnemyHomeDataMessage(Device client)
 		: base(client)
 	{
@@ -57,23 +51,8 @@ internal class EnemyHomeDataMessage : Message
 		Data.AddCompressed(value);
 		Data.AddRange(clientAvatar.Encode);
 		Data.AddRange(Device.Player.Avatar.Encode);
-		if (IsHammermanDefence)
-		{
-			Data.AddInt(5); // AttackSource: player defence event
-			Data.AddInt(0); // AvatarStreamEntryId
-			Data.AddInt(0); // TileIndex: the player's home tile
-			Data.AddInt(0);
-			Data.AddInt(0);
-			Data.AddInt(0);
-			Data.AddInt(0);
-			Data.AddInt(0);
-			Logger.WriteDebug($"Hammerman Strikes Back: sent home battle data with attack source 5 for player {Device.Player.Avatar.UserID}.");
-		}
-		else
-		{
-			JObject jObject = JObject.Parse(File.ReadAllText("Config/test_values.json"));
-			Data.AddRange(TestValueManager.ReadJToken(jObject["EnemyHomeDataMessage_end"]));
-		}
+		JObject jObject = JObject.Parse(File.ReadAllText("Config/test_values.json"));
+		Data.AddRange(TestValueManager.ReadJToken(jObject["EnemyHomeDataMessage_end"]));
 		Logger.WriteDebug("enemy home data test started");
 	}
 }

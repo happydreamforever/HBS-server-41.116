@@ -1,3 +1,4 @@
+using System.IO;
 using UCS.Core;
 using UCS.Core.Network;
 using UCS.Helpers.Binary;
@@ -22,11 +23,18 @@ internal class StartHammerManAttackMessage : Message
 
     internal override void Process()
     {
-        long playerId = Device.Player.Avatar.UserID;
-        Logger.WriteDebug($"StartHammerManAttack: loading player {playerId} home with attack source 5");
-        new EnemyHomeDataMessage(Device)
+        if (!File.Exists("Config/hammerman_replay.json"))
         {
-            EnemyPlayerID = playerId,
+            Logger.WriteDebug("StartHammerManAttack: missing Config/hammerman_replay.json");
+            new HomeBattleReplayFailedMessage(Device) { Reason = 0 }.Send();
+            return;
+        }
+
+        long playerId = Device.Player.Avatar.UserID;
+        Logger.WriteDebug($"StartHammerManAttack: preparing Hammerman replay against player {playerId}");
+        new HomeBattleReplayDataMessage(Device)
+        {
+            TargetPlayerId = playerId,
             IsHammermanDefence = true
         }.Send();
     }
