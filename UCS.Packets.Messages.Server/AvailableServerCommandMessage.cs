@@ -6,6 +6,8 @@ internal class AvailableServerCommandMessage : Message
 {
 	internal Command server_command;
 
+	internal bool ForceExecute;
+
 	public AvailableServerCommandMessage(Device client)
 		: base(client)
 	{
@@ -17,6 +19,6 @@ internal class AvailableServerCommandMessage : Message
 		server_command.Encode();
 		Data.AddInt(server_command.Identifier);
 		Data.AddRange(server_command.Data);
-		Data.AddHexa("FFFFFF");
+		Data.AddBool(ForceExecute);
 	}
 }

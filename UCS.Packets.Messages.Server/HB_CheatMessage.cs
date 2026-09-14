@@ -599,20 +599,27 @@ internal class HB_CheatMessage : Message
 				Device.Player.Avatar.AvatarName = avatarName;
 			}
 			break;
+		case "diamondadd":
 		case "diamonds":
-			if (array.Length == 4)
+		{
+			if (Device.Player.Avatar.UserID != 100026L && !Device.Player.Avatar.IsAdmin)
 			{
-				new AvailableServerCommandMessage(Device)
-				{
-					server_command = new DiamondsAddedCommand(Device)
-					{
-						Free = (array[1].Equals("true", StringComparison.OrdinalIgnoreCase) ? true : false),
-						Amount = Convert.ToInt32(array[2]),
-						GlobalPackageId = Convert.ToInt32(array[3])
-					}
-				}.Send();
+				Device.SendCommandFeedback("Only test player kkk or an administrator can use this command.");
+			}
+			else if (array.Length != 2 || !int.TryParse(array[1], out int diamondAmount) || diamondAmount <= 0)
+			{
+				Device.SendCommandFeedback("Usage: /diamondadd <positive amount>\nExample: /diamondadd 500");
+			}
+			else if (DiamondsAddedCommand.GrantFreeAndSend(Device, diamondAmount, out int diamondBalance, out string diamondError))
+			{
+				Device.SendCommandFeedback($"Added {diamondAmount} free diamonds. Server balance: {diamondBalance}.");
+			}
+			else
+			{
+				Device.SendCommandFeedback(diamondError);
 			}
 			break;
+		}
 		case "test":
 			new AvailableServerCommandMessage(Device)
 			{
