@@ -30,7 +30,7 @@ internal sealed class ClaimDeepseaCommand : Command
 		}
 
 		int serverNow = ClientTimeManager.GetServerUnixTime();
-		int clientNow = ClientTimeManager.GetClientUnixTime(avatar.UserID);
+		int clientNow = ClientTimeManager.GetClientSecondsOfDay(avatar.UserID);
 		int remaining = map.GetDeepseaRemainingSeconds(clientNow, serverNow);
 		if (remaining > 0)
 		{

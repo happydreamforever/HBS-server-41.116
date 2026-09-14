@@ -57,8 +57,8 @@ internal sealed class PlayerMapState
 	internal int DeepseaMissionProgressC;
 
 	// This is the authoritative wall-clock completion time. ProgressA is the
-	// equivalent end timestamp in the client's clock domain and is re-based
-	// when OwnHomeDataMessage is encoded.
+	// equivalent end value on the client's seconds-within-day clock and is
+	// re-based whenever OwnHomeDataMessage is encoded.
 	internal int DeepseaMissionServerEndUnix;
 
 	internal bool DeepseaUpgrading;
@@ -123,10 +123,15 @@ internal sealed class PlayerMapState
 		}
 		if (playerMapState.DeepseaMissionTileIndex >= 0 && playerMapState.DeepseaMissionServerEndUnix <= 0)
 		{
-			int clientNow = ClientTimeManager.GetClientUnixTime(playerId);
-			int remaining = playerMapState.DeepseaMissionProgressA > 0
+			int clientNow = ClientTimeManager.GetClientSecondsOfDay(playerId);
+			int remaining = playerMapState.DeepseaMissionProgressA > 0 &&
+				playerMapState.DeepseaMissionProgressA <= 7 * 86400
 				? Math.Max(0, playerMapState.DeepseaMissionProgressA - clientNow)
 				: Math.Max(0, playerMapState.DeepseaMissionProgressB);
+			if (playerMapState.DeepseaMissionProgressB > 0)
+			{
+				remaining = Math.Min(remaining, playerMapState.DeepseaMissionProgressB);
+			}
 			playerMapState.DeepseaMissionServerEndUnix = checked(ClientTimeManager.GetServerUnixTime() + remaining);
 		}
 		return playerMapState;
@@ -226,10 +231,18 @@ internal sealed class PlayerMapState
 		list.AddInt(OutpostCount);
 		list.AddInt(DeepseaMissionTileIndex);
 		list.AddInt(DeepseaMissionIndex);
-		list.AddInt(GetEncodedDeepseaEndTime(avatar));
+		int encodedDeepseaEndTime = GetEncodedDeepseaEndTime(avatar);
+		list.AddInt(encodedDeepseaEndTime);
 		list.AddInt(DeepseaMissionProgressB);
 		list.AddInt(DeepseaMissionProgressC);
 		list.AddBool(DeepseaUpgrading);
+		if (DeepseaMissionTileIndex >= 0)
+		{
+			int clientNow = ClientTimeManager.GetClientSecondsOfDay(avatar?.UserID ?? 0L);
+			Logger.WriteDebug($"[Deepsea] encoded active dive: tile={DeepseaMissionTileIndex}, " +
+				$"mission={DeepseaMissionIndex}, endSecond={encodedDeepseaEndTime}, " +
+				$"duration={DeepseaMissionProgressB}s, remaining={Math.Max(0, encodedDeepseaEndTime - clientNow)}s.");
+		}
 		Logger.WriteDebug($"Encode: total bytes={list.Count}");
 		return list.ToArray();
 	}
@@ -497,7 +510,7 @@ internal sealed class PlayerMapState
 			return DeepseaMissionProgressA;
 		}
 		int serverNow = ClientTimeManager.GetServerUnixTime();
-		int clientNow = ClientTimeManager.GetClientUnixTime(avatar?.UserID ?? 0L);
+		int clientNow = ClientTimeManager.GetClientSecondsOfDay(avatar?.UserID ?? 0L);
 		return checked(clientNow + Math.Max(0, DeepseaMissionServerEndUnix - serverNow));
 	}
 
