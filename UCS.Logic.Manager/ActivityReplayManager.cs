@@ -15,9 +15,11 @@ internal static class ActivityReplayManager
 	internal const long TestReplayId = 1919810L;
 	internal const long PvpReplayId = 1919811L;
 	internal const long PvpWeakReplayId = 1919812L;
+	internal const long PvpRiflemanReplayId = 1919813L;
 	internal const string ReplayFilePath = "Config/activity_replay.json";
 	internal const string PvpReplayFilePath = "Config/activity_replay_pvp.json";
 	internal const string PvpWeakReplayFilePath = "Config/activity_replay_pvp_weak.json";
+	internal const string PvpRiflemanReplayFilePath = "Config/activity_replay_pvp_rifleman.json";
 
 	internal static bool IsTestPlayer(Device device)
 	{
@@ -38,18 +40,27 @@ internal static class ActivityReplayManager
 		{
 			CreateDefenseEntry(
 				device,
-				PvpWeakReplayId,
+				PvpRiflemanReplayId,
 				now,
+				"Rifleman Raider",
+				attackerLevel: 20,
+				attackerMedals: 50,
+				scoreChange: 0,
+				hammerman: false,
+				reportJson: "{\"l1\":[],\"st\":{\"o\":false,\"td\":false,\"h\":false},\"un\":[[4000000,12]],\"l\":[[4000000,12]],\"su\":[]}"),
+			CreateDefenseEntry(
+				device,
+				PvpWeakReplayId,
+				now - 120,
 				"Rookie Raider",
 				attackerLevel: 35,
 				attackerMedals: 120,
 				scoreChange: -2,
-				hammerman: false,
-				reportJson: "{\"l1\":[],\"st\":{\"o\":false,\"td\":false,\"h\":false},\"un\":[[4000000,16]],\"l\":[[4000000,16]],\"su\":[]}"),
+				hammerman: false),
 			CreateDefenseEntry(
 				device,
 				PvpReplayId,
-				now - 120,
+				now - 240,
 				"Rival Raider",
 				attackerLevel: 60,
 				attackerMedals: 768,
@@ -58,7 +69,7 @@ internal static class ActivityReplayManager
 			CreateDefenseEntry(
 				device,
 				TestReplayId,
-				now - 240,
+				now - 360,
 				"Lt. Hammerman",
 				attackerLevel: 60,
 				attackerMedals: 0,
@@ -123,7 +134,7 @@ internal static class ActivityReplayManager
 			device.SendAvatarStreamEntry(entry, streamType: 0);
 
 		device.ActivityReplayEntrySent = true;
-		Logger.Write($"[ActivityReplay] pushed {entries.Count} replays ({PvpWeakReplayId}, {PvpReplayId}, {TestReplayId}) to Battle Log stream 0 via 24412 after client load for player {TestPlayerId}.");
+		Logger.Write($"[ActivityReplay] pushed {entries.Count} replays ({PvpRiflemanReplayId}, {PvpWeakReplayId}, {PvpReplayId}, {TestReplayId}) to Battle Log stream 0 via 24412 after client load for player {TestPlayerId}.");
 	}
 
 	internal static bool TryLoadReplay(long replayId, out string replayJson, out string error)
@@ -137,6 +148,8 @@ internal static class ActivityReplayManager
 			replayFilePath = PvpReplayFilePath;
 		else if (replayId == PvpWeakReplayId)
 			replayFilePath = PvpWeakReplayFilePath;
+		else if (replayId == PvpRiflemanReplayId)
+			replayFilePath = PvpRiflemanReplayFilePath;
 		else
 		{
 			error = $"Replay {replayId} is not available.";
