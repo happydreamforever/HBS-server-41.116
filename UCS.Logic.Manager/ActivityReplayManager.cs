@@ -69,9 +69,9 @@ internal static class ActivityReplayManager
 			return;
 		}
 
-		device.SendAvatarStreamEntry(entry);
+		device.SendAvatarStreamEntry(entry, streamType: 0);
 		device.ActivityReplayEntrySent = true;
-		Logger.Write($"[ActivityReplay] pushed replay {TestReplayId} via 24412 after client load for player {TestPlayerId}.");
+		Logger.Write($"[ActivityReplay] pushed replay {TestReplayId} to Battle Log stream 0 via 24412 after client load for player {TestPlayerId}.");
 	}
 
 	internal static bool TryLoadReplay(long replayId, out string replayJson, out string error)

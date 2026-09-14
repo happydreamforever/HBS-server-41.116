@@ -182,11 +182,12 @@ internal class Device
 		}.Send();
 	}
 
-	internal void SendAvatarStreamEntry(AvatarStreamEntry entry)
+	internal void SendAvatarStreamEntry(AvatarStreamEntry entry, int streamType = 1)
 	{
 		new AvatarStreamEntryMessage(this)
 		{
-			Entry = entry
+			Entry = entry,
+			StreamType = streamType
 		}.Send();
 	}
 

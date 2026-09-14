@@ -10,7 +10,9 @@ namespace UCS.Packets.Messages.Server;
 
 internal class AvatarStreamMessage : Message
 {
-	internal long StreamType = 1;
+	// Native BattleLogSideBar state 1 reads GameLogManager's stream-0 vector.
+	// Stream 1 is the separate "Your Activity" tab.
+	internal long StreamType = 0;
 
 	public AvatarStreamMessage(Device client)
 		: base(client)
@@ -27,7 +29,7 @@ internal class AvatarStreamMessage : Message
 		int entryCount = 0;
 		string testError = null;
 
-		if (StreamType == 1 && Device.FirstExecuteCommandsProcessed &&
+		if (StreamType == 0 && Device.FirstExecuteCommandsProcessed &&
 			ActivityReplayManager.TryCreateTestEntry(Device, out AvatarStreamEntry testEntry, out testError))
 		{
 			entriesData.AddInt(testEntry.StreamEntryType);
@@ -35,7 +37,7 @@ internal class AvatarStreamMessage : Message
 			entryCount++;
 			Logger.Write($"[ActivityReplay] added replay {ActivityReplayManager.TestReplayId} to player {avatarId} activity log.");
 		}
-		else if (StreamType == 1 && ActivityReplayManager.IsTestPlayer(Device) &&
+		else if (StreamType == 0 && ActivityReplayManager.IsTestPlayer(Device) &&
 			!Device.FirstExecuteCommandsProcessed)
 		{
 			Logger.Write("[ActivityReplay] deferred test entry until client gameplay loading completes.");
