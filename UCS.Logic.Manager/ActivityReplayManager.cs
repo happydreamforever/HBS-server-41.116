@@ -14,8 +14,10 @@ internal static class ActivityReplayManager
 	internal const long TestPlayerId = 100026L;
 	internal const long TestReplayId = 1919810L;
 	internal const long PvpReplayId = 1919811L;
+	internal const long PvpWeakReplayId = 1919812L;
 	internal const string ReplayFilePath = "Config/activity_replay.json";
 	internal const string PvpReplayFilePath = "Config/activity_replay_pvp.json";
+	internal const string PvpWeakReplayFilePath = "Config/activity_replay_pvp_weak.json";
 
 	internal static bool IsTestPlayer(Device device)
 	{
@@ -36,17 +38,26 @@ internal static class ActivityReplayManager
 		{
 			CreateDefenseEntry(
 				device,
-				PvpReplayId,
+				PvpWeakReplayId,
 				now,
-				"Rival Raider",
+				"Rookie Raider",
 				attackerLevel: 35,
 				attackerMedals: 120,
 				scoreChange: -2,
 				hammerman: false),
 			CreateDefenseEntry(
 				device,
-				TestReplayId,
+				PvpReplayId,
 				now - 120,
+				"Rival Raider",
+				attackerLevel: 60,
+				attackerMedals: 768,
+				scoreChange: -8,
+				hammerman: false),
+			CreateDefenseEntry(
+				device,
+				TestReplayId,
+				now - 240,
 				"Lt. Hammerman",
 				attackerLevel: 60,
 				attackerMedals: 0,
@@ -110,7 +121,7 @@ internal static class ActivityReplayManager
 			device.SendAvatarStreamEntry(entry, streamType: 0);
 
 		device.ActivityReplayEntrySent = true;
-		Logger.Write($"[ActivityReplay] pushed {entries.Count} replays ({PvpReplayId}, {TestReplayId}) to Battle Log stream 0 via 24412 after client load for player {TestPlayerId}.");
+		Logger.Write($"[ActivityReplay] pushed {entries.Count} replays ({PvpWeakReplayId}, {PvpReplayId}, {TestReplayId}) to Battle Log stream 0 via 24412 after client load for player {TestPlayerId}.");
 	}
 
 	internal static bool TryLoadReplay(long replayId, out string replayJson, out string error)
@@ -122,6 +133,8 @@ internal static class ActivityReplayManager
 			replayFilePath = ReplayFilePath;
 		else if (replayId == PvpReplayId)
 			replayFilePath = PvpReplayFilePath;
+		else if (replayId == PvpWeakReplayId)
+			replayFilePath = PvpWeakReplayFilePath;
 		else
 		{
 			error = $"Replay {replayId} is not available.";
