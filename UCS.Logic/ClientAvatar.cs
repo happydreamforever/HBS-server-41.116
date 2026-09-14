@@ -852,14 +852,14 @@ internal class ClientAvatar : Avatar
 		{
 			Logger.WriteWarning("在从JSON加载ClientAvatar时，检测到BoatsInfo长度不为8！");
 		}
-		PlayerMap = PlayerMapState.LoadOrCreate(jObject, homeBaseManager);
+		PlayerMap = PlayerMapState.LoadOrCreate(jObject, homeBaseManager, UserID);
 	}
 
 	internal PlayerMapState EnsurePlayerMapState()
 	{
 		if (PlayerMap == null)
 		{
-			PlayerMap = PlayerMapState.LoadOrCreate(new JObject(), homeBaseManager);
+			PlayerMap = PlayerMapState.LoadOrCreate(new JObject(), homeBaseManager, UserID);
 		}
 		return PlayerMap;
 	}

@@ -32,6 +32,10 @@ internal sealed class PlayerMapState
 
 	private readonly List<int> exploredRegions = new List<int>();
 
+	private readonly Dictionary<int, int> deepseaCompletedMissionMasks = new Dictionary<int, int>();
+
+	private readonly HashSet<int> deepseaExhaustedTiles = new HashSet<int>();
+
 	internal int ExploringRegionIndex = -1;
 
 	internal bool ExplorationInProgress;
@@ -52,9 +56,14 @@ internal sealed class PlayerMapState
 
 	internal int DeepseaMissionProgressC;
 
+	// This is the authoritative wall-clock completion time. ProgressA is the
+	// equivalent end timestamp in the client's clock domain and is re-based
+	// when OwnHomeDataMessage is encoded.
+	internal int DeepseaMissionServerEndUnix;
+
 	internal bool DeepseaUpgrading;
 
-	internal static PlayerMapState LoadOrCreate(JObject avatarJson, HomeBaseManager homeBaseManager)
+	internal static PlayerMapState LoadOrCreate(JObject avatarJson, HomeBaseManager homeBaseManager, long playerId)
 	{
 		PlayerMapState playerMapState = new PlayerMapState();
 		JObject jObject = avatarJson?["PlayerMap"] as JObject;
@@ -81,9 +90,45 @@ internal sealed class PlayerMapState
 			playerMapState.DeepseaMissionProgressA = jObject.Value<int?>("DeepseaMissionProgressA") ?? 0;
 			playerMapState.DeepseaMissionProgressB = jObject.Value<int?>("DeepseaMissionProgressB") ?? 0;
 			playerMapState.DeepseaMissionProgressC = jObject.Value<int?>("DeepseaMissionProgressC") ?? 0;
+			playerMapState.DeepseaMissionServerEndUnix = jObject.Value<int?>("DeepseaMissionServerEndUnix") ?? 0;
 			playerMapState.DeepseaUpgrading = jObject.Value<bool?>("DeepseaUpgrading") ?? false;
+			if (jObject["DeepseaCompletedMissionMasks"] is JObject completedMasks)
+			{
+				foreach (JProperty property in completedMasks.Properties())
+				{
+					if (int.TryParse(property.Name, out int tileIndex) && property.Value.Type == JTokenType.Integer)
+					{
+						playerMapState.deepseaCompletedMissionMasks[tileIndex] = property.Value.Value<int>() & 63;
+					}
+				}
+			}
+			if (jObject["DeepseaExhaustedTiles"] is JArray exhaustedTiles)
+			{
+				foreach (JToken token in exhaustedTiles)
+				{
+					if (token.Type == JTokenType.Integer)
+					{
+						playerMapState.deepseaExhaustedTiles.Add(token.Value<int>());
+					}
+				}
+			}
 		}
 		playerMapState.Normalize(homeBaseManager);
+		if (playerMapState.DeepseaMissionTileIndex >= 0 &&
+			playerMapState.DeepseaMissionIndex >= 0 && playerMapState.DeepseaMissionIndex < 6)
+		{
+			int tileIndex = playerMapState.DeepseaMissionTileIndex;
+			playerMapState.deepseaCompletedMissionMasks[tileIndex] =
+				playerMapState.GetDeepseaCompletedMissionMask(tileIndex) | (1 << playerMapState.DeepseaMissionIndex);
+		}
+		if (playerMapState.DeepseaMissionTileIndex >= 0 && playerMapState.DeepseaMissionServerEndUnix <= 0)
+		{
+			int clientNow = ClientTimeManager.GetClientUnixTime(playerId);
+			int remaining = playerMapState.DeepseaMissionProgressA > 0
+				? Math.Max(0, playerMapState.DeepseaMissionProgressA - clientNow)
+				: Math.Max(0, playerMapState.DeepseaMissionProgressB);
+			playerMapState.DeepseaMissionServerEndUnix = checked(ClientTimeManager.GetServerUnixTime() + remaining);
+		}
 		return playerMapState;
 	}
 
@@ -93,6 +138,19 @@ internal sealed class PlayerMapState
 		for (int i = 0; i < exploredRegions.Count; i++)
 		{
 			jArray.Add(exploredRegions[i]);
+		}
+		JObject completedMasks = new JObject();
+		foreach (KeyValuePair<int, int> entry in deepseaCompletedMissionMasks)
+		{
+			if (entry.Value != 0)
+			{
+				completedMasks[entry.Key.ToString()] = entry.Value & 63;
+			}
+		}
+		JArray exhaustedTiles = new JArray();
+		foreach (int tileIndex in deepseaExhaustedTiles)
+		{
+			exhaustedTiles.Add(tileIndex);
 		}
 		return new JObject
 		{
@@ -107,6 +165,9 @@ internal sealed class PlayerMapState
 			{ "DeepseaMissionProgressA", DeepseaMissionProgressA },
 			{ "DeepseaMissionProgressB", DeepseaMissionProgressB },
 			{ "DeepseaMissionProgressC", DeepseaMissionProgressC },
+			{ "DeepseaMissionServerEndUnix", DeepseaMissionServerEndUnix },
+			{ "DeepseaCompletedMissionMasks", completedMasks },
+			{ "DeepseaExhaustedTiles", exhaustedTiles },
 			{ "DeepseaUpgrading", DeepseaUpgrading }
 		};
 	}
@@ -165,7 +226,7 @@ internal sealed class PlayerMapState
 		list.AddInt(OutpostCount);
 		list.AddInt(DeepseaMissionTileIndex);
 		list.AddInt(DeepseaMissionIndex);
-		list.AddInt(DeepseaMissionProgressA);
+		list.AddInt(GetEncodedDeepseaEndTime(avatar));
 		list.AddInt(DeepseaMissionProgressB);
 		list.AddInt(DeepseaMissionProgressC);
 		list.AddBool(DeepseaUpgrading);
@@ -220,6 +281,80 @@ internal sealed class PlayerMapState
 		return exploredRegions.Count;
 	}
 
+	internal bool TryGetDeepseaSite(int tileIndex, out Regions region, out int regionIndex, out int nodeIndex)
+	{
+		region = null;
+		regionIndex = tileIndex >> 8;
+		nodeIndex = tileIndex & 255;
+		DataTable dataTable = CSVManager.Tables.Get(38);
+		if (regionIndex < 0 || regionIndex >= (dataTable?.Datas.Count ?? 0) || !IsRegionExplored(regionIndex))
+		{
+			return false;
+		}
+		region = dataTable.Datas[regionIndex] as Regions;
+		return region?.Nodes != null && nodeIndex >= 0 && nodeIndex < region.Nodes.Length &&
+			string.Equals(region.Nodes[nodeIndex], "deepsea", StringComparison.Ordinal);
+	}
+
+	internal int GetDeepseaCompletedMissionMask(int tileIndex)
+	{
+		return deepseaCompletedMissionMasks.TryGetValue(tileIndex, out int mask) ? mask & 63 : 0;
+	}
+
+	internal bool IsDeepseaTileExhausted(int tileIndex)
+	{
+		return deepseaExhaustedTiles.Contains(tileIndex);
+	}
+
+	internal void StartDeepseaMission(int tileIndex, int missionIndex, int durationSeconds, int missionsLeft,
+		int clientNow, int serverNow)
+	{
+		int mask = GetDeepseaCompletedMissionMask(tileIndex) | (1 << missionIndex);
+		deepseaCompletedMissionMasks[tileIndex] = mask & 63;
+		DeepseaMissionTileIndex = tileIndex;
+		DeepseaMissionIndex = missionIndex;
+		DeepseaMissionProgressA = checked(clientNow + durationSeconds);
+		DeepseaMissionProgressB = durationSeconds;
+		DeepseaMissionProgressC = Math.Max(0, missionsLeft);
+		DeepseaMissionServerEndUnix = checked(serverNow + durationSeconds);
+		MutationCounter = NextMutationCounter(MutationCounter);
+	}
+
+	internal void FinishDeepseaMissionImmediately(int clientNow, int serverNow)
+	{
+		DeepseaMissionProgressA = clientNow;
+		DeepseaMissionServerEndUnix = serverNow;
+		MutationCounter = NextMutationCounter(MutationCounter);
+	}
+
+	internal void ClaimDeepseaMission(bool exhaustTile)
+	{
+		if (exhaustTile && DeepseaMissionTileIndex >= 0)
+		{
+			deepseaExhaustedTiles.Add(DeepseaMissionTileIndex);
+		}
+		DeepseaMissionTileIndex = -1;
+		DeepseaMissionIndex = -1;
+		DeepseaMissionProgressA = 0;
+		DeepseaMissionProgressB = 0;
+		DeepseaMissionProgressC = 0;
+		DeepseaMissionServerEndUnix = 0;
+		MutationCounter = NextMutationCounter(MutationCounter);
+	}
+
+	internal int GetDeepseaRemainingSeconds(int clientNow, int serverNow)
+	{
+		if (DeepseaMissionTileIndex < 0)
+		{
+			return 0;
+		}
+		if (DeepseaMissionServerEndUnix > 0)
+		{
+			return Math.Max(0, DeepseaMissionServerEndUnix - serverNow);
+		}
+		return Math.Max(0, DeepseaMissionProgressA - clientNow);
+	}
+
 	private static int[] GetOrBuildValidRegionRowIndices()
 	{
 		if (_validRegionRowIndices != null)
@@ -270,7 +405,8 @@ internal sealed class PlayerMapState
 		{
 			ExploringRegionIndex = -1;
 		}
-		if (DeepseaMissionTileIndex < -1 || DeepseaMissionTileIndex >> 8 >= validIndices.Length)
+		if (DeepseaMissionTileIndex < -1 ||
+			(DeepseaMissionTileIndex >= 0 && !TryGetDeepseaSite(DeepseaMissionTileIndex, out _, out _, out _)))
 		{
 			DeepseaMissionTileIndex = -1;
 		}
@@ -280,6 +416,7 @@ internal sealed class PlayerMapState
 			DeepseaMissionProgressA = 0;
 			DeepseaMissionProgressB = 0;
 			DeepseaMissionProgressC = 0;
+			DeepseaMissionServerEndUnix = 0;
 		}
 	}
 
@@ -320,7 +457,7 @@ internal sealed class PlayerMapState
 		}
 	}
 
-	private static void EncodeNode(List<byte> list, int regionIndex, int nodeIndex, Regions region, bool activateHammerman)
+	private void EncodeNode(List<byte> list, int regionIndex, int nodeIndex, Regions region, bool activateHammerman)
 	{
 		string nodeName = region?.Nodes?[nodeIndex] ?? string.Empty;
 		if (activateHammerman && regionIndex == HammermanRegionIndex && nodeIndex == HammermanNodeIndex &&
@@ -338,14 +475,30 @@ internal sealed class PlayerMapState
 		{
 			list.AddInt(0);
 		}
-		list.AddInt((int)MapNodeTypeFromName(nodeName));
+		int tileIndex = (regionIndex << 8) | nodeIndex;
+		bool isDeepsea = string.Equals(nodeName, "deepsea", StringComparison.Ordinal);
+		MapNodeType nodeType = isDeepsea && IsDeepseaTileExhausted(tileIndex)
+			? MapNodeType.Node0D
+			: MapNodeTypeFromName(nodeName);
+		list.AddInt((int)nodeType);
 		list.AddInt(GetNodeSubtype(region, nodeIndex, nodeName));
 		list.AddBool(false);
 		list.AddInt(0);
-		list.AddInt(regionIndex);
+		list.AddInt(isDeepsea ? GetDeepseaCompletedMissionMask(tileIndex) : regionIndex);
 		list.AddInt(0);
 		list.AddString(null);
 		list.AddInt(0);
+	}
+
+	private int GetEncodedDeepseaEndTime(ClientAvatar avatar)
+	{
+		if (DeepseaMissionTileIndex < 0 || DeepseaMissionServerEndUnix <= 0)
+		{
+			return DeepseaMissionProgressA;
+		}
+		int serverNow = ClientTimeManager.GetServerUnixTime();
+		int clientNow = ClientTimeManager.GetClientUnixTime(avatar?.UserID ?? 0L);
+		return checked(clientNow + Math.Max(0, DeepseaMissionServerEndUnix - serverNow));
 	}
 
 	private static void EncodeActiveHammermanNode(List<byte> list)

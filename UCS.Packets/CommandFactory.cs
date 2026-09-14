@@ -35,6 +35,18 @@ internal class CommandFactory
 			{
 				539,
 				typeof(DebugCommand)
+			},
+			{
+				526,
+				typeof(SpeedUpDeepseaCommand)
+			},
+			{
+				581,
+				typeof(StartDeepseaCommand)
+			},
+			{
+				582,
+				typeof(ClaimDeepseaCommand)
 			}
 		};
 		Dictionary<int, Type> dictionary2 = new Dictionary<int, Type>
@@ -166,6 +178,18 @@ internal class CommandFactory
 			{
 				525,
 				typeof(StoreArtifactCommand)
+			},
+			{
+				526,
+				typeof(SpeedUpDeepseaCommand)
+			},
+			{
+				581,
+				typeof(StartDeepseaCommand)
+			},
+			{
+				582,
+				typeof(ClaimDeepseaCommand)
 			},
 			{
 				528,

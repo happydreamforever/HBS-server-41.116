@@ -41,6 +41,17 @@ internal class GamePlayUtil
 		return Math.Max(1, val);
 	}
 
+	public static int getSpeedUpCostDeepsea(int remainingSeconds)
+	{
+		if (remainingSeconds <= 0)
+		{
+			return 0;
+		}
+		Globals multiplier = CSVManager.Tables.GetGlobalsWithName("DIAMOND_COST_MULTIPLIER_DEEPSEA");
+		int percentage = multiplier?.NumberValue ?? 100;
+		return Math.Max(1, getSpeedUpCost(remainingSeconds) * percentage / 100);
+	}
+
 	public static int getSpeedUpCostWithMultiplier(int cost_multiplier, int max_time, int rest_time)
 	{
 		if (cost_multiplier == 0)

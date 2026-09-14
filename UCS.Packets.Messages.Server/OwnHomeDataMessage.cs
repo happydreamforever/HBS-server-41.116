@@ -25,10 +25,6 @@ internal class OwnHomeDataMessage : Message
 
 	private const int WeaponLabY = 18;
 
-	// Monday 2026-09-14 12:00:00 UTC. The installed client OBB runs
-	// Hammerman Strikes Back for one day every Monday.
-	private const int HammermanTestUnixTime = 1789387200;
-
 	public OwnHomeDataMessage(Device client)
 		: base(client)
 	{
@@ -52,21 +48,12 @@ internal class OwnHomeDataMessage : Message
 		Data.AddRange(Device.Player.Avatar.Encode);
 		Data.AddInt(-1);
 		Data.AddInt(0);
-		Data.AddInt(GetClientUnixTime());
+		Data.AddInt(ClientTimeManager.GetClientUnixTime(Device.Player.Avatar.UserID));
 		Data.AddInt(0);
 		Data.AddInt(0);
 		Data.AddString(null);
 		Data.AddString(null);
 		Device.PlayerState = State.LOGGED;
-	}
-
-	private int GetClientUnixTime()
-	{
-		if (Device.Player.Avatar.UserID == HammermanTestPlayerId)
-		{
-			return HammermanTestUnixTime;
-		}
-		return checked((int)DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 	}
 
 	private void EnsureHammermanTestPlayerEligibility()
