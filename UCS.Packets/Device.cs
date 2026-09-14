@@ -17,7 +17,7 @@ namespace UCS.Packets;
 internal class Device
 {
 	private readonly object _preLoginSyncRoot = new object();
-	private Timer _diamondAddTestTimer;
+	private System.Threading.Timer _diamondAddTestTimer;
 	private int _diamondAddTestLoopRunning;
 	private int _diamondAddTestGrantNumber;
 
@@ -221,7 +221,7 @@ internal class Device
 			return;
 		}
 
-		Timer timer = new Timer(DiamondAddTestTick, null, Timeout.Infinite, Timeout.Infinite);
+		System.Threading.Timer timer = new System.Threading.Timer(DiamondAddTestTick, null, Timeout.Infinite, Timeout.Infinite);
 		_diamondAddTestTimer = timer;
 		if (Volatile.Read(ref _diamondAddTestLoopRunning) == 1)
 		{
@@ -241,7 +241,7 @@ internal class Device
 			return;
 		}
 
-		Timer timer = Interlocked.Exchange(ref _diamondAddTestTimer, null);
+		System.Threading.Timer timer = Interlocked.Exchange(ref _diamondAddTestTimer, null);
 		timer?.Dispose();
 		Logger.Write($"[Diamonds] kkk repeat test stopped after {_diamondAddTestGrantNumber} grant(s).");
 	}
