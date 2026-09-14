@@ -39,14 +39,16 @@ internal static class ActivityReplayManager
 				PvpReplayId,
 				now,
 				"Rival Raider",
-				attackerMedals: 768,
-				scoreChange: -8,
+				attackerLevel: 35,
+				attackerMedals: 120,
+				scoreChange: -2,
 				hammerman: false),
 			CreateDefenseEntry(
 				device,
 				TestReplayId,
 				now - 120,
 				"Lt. Hammerman",
+				attackerLevel: 60,
 				attackerMedals: 0,
 				scoreChange: 0,
 				hammerman: true)
@@ -59,6 +61,7 @@ internal static class ActivityReplayManager
 		long replayId,
 		long creationTimeStamp,
 		string attackerName,
+		int attackerLevel,
 		int attackerMedals,
 		int scoreChange,
 		bool hammerman)
@@ -84,7 +87,7 @@ internal static class ActivityReplayManager
 			{
 				Stars = 1,
 				ScoreChange = scoreChange,
-				AttackerLevel = 60,
+				AttackerLevel = attackerLevel,
 				AttackerMedals = attackerMedals,
 				AttackerNumberOnePosCounter = 0,
 				AttackerName = attackerName
