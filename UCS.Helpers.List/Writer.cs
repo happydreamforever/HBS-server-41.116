@@ -176,6 +176,27 @@ internal static class Writer
 		_Packet.AddRange(array);
 	}
 
+	/// <summary>
+	/// Writes a byte-aligned optional LogicCompressibleString. The native
+	/// protocol packs the outer "value present" flag and the inner
+	/// "compressed" flag into bits 0 and 1 of the same byte.
+	/// </summary>
+	public static void AddOptionalCompressed(this List<byte> packet, string value)
+	{
+		if (value == null)
+		{
+			packet.AddByte(0);
+			return;
+		}
+
+		byte[] raw = Encoding.UTF8.GetBytes(value);
+		byte[] compressed = ZlibStream.CompressBuffer(raw);
+		packet.AddByte(3);
+		packet.AddInt(compressed.Length + 4);
+		packet.AddRange(BitConverter.GetBytes(raw.Length));
+		packet.AddRange(compressed);
+	}
+
 	public static List<byte> GetCompressed(string _Value, bool addbool = true)
 	{
 		List<byte> list = new List<byte>();

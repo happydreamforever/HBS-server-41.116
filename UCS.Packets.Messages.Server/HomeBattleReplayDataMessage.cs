@@ -88,7 +88,7 @@ internal class HomeBattleReplayDataMessage : Message
         }
 
         Logger.WriteDebug(text);
-        Data.AddCompressed(text);
+        Data.AddOptionalCompressed(text);
         JObject jObject = JObject.Parse(File.ReadAllText("Config/test_values.json"));
         Data.AddRange(TestValueManager.ReadJToken(jObject["HomeBattleReplayDataMessage_end"]));
     }
@@ -137,9 +137,12 @@ internal class HomeBattleReplayDataMessage : Message
         Device.PendingBattleIsNpc = false;
 
         string text = replay.ToString(Newtonsoft.Json.Formatting.None);
-        Data.AddCompressed(text);
-        JObject testValues = JObject.Parse(File.ReadAllText("Config/test_values.json"));
-        Data.AddRange(TestValueManager.ReadJToken(testValues["HomeBattleReplayDataMessage_end"]));
+        Data.AddOptionalCompressed(text);
+        // Captured 30.125 HomeBattleReplayDataMessage compatibility values.
+        // Keep these with the Hammerman payload so a stale test_values.json in
+        // the output directory cannot silently omit or change the wire trailer.
+        Data.AddInt(3);
+        Data.AddInt(3);
         Logger.WriteDebug($"Hammerman Strikes Back: sent replay 24114 for player {playerId} " +
             $"(home objects={(replay["level"]?["buildings"] as JArray)?.Count ?? 0}, " +
             $"commands={(replay["cmd"] as JArray)?.Count ?? 0}, ham={replay.Value<bool>("ham")}).");
