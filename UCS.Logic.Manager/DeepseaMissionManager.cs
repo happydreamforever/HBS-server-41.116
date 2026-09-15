@@ -188,7 +188,7 @@ internal static class DeepseaMissionManager
 		LogicRandom random = new LogicRandom(site.Seed);
 		LogicRandom prototypeRandom = new LogicRandom(unchecked(site.Seed + 153));
 		int missionCountBase = 2 + IntegerSqrt(site.SiteDepth) / 4;
-		int missionCount = Math.Max(6, missionCountBase * (100 + random.Next(21)) / 100);
+		int missionCount = Math.Min(6, missionCountBase * (100 + random.Next(21)) / 100);
 		int missionQuota = Math.Min(missionCount, ((40 + random.Next(31)) * missionCount / 100) + 1);
 		bool canReceivePrototypeParts = site.SubmarineLevel >= 1 && HasBuilding(avatar, WeaponLabGlobalId);
 
@@ -227,7 +227,8 @@ internal static class DeepseaMissionManager
 				if (canReceivePrototypeParts && bonus)
 				{
 					int prototypeAmount = rewardDepth / GetGlobal("DEEPSEA_PROTO_PARAMETER", 75);
-					if (prototypeAmount >= 1 && prototypeRandom.Next(100) < GetGlobal("DEEPSEA_PROTO_PERCENTAGE", 30))
+					int prototypeRoll = prototypeRandom.Next(100);
+					if (prototypeAmount >= 1 && prototypeRoll < GetGlobal("DEEPSEA_PROTO_PERCENTAGE", 30))
 					{
 						reward.ResourceGlobalId = 3000018 + prototypeRandom.Next(4);
 						reward.Amount = prototypeAmount;
@@ -236,8 +237,8 @@ internal static class DeepseaMissionManager
 				mission.Rewards.Add(reward);
 			}
 
-			mission.GoldCost = checked(mission.RequiredDepth * GetGlobal("DEEPSEA_PRICE_PARAMETER_1", 50) +
-				mission.RequiredDepth * mission.RequiredDepth + GetGlobal("DEEPSEA_PRICE_PARAMETER_2", 0));
+			mission.GoldCost = checked(mission.RequiredDepth * mission.RequiredDepth * GetGlobal("DEEPSEA_PRICE_PARAMETER_1", 50) +
+				GetGlobal("DEEPSEA_PRICE_PARAMETER_2", 0));
 			mission.DurationSeconds = CalculateDurationSeconds(mission.RequiredDepth);
 			site.Missions.Add(mission);
 		}
