@@ -5,12 +5,11 @@ using UCS.Packets.Messages.Server;
 
 namespace UCS.Packets.Messages.Client;
 
+// 14407 — local megabase ranking (RankingMenu screen 4, the megabase
+// "Local-<cluster>" tab). Payload (AskForLocalMegabaseAvatarRankingListMessage
+// ::encode @0x322a12): a single int MegabaseInfoValue.
 internal class AskForLocalMegabaseAvatarRankingListMessage : Message
 {
-	private bool UnknownBool;
-
-	private long CurrentPlayerID;
-
 	private int MegabaseInfoValue;
 
 	public AskForLocalMegabaseAvatarRankingListMessage(Device device, Reader reader)
@@ -20,19 +19,15 @@ internal class AskForLocalMegabaseAvatarRankingListMessage : Message
 
 	internal override void Decode()
 	{
-		UnknownBool = Reader.ReadBoolean();
-		CurrentPlayerID = Reader.ReadInt64();
 		MegabaseInfoValue = Reader.ReadInt32();
 	}
 
 	internal override void Process()
 	{
-		Logger.WriteDebug($"UnknownBool: {UnknownBool}");
-		Logger.WriteDebug($"CurrentPlayerID: {CurrentPlayerID}");
-		Logger.WriteDebug($"MegabaseInfoValue: {MegabaseInfoValue}");
+		Logger.WriteDebug($"MegabaseInfoValue -> {MegabaseInfoValue}");
 		new AvatarRankingListMessage(Device)
 		{
-			RankingType = 3
+			RankingType = UCS.Logic.Manager.RankingListManager.RankingTypeLocalMegabase
 		}.Send();
 	}
 }

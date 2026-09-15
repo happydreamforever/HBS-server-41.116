@@ -179,6 +179,10 @@ internal class ClientAvatar : Avatar
 
 	internal int MegabaseCompletedStageCount;
 
+	// Composite megabase ranking score, the same format the 30.125 client uses
+	// (LogicLevel::calculateMegabaseScore): 1000000*level + 1000*destroyed + total.
+	internal int MegabaseScore;
+
 	internal long RegistrationTime;
 
 	internal string Region;
@@ -460,6 +464,7 @@ internal class ClientAvatar : Avatar
 				{ "CumulativePurchasedDiamonds", CumulativePurchasedDiamonds },
 				{ "NumberOnePosCounter", NumberOnePosCounter },
 				{ "MegabaseCompletedStageCount", MegabaseCompletedStageCount },
+				{ "MegabaseScore", MegabaseScore },
 				{ "RegistrationTime", RegistrationTime },
 				{ "Layout", Layout },
 				{ "LastHBCheatCommand", LastHBCheatCommand },
@@ -771,6 +776,10 @@ internal class ClientAvatar : Avatar
 		CumulativePurchasedDiamonds = jObject.Value<int>("CumulativePurchasedDiamonds");
 		NumberOnePosCounter = jObject.Value<int>("NumberOnePosCounter");
 		MegabaseCompletedStageCount = jObject.Value<int>("MegabaseCompletedStageCount");
+		// Older saves have no MegabaseScore — derive one from the completed stage
+		// count so they still appear in the megabase rankings with a sane value.
+		MegabaseScore = jObject.Value<int?>("MegabaseScore")
+			?? Level.calculateMegabaseScore(MegabaseCompletedStageCount, 0, 0);
 		RegistrationTime = jObject.Value<long>("RegistrationTime");
 		Layout = jObject.Value<string>("Layout");
 		LastHBCheatCommand = jObject.Value<string>("LastHBCheatCommand");

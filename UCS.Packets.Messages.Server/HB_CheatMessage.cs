@@ -582,6 +582,10 @@ internal class HB_CheatMessage : Message
 			if (array.Length > 1)
 			{
 				Device.Player.Avatar.MegabaseCompletedStageCount = Convert.ToInt32(array[1]);
+				// Keep the ranking score consistent with the new stage count
+				// (no destroyed/total buildings tracked per stage yet).
+				Device.Player.Avatar.MegabaseScore = Level.calculateMegabaseScore(
+					Device.Player.Avatar.MegabaseCompletedStageCount, 0, 0);
 			}
 			new OwnHomeDataMessage(Device).Send();
 			break;

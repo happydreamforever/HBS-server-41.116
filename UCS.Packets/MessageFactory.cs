@@ -178,8 +178,20 @@ internal class MessageFactory
 				typeof(AskForAvatarStreamMessage)
 			},
 			{
+				14406,
+				typeof(AskForTaskforceMegabaseAvatarRankingListMessage)
+			},
+			{
 				14407,
 				typeof(AskForLocalMegabaseAvatarRankingListMessage)
+			},
+			{
+				14408,
+				typeof(AskForGlobalMegabaseAvatarRankingListMessage)
+			},
+			{
+				14409,
+				typeof(AskForCustomMegabaseAvatarRankingListMessage)
 			},
 			{
 				14170,

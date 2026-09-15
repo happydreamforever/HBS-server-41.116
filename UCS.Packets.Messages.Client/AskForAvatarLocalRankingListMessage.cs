@@ -5,15 +5,14 @@ using UCS.Packets.Messages.Server;
 
 namespace UCS.Packets.Messages.Client;
 
+// 14404 — local victory-point ranking (RankingMenu screen 1, the
+// "Local-<cluster>" tab). Payload is the base encode: bool HasAvatarId,
+// [long AvatarId].
 internal class AskForAvatarLocalRankingListMessage : Message
 {
-	private bool UnknownBool;
+	private bool HasAvatarId;
 
-	private int UnknownValue1;
-
-	private int UnknownValue2;
-
-	private int MegabaseInfoValue;
+	private long AvatarId;
 
 	public AskForAvatarLocalRankingListMessage(Device device, Reader reader)
 		: base(device, reader)
@@ -22,18 +21,20 @@ internal class AskForAvatarLocalRankingListMessage : Message
 
 	internal override void Decode()
 	{
-		UnknownBool = Reader.ReadBoolean();
-		UnknownValue1 = Reader.ReadInt32();
-		UnknownValue2 = Reader.ReadInt32();
-		MegabaseInfoValue = Reader.ReadInt32();
+		HasAvatarId = Reader.ReadBoolean();
+		if (HasAvatarId)
+		{
+			AvatarId = Reader.ReadInt64();
+		}
 	}
 
 	internal override void Process()
 	{
-		Logger.WriteDebug($"UnknownBool       -> {UnknownBool}");
-		Logger.WriteDebug($"UnknownValue1     -> {UnknownValue1}");
-		Logger.WriteDebug($"UnknownValue2     -> {UnknownValue2}");
-		Logger.WriteDebug($"MegabaseInfoValue -> {MegabaseInfoValue}");
-		new AvatarRankingListMessage(Device).Send();
+		Logger.WriteDebug($"HasAvatarId -> {HasAvatarId}");
+		Logger.WriteDebug($"AvatarId     -> {AvatarId}");
+		new AvatarRankingListMessage(Device)
+		{
+			RankingType = UCS.Logic.Manager.RankingListManager.RankingTypeVp
+		}.Send();
 	}
 }

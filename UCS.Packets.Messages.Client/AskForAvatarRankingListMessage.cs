@@ -5,11 +5,15 @@ using UCS.Packets.Messages.Server;
 
 namespace UCS.Packets.Messages.Client;
 
+// 14403 — global victory-point ranking (RankingMenu screen 0).
+// Payload (AskForAvatarRankingListMessageBase::encode @0x322694):
+// bool HasAvatarId, [long AvatarId]. The ranking menu sends it without an
+// avatar id, so the long is only present when the bool is true.
 internal class AskForAvatarRankingListMessage : Message
 {
-	private bool UnknownBool;
+	private bool HasAvatarId;
 
-	private long CurrentPlayerID;
+	private long AvatarId;
 
 	public AskForAvatarRankingListMessage(Device device, Reader reader)
 		: base(device, reader)
@@ -18,17 +22,20 @@ internal class AskForAvatarRankingListMessage : Message
 
 	internal override void Decode()
 	{
-		UnknownBool = Reader.ReadBoolean();
-		CurrentPlayerID = Reader.ReadInt64();
+		HasAvatarId = Reader.ReadBoolean();
+		if (HasAvatarId)
+		{
+			AvatarId = Reader.ReadInt64();
+		}
 	}
 
 	internal override void Process()
 	{
-		Logger.WriteDebug($"this.UnknownBool     -> {UnknownBool}");
-		Logger.WriteDebug($"this.CurrentPlayerID -> {CurrentPlayerID}");
+		Logger.WriteDebug($"HasAvatarId -> {HasAvatarId}");
+		Logger.WriteDebug($"AvatarId     -> {AvatarId}");
 		new AvatarRankingListMessage(Device)
 		{
-			RankingType = 1
+			RankingType = UCS.Logic.Manager.RankingListManager.RankingTypeGlobalVp
 		}.Send();
 	}
 }
