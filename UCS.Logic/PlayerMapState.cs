@@ -4,6 +4,7 @@ using Newtonsoft.Json.Linq;
 using UCS.Core;
 using UCS.Files;
 using UCS.Files.CSV_Logic;
+using UCS.Helpers;
 using UCS.Helpers.List;
 using UCS.Logic.Enums;
 using UCS.Logic.Manager;
@@ -40,6 +41,26 @@ internal sealed class PlayerMapState
 		}
 		_deepseaFixMarkerLogged = true;
 		Logger.WriteDebug("[Deepsea][Normalize] build marker: de08c65 active (stale-dive masking/pruning enabled).");
+		if (IsDeepseaAutoSettleEnabled())
+		{
+			Logger.WriteDebug("[Deepsea][AutoSettle] toggle deepseaAutoSettleFinishedDive=ON (finished active dives will be settled to a fresh mission picker).");
+		}
+	}
+
+	// Diagnostic toggle (deepseaAutoSettleFinishedDive in Config/server.properties).
+	// When enabled, a dive whose remaining time has reached 0 is settled (cleared)
+	// during Normalize so the client never presents the finished/unclaimed claim
+	// screen. This isolates whether the client crash is caused by that presentation.
+	private static bool IsDeepseaAutoSettleEnabled()
+	{
+		Dictionary<string, string> settings = ConfigurationManager.AppSettings;
+		if (settings != null && settings.TryGetValue("deepseaAutoSettleFinishedDive", out string value))
+		{
+			return string.Equals(value?.Trim(), "on", StringComparison.OrdinalIgnoreCase)
+				|| string.Equals(value?.Trim(), "true", StringComparison.OrdinalIgnoreCase)
+				|| value?.Trim() == "1";
+		}
+		return false;
 	}
 
 	private readonly List<int> exploredRegions = new List<int>();
@@ -478,6 +499,21 @@ internal sealed class PlayerMapState
 			{
 				deepseaCompletedMissionMasks[DeepseaMissionTileIndex] = activeMask & ~activeBit & 63;
 				Logger.WriteDebug($"[Deepsea][Normalize] removed completed-mask bit of ACTIVE dive (tile={DeepseaMissionTileIndex}, mission={DeepseaMissionIndex}); mask now={activeMask & ~activeBit & 63}.");
+			}
+		}
+		if (IsDeepseaAutoSettleEnabled() && DeepseaMissionTileIndex >= 0)
+		{
+			int serverNow = ClientTimeManager.GetServerUnixTime();
+			int remaining = GetDeepseaRemainingSeconds(serverNow, serverNow);
+			if (remaining <= 0)
+			{
+				Logger.WriteDebug($"[Deepsea][AutoSettle] finished dive detected (tile={DeepseaMissionTileIndex}, mission={DeepseaMissionIndex}, remaining={remaining}s). Settling dive: clearing active dive so the client opens a fresh mission picker.");
+				DeepseaMissionTileIndex = -1;
+				DeepseaMissionIndex = -1;
+				DeepseaMissionProgressA = 0;
+				DeepseaMissionProgressB = 0;
+				DeepseaMissionProgressC = 0;
+				DeepseaMissionServerEndUnix = 0;
 			}
 		}
 		int[] staleMaskTiles = new int[deepseaCompletedMissionMasks.Keys.Count];
