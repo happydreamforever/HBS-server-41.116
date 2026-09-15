@@ -15,6 +15,9 @@ internal sealed class DeepseaReward
 	internal int Amount;
 	internal int RewardDepth;
 	internal bool Bonus;
+
+	/// <summary>Element was randomized by the &gt;=85 roll; the client shows this as "Mystery".</summary>
+	internal bool Mystery;
 }
 
 internal sealed class DeepseaMission
@@ -244,6 +247,45 @@ internal static class DeepseaMissionManager
 		}
 
 		site.Missions.Sort((left, right) => left.RequiredDepth.CompareTo(right.RequiredDepth));
+
+		// The client regenerates this exact list locally from the seed it is
+		// sent (nodeIndex), so this dump should match the on-screen missions
+		// one-to-one: depth in meters, duration, gold cost, reward names.
+		Logger.WriteDebug(
+			$"[Deepsea][Site] tile={site.TileIndex} seed={site.Seed} siteDepth={site.SiteDepth} " +
+			$"missions={site.Missions.Count} quota={missionQuota} protoEligible={canReceivePrototypeParts}");
+		for (int i = 0; i < site.Missions.Count; i++)
+		{
+			DeepseaMission mission = site.Missions[i];
+			string rewards = string.Join(", ", mission.Rewards.Select(r =>
+				r.Mystery ? "Mystery" : $"{GetRewardName(r.ResourceGlobalId)} {r.Amount}"));
+			Logger.WriteDebug(
+				$"[Deepsea][Site]   #{i} depth={mission.RequiredDepth * 10}m duration={FormatDuration(mission.DurationSeconds)} " +
+				$"gold={mission.GoldCost} rewards=[{rewards}]");
+		}
+	}
+
+	private static string GetRewardName(int resourceGlobalId)
+	{
+		switch (resourceGlobalId)
+		{
+			case DiamondResourceId: return "Diamonds";
+			case GoldResourceId: return "Gold";
+			case WoodResourceId: return "Wood";
+			case StoneResourceId: return "Stone";
+			case IronResourceId: return "Iron";
+		}
+		if (resourceGlobalId >= 3000005 && resourceGlobalId <= 3000016)
+		{
+			string[] elements = { "Life", "Ice", "Fire", "Dark" };
+			string[] tiers = { "Fragment", "Shard", "Crystal" };
+			return $"{elements[(resourceGlobalId - 3000005) / 3]} {tiers[(resourceGlobalId - 3000005) % 3]}";
+		}
+		if (resourceGlobalId >= 3000018 && resourceGlobalId <= 3000021)
+		{
+			return $"Proto Part {resourceGlobalId - 3000017}";
+		}
+		return $"id {resourceGlobalId}";
 	}
 
 	private static DeepseaReward CreateReward(ClientAvatar avatar, int artifactType, int rewardDepth, bool bonus,
@@ -280,7 +322,8 @@ internal static class DeepseaMissionManager
 		}
 
 		int element = artifactType;
-		if (random.Next(100) >= 85)
+		bool mystery = random.Next(100) >= 85;
+		if (mystery)
 		{
 			element = ((element + random.Next(3)) % 4) + 1;
 		}
@@ -307,6 +350,7 @@ internal static class DeepseaMissionManager
 				(200 - PowerStoneParameter2));
 		}
 		reward.ResourceGlobalId = 3000005 + (element - 1) * 3 + tier;
+		reward.Mystery = mystery;
 		return reward;
 	}
 
