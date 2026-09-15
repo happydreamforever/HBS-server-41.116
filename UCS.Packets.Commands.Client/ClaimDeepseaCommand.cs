@@ -53,9 +53,8 @@ internal sealed class ClaimDeepseaCommand : Command
 			Logger.WriteError($"[Deepsea] claim rejected for player {avatar.UserID}: {error}.");
 			return;
 		}
-		int completedCount = DeepseaMissionManager.CountCompletedMissions(map.GetDeepseaCompletedMissionMask(tileIndex));
+		int completedCount = map.ClaimDeepseaMission(mission.MissionQuota);
 		bool exhausted = completedCount >= mission.MissionQuota;
-		map.ClaimDeepseaMission(exhausted);
 		DeepseaMissionManager.Persist(Device.Player);
 		new OwnHomeDataMessage(Device).Send();
 		Logger.Write($"[Deepsea] rewards claimed: player={avatar.UserID}, tile={tileIndex}, mission={missionIndex}, " +

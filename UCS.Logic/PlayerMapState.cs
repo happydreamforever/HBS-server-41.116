@@ -114,13 +114,6 @@ internal sealed class PlayerMapState
 			}
 		}
 		playerMapState.Normalize(homeBaseManager);
-		if (playerMapState.DeepseaMissionTileIndex >= 0 &&
-			playerMapState.DeepseaMissionIndex >= 0 && playerMapState.DeepseaMissionIndex < 6)
-		{
-			int tileIndex = playerMapState.DeepseaMissionTileIndex;
-			playerMapState.deepseaCompletedMissionMasks[tileIndex] =
-				playerMapState.GetDeepseaCompletedMissionMask(tileIndex) | (1 << playerMapState.DeepseaMissionIndex);
-		}
 		if (playerMapState.DeepseaMissionTileIndex >= 0 && playerMapState.DeepseaMissionServerEndUnix <= 0)
 		{
 			int clientNow = ClientTimeManager.GetClientUnixTime(playerId);
@@ -321,8 +314,6 @@ internal sealed class PlayerMapState
 	internal void StartDeepseaMission(int tileIndex, int missionIndex, int durationSeconds, int missionsLeft,
 		int clientNow, int serverNow)
 	{
-		int mask = GetDeepseaCompletedMissionMask(tileIndex) | (1 << missionIndex);
-		deepseaCompletedMissionMasks[tileIndex] = mask & 63;
 		DeepseaMissionTileIndex = tileIndex;
 		DeepseaMissionIndex = missionIndex;
 		DeepseaMissionProgressA = checked(clientNow + durationSeconds);
@@ -339,11 +330,24 @@ internal sealed class PlayerMapState
 		MutationCounter = NextMutationCounter(MutationCounter);
 	}
 
-	internal void ClaimDeepseaMission(bool exhaustTile)
+	internal int ClaimDeepseaMission(int missionQuota)
 	{
-		if (exhaustTile && DeepseaMissionTileIndex >= 0)
+		int completedCount = 0;
+		if (DeepseaMissionTileIndex >= 0)
 		{
-			deepseaExhaustedTiles.Add(DeepseaMissionTileIndex);
+			int mask = GetDeepseaCompletedMissionMask(DeepseaMissionTileIndex) | (1 << Math.Max(0, DeepseaMissionIndex));
+			deepseaCompletedMissionMasks[DeepseaMissionTileIndex] = mask & 63;
+			for (int m = 0; m < 6; m++)
+			{
+				if ((mask & (1 << m)) != 0)
+				{
+					completedCount++;
+				}
+			}
+			if (completedCount >= missionQuota)
+			{
+				deepseaExhaustedTiles.Add(DeepseaMissionTileIndex);
+			}
 		}
 		DeepseaMissionTileIndex = -1;
 		DeepseaMissionIndex = -1;
@@ -352,6 +356,7 @@ internal sealed class PlayerMapState
 		DeepseaMissionProgressC = 0;
 		DeepseaMissionServerEndUnix = 0;
 		MutationCounter = NextMutationCounter(MutationCounter);
+		return completedCount;
 	}
 
 	internal int GetDeepseaRemainingSeconds(int clientNow, int serverNow)
@@ -430,6 +435,16 @@ internal sealed class PlayerMapState
 			DeepseaMissionProgressC = 0;
 			DeepseaMissionServerEndUnix = 0;
 		}
+		int[] staleMaskTiles = new int[deepseaCompletedMissionMasks.Keys.Count];
+		deepseaCompletedMissionMasks.Keys.CopyTo(staleMaskTiles, 0);
+		foreach (int staleTile in staleMaskTiles)
+		{
+			if (deepseaCompletedMissionMasks[staleTile] == 0 || !TryGetDeepseaSite(staleTile, out _, out _, out _))
+			{
+				deepseaCompletedMissionMasks.Remove(staleTile);
+			}
+		}
+		deepseaExhaustedTiles.RemoveWhere(staleTile => !TryGetDeepseaSite(staleTile, out _, out _, out _));
 	}
 
 	private void SeedExploredRegions(HomeBaseManager homeBaseManager)
