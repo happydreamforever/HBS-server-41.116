@@ -264,18 +264,35 @@ internal static class DeepseaMissionManager
 		// The client regenerates this exact list locally from the seed it is
 		// sent (nodeIndex), so this dump should match the on-screen missions
 		// one-to-one: depth in meters, duration, gold cost, reward names.
+		// Bonus rewards (the 1200 scale roll) are what the mission screen
+		// shows as "?" mystery crates, so they are labeled accordingly.
 		Logger.WriteDebug(
 			$"[Deepsea][Site] tile={site.TileIndex} seed={site.Seed} siteDepth={site.SiteDepth} " +
 			$"missions={site.Missions.Count} quota={missionQuota} protoEligible={canReceivePrototypeParts}");
 		for (int i = 0; i < site.Missions.Count; i++)
 		{
 			DeepseaMission mission = site.Missions[i];
-			string rewards = string.Join(", ", mission.Rewards.Select(r =>
-				r.Mystery ? "Mystery" : $"{GetRewardName(r.ResourceGlobalId)} {r.Amount}"));
+			string rewards = string.Join(", ", mission.Rewards.Select(DescribeReward));
 			Logger.WriteDebug(
 				$"[Deepsea][Site]   #{i} depth={mission.RequiredDepth * 10}m duration={FormatDuration(mission.DurationSeconds)} " +
 				$"gold={mission.GoldCost} rewards=[{rewards}]");
 		}
+	}
+
+	private static string DescribeReward(DeepseaReward reward)
+	{
+		string description = $"{GetRewardName(reward.ResourceGlobalId)} {reward.Amount}";
+		if (reward.Bonus)
+		{
+			// The "?" crate on the mission screen; the content is the bonus roll.
+			return $"Mystery ({description})";
+		}
+		if (reward.Mystery)
+		{
+			// Element randomized by the >=85 roll; the screen shows the drawn element.
+			return $"{description} (randomized element)";
+		}
+		return description;
 	}
 
 	private static string GetRewardName(int resourceGlobalId)
