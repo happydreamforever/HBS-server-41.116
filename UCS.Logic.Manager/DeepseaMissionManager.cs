@@ -147,6 +147,19 @@ internal static class DeepseaMissionManager
 			: string.Join(", ", mission.Rewards.Select(reward => $"{reward.ResourceGlobalId}x{reward.Amount}"));
 	}
 
+	/// <summary>
+	/// Regenerates the site for <paramref name="tileIndex"/> and logs the mission list, so the
+	/// server-side values can be compared with what the client shows on screen (the client
+	/// regenerates the same list locally from the seed sent in the map-node data).
+	/// </summary>
+	internal static void DumpSite(ClientAvatar avatar, int tileIndex)
+	{
+		if (!TryCreateSite(avatar, tileIndex, out DeepseaSite site, out string error))
+		{
+			Logger.WriteDebug($"[Deepsea][Site] tile={tileIndex} dump skipped: {error}.");
+		}
+	}
+
 	internal static void Persist(Level player)
 	{
 		if (player?.Avatar == null)

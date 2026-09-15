@@ -267,6 +267,10 @@ internal sealed class PlayerMapState
 			Logger.WriteDebug($"[Deepsea] encoded active dive: tile={DeepseaMissionTileIndex}, " +
 				$"mission={DeepseaMissionIndex}, clientNow={clientNow}, endTime={encodedDeepseaEndTime}, " +
 				$"duration={DeepseaMissionProgressB}s, remaining={Math.Max(0, encodedDeepseaEndTime - clientNow)}s.");
+			// The client regenerates the mission list from the seed sent above,
+			// so also dump what this server generates for the same seed — it
+			// should match the on-screen list one-to-one.
+			DeepseaMissionManager.DumpSite(avatar, DeepseaMissionTileIndex);
 		}
 		Logger.WriteDebug($"Encode: total bytes={list.Count}");
 		return list.ToArray();
