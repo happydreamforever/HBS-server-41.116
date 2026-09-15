@@ -30,6 +30,18 @@ internal sealed class PlayerMapState
 
 	private static int[] _validRegionRowIndices;
 
+	private static bool _deepseaFixMarkerLogged;
+
+	private static void LogDeepseaFixMarker()
+	{
+		if (_deepseaFixMarkerLogged)
+		{
+			return;
+		}
+		_deepseaFixMarkerLogged = true;
+		Logger.WriteDebug("[Deepsea][Normalize] build marker: de08c65 active (stale-dive masking/pruning enabled).");
+	}
+
 	private readonly List<int> exploredRegions = new List<int>();
 
 	private readonly Dictionary<int, int> deepseaCompletedMissionMasks = new Dictionary<int, int>();
@@ -405,6 +417,25 @@ internal sealed class PlayerMapState
 
 	private void Normalize(HomeBaseManager homeBaseManager)
 	{
+		LogDeepseaFixMarker();
+		int priorTile = DeepseaMissionTileIndex;
+		if (priorTile >= 0)
+		{
+			Regions siteRegion = null;
+			int siteRegionIndex = priorTile >> 8;
+			int siteNodeIndex = priorTile & 255;
+			string siteNodeName = siteRegion?.Nodes != null && siteNodeIndex >= 0 && siteNodeIndex < siteRegion.Nodes.Length
+				? siteRegion.Nodes[siteNodeIndex]
+				: "<none>";
+			if (TryGetDeepseaSite(priorTile, out siteRegion, out siteRegionIndex, out siteNodeIndex))
+			{
+				Logger.WriteDebug($"[Deepsea][Normalize] KEEP dive tile={priorTile} (csv row {siteRegionIndex}, node {siteNodeIndex} = '{siteRegion?.Nodes[siteNodeIndex]}').");
+			}
+			else
+			{
+				Logger.WriteDebug($"[Deepsea][Normalize] WILL CLEAR dive tile={priorTile} (csv row {siteRegionIndex}, node {siteNodeIndex} = '{siteNodeName}').");
+			}
+		}
 		int[] validIndices = GetOrBuildValidRegionRowIndices();
 		for (int num = exploredRegions.Count - 1; num >= 0; num--)
 		{
@@ -427,6 +458,10 @@ internal sealed class PlayerMapState
 		{
 			DeepseaMissionTileIndex = -1;
 		}
+		if (priorTile >= 0 && DeepseaMissionTileIndex == -1)
+		{
+			Logger.WriteDebug($"[Deepsea][Normalize] CLEARED stale dive tile={priorTile}.");
+		}
 		if (DeepseaMissionTileIndex == -1)
 		{
 			DeepseaMissionIndex = -1;
@@ -437,14 +472,20 @@ internal sealed class PlayerMapState
 		}
 		int[] staleMaskTiles = new int[deepseaCompletedMissionMasks.Keys.Count];
 		deepseaCompletedMissionMasks.Keys.CopyTo(staleMaskTiles, 0);
+		int prunedMasks = 0;
 		foreach (int staleTile in staleMaskTiles)
 		{
 			if (deepseaCompletedMissionMasks[staleTile] == 0 || !TryGetDeepseaSite(staleTile, out _, out _, out _))
 			{
 				deepseaCompletedMissionMasks.Remove(staleTile);
+				prunedMasks++;
 			}
 		}
-		deepseaExhaustedTiles.RemoveWhere(staleTile => !TryGetDeepseaSite(staleTile, out _, out _, out _));
+		int prunedExhausted = deepseaExhaustedTiles.RemoveWhere(staleTile => !TryGetDeepseaSite(staleTile, out _, out _, out _));
+		if (prunedMasks > 0 || prunedExhausted > 0)
+		{
+			Logger.WriteDebug($"[Deepsea][Normalize] pruned {prunedMasks} completed-mask(s) and {prunedExhausted} exhausted tile(s) with no deep-sea node; masks left={deepseaCompletedMissionMasks.Count}.");
+		}
 	}
 
 	private void SeedExploredRegions(HomeBaseManager homeBaseManager)
