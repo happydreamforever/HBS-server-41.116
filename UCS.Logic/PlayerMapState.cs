@@ -470,6 +470,16 @@ internal sealed class PlayerMapState
 			DeepseaMissionProgressC = 0;
 			DeepseaMissionServerEndUnix = 0;
 		}
+		if (DeepseaMissionTileIndex >= 0 && DeepseaMissionIndex >= 0 && DeepseaMissionIndex < 6)
+		{
+			int activeBit = 1 << DeepseaMissionIndex;
+			int activeMask = GetDeepseaCompletedMissionMask(DeepseaMissionTileIndex);
+			if ((activeMask & activeBit) != 0)
+			{
+				deepseaCompletedMissionMasks[DeepseaMissionTileIndex] = activeMask & ~activeBit & 63;
+				Logger.WriteDebug($"[Deepsea][Normalize] removed completed-mask bit of ACTIVE dive (tile={DeepseaMissionTileIndex}, mission={DeepseaMissionIndex}); mask now={activeMask & ~activeBit & 63}.");
+			}
+		}
 		int[] staleMaskTiles = new int[deepseaCompletedMissionMasks.Keys.Count];
 		deepseaCompletedMissionMasks.Keys.CopyTo(staleMaskTiles, 0);
 		int prunedMasks = 0;
