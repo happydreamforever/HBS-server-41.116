@@ -274,7 +274,8 @@ internal static class TraderService
 		if (balance < row.CostAmount)
 		{
 			Logger.WriteWarning($"[Trader] player {avatar.UserID} buy slot {slot} ignored: " +
-				$"needs {row.CostAmount} {row.CostResourceName} but has {balance}.");
+				$"needs {row.CostAmount} {ClientTexts.ResourceName(row.CostResourceGlobalId, row.CostResourceName)} " +
+				$"but has {balance}.");
 			return false;
 		}
 
@@ -287,7 +288,8 @@ internal static class TraderService
 		}
 
 		Logger.Write($"[Trader] player {avatar.UserID} bought box {slot + 1} of set {visit.OfferSet}: " +
-			$"-{row.CostAmount} {row.CostResourceName}, +{row.OfferAmount} {row.OfferResourceName}, " +
+			$"-{row.CostAmount} {ClientTexts.ResourceName(row.CostResourceGlobalId, row.CostResourceName)}, " +
+			$"+{row.OfferAmount} {ClientTexts.ResourceName(row.OfferResourceGlobalId, row.OfferResourceName)}, " +
 			$"purchases now {visit.PurchaseCount(slot)}/{row.PurchaseLimit}.");
 		return true;
 	}
@@ -323,7 +325,8 @@ internal static class TraderService
 			int tickets = GetResource(avatar, TicketGlobalId);
 			if (tickets < cost)
 			{
-				Logger.WriteWarning($"[Trader] player {avatar.UserID} crate ignored: needs {cost} Tickets but has {tickets}.");
+				Logger.WriteWarning($"[Trader] player {avatar.UserID} crate ignored: needs {cost} " +
+					$"{ClientTexts.ResourceName(TicketGlobalId, "Tickets")} but has {tickets}.");
 				return false;
 			}
 		}
