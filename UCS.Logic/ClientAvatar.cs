@@ -15,18 +15,18 @@ namespace UCS.Logic;
 
 internal class ClientAvatar : Avatar
 {
-	private const long HammermanTestPlayerId = 100026L;
+	internal const long HammermanTestPlayerId = 100026L;
 
 	internal const int HammermanEventIndex = 7;
 
-	private const int HammermanEventProgress = 1;
+	internal const int HammermanEventProgress = 1;
 
 	// Hammerman Strikes Back is a 7 wave event: clearing a wave unlocks the next
 	// one, and the client reads the current wave from the event commodity
 	// (17000005) and from the archipelago defence_event node.
 	internal const int HammermanMaxStage = 7;
 
-	private const int HammermanEventSeed = 522;
+	internal const int HammermanEventSeed = 522;
 
 	private const int CurrentEventCommodityGlobalId = 17000004;
 
@@ -408,10 +408,6 @@ internal class ClientAvatar : Avatar
 			list.AddInt(m_vScore);
 			list.AddInt(17000022);
 			list.AddInt(Commodity_SelectedHero);
-			if (isHammermanTestPlayer)
-			{
-				Logger.WriteDebug($"Hammerman Strikes Back: encoded active event {HammermanEventIndex}, stage {HammermanStage}, and recurrence seed {HammermanEventSeed} for player {UserID}.");
-			}
 			list.AddRange(EnsurePlayerMapState().Encode(this));
 			list.AddRange(TestValueManager.ReadJToken(jObject["ClientAvatar_end"]));
 			return list.ToArray();
@@ -443,6 +439,10 @@ internal class ClientAvatar : Avatar
 
 			if (eventsPatched)
 			{
+				if (patchEvents)
+				{
+					LogToldEventState(patchedArray);
+				}
 				// The copied runtime config contains an old event seed. An active
 				// event with a mismatched positive seed is ended by
 				// LogicEventManager::tick before it can replace the type-15 map
@@ -474,6 +474,13 @@ internal class ClientAvatar : Avatar
 			pairs.Add(0);
 		}
 		AddTraderCommodityPairs(pairs, trader);
+
+		if (patchEvents)
+		{
+			// The runtime config had no slot for at least one event commodity, so
+			// this list is the whole event state the client is about to receive.
+			LogToldEventState(new JArray(pairs));
+		}
 
 		List<byte> fallback = new List<byte>();
 		fallback.AddInt(0);
@@ -561,6 +568,41 @@ internal class ClientAvatar : Avatar
 		Logger.Write($"[Hammerman] settled wave {playedStage} defence for player {UserID}: " +
 			$"declared {(cleared ? "held" : "lost")}, wave now {HammermanStage}.");
 		return cleared;
+	}
+
+	// The wave a client draws is commodity 17000005 and nothing else carries it:
+	// LogicHammermanAttackHelper (the Defend panel's fleet) and
+	// PlayerMapItem::updateFrame (the map badge) both read the event progress out
+	// of the avatar this blob fills. Print the pairs that are going out, read back
+	// from the list that is actually encoded, so a panel showing the wrong wave
+	// can be told apart from a server that never sent that wave.
+	private void LogToldEventState(JArray values)
+	{
+		Logger.Write($"[Hammerman] telling client {UserID}: " +
+			$"event {ReportCommodityValue(values, CurrentEventCommodityGlobalId)} (commodity {CurrentEventCommodityGlobalId}), " +
+			$"wave {ReportCommodityValue(values, CurrentEventProgressCommodityGlobalId)} (commodity {CurrentEventProgressCommodityGlobalId}, the wave the fleet panel draws), " +
+			$"seed {ReportCommodityValue(values, CurrentEventSeedCommodityGlobalId)} (commodity {CurrentEventSeedCommodityGlobalId}), " +
+			$"attacks {ReportCommodityValue(values, CurrentEventAttacksCommodityGlobalId)} (commodity {CurrentEventAttacksCommodityGlobalId}).");
+	}
+
+	private static string ReportCommodityValue(JArray values, int commodityGlobalId)
+	{
+		for (int i = 0; i < values.Count - 1; i++)
+		{
+			if (values[i].Type != JTokenType.Integer || values[i].Value<int>() != commodityGlobalId)
+			{
+				continue;
+			}
+
+			for (int j = i + 1; j < values.Count; j++)
+			{
+				if (values[j].Type == JTokenType.Integer)
+				{
+					return values[j].ToString();
+				}
+			}
+		}
+		return "<absent>";
 	}
 
 	private static bool PatchCommodityValue(JArray values, int commodityGlobalId, int value)
@@ -961,6 +1003,15 @@ internal class ClientAvatar : Avatar
 			HammermanPendingStage = 0;
 		}
 		HammermanPendingWins = HammermanPendingStage > 0 && (jObject.Value<bool?>("HammermanPendingWins") ?? false);
+		// The wave is the whole event state a player can see: the fleet panel and
+		// the map badge are both drawn from commodity 17000005, so a save whose
+		// value the server did not pick up is indistinguishable from a client that
+		// ignored it. Say which file was read and what it held.
+		if (UserID == HammermanTestPlayerId)
+		{
+			Logger.Write($"[Hammerman] {PPFilePath}: loaded wave {HammermanStage} for player {UserID} " +
+				$"(pending wave {HammermanPendingStage}, declared {(HammermanPendingWins ? "held" : "lost")}).");
+		}
 		// Saves written before the Trader existed have no visit; EnsureVisit rolls one
 		// on the next login.
 		Trader = TraderVisit.Load(jObject["Trader"]);

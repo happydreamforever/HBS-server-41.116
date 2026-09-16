@@ -459,6 +459,35 @@ internal class HB_CheatMessage : Message
 				Device.SendCommandFeedback("/setboat <boat_index> <character_global_id> <count>");
 			}
 			break;
+		case "hmstage":
+		case "hmwave":
+		case "hammerman":
+			// The wave the Defend panel and the map badge draw is commodity 17000005
+			// of the home data blob, and the server is the only thing that can write
+			// it (the client's own writers are gated off), so this sets the number the
+			// client will show and what the next defence plays at once.
+			if (array.Length == 2 && int.TryParse(array[1], out int hmStage))
+			{
+				if (hmStage < ClientAvatar.HammermanEventProgress || hmStage > ClientAvatar.HammermanMaxStage)
+				{
+					Device.SendCommandFeedback($"波次必须在 {ClientAvatar.HammermanEventProgress} 到 {ClientAvatar.HammermanMaxStage} 之间。");
+					break;
+				}
+
+				ClientAvatar hmAvatar = Device.Player.Avatar;
+				hmAvatar.HammermanStage = hmStage;
+				hmAvatar.HammermanPendingStage = 0;
+				hmAvatar.HammermanPendingWins = false;
+				VictoryPointManager.PersistAvatar(hmAvatar);
+				Logger.Write($"[Hammerman] cheat set wave {hmStage} for player {hmAvatar.UserID}.");
+				new OwnHomeDataMessage(Device).Send();
+				Device.SendCommandFeedback($"已将哈莫曼反击的波次设为 {hmStage}（共 {ClientAvatar.HammermanMaxStage} 波）。");
+			}
+			else
+			{
+				Device.SendCommandFeedback("/hmstage <1-7>\n设置哈莫曼反击的波次，立即改变防御面板显示的舰队。");
+			}
+			break;
 		case "cleartroops":
 		{
 			for (int k = 0; k < 8; k++)

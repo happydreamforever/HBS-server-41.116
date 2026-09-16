@@ -4,6 +4,7 @@ using System.Linq;
 using UCS.Core;
 using UCS.Core.Network;
 using UCS.Helpers.Binary;
+using UCS.Logic;
 using UCS.Logic.Enums;
 using UCS.Logic.Manager;
 using UCS.Packets.Messages.Server;
@@ -48,6 +49,7 @@ internal class ExecuteCommandsMessage : Message
 			Device.FirstExecuteCommandsProcessed = true;
 			NotifyClientLoadingComplete();
 			ActivityReplayManager.SendTestEntriesAfterClientLoad(Device);
+			RestateHammermanEvent();
 		}
 		Device.Player.Tick();
 		if (Count > -1 && Count <= 400)
@@ -91,5 +93,25 @@ internal class ExecuteCommandsMessage : Message
 		{
 			Logger.Write("NotifyClientLoadingComplete failed: " + ex.Message);
 		}
+	}
+
+	// The wave the Defend panel draws is commodity 17000005 of the home data blob,
+	// and the client reads it back as the event's progress. That blob goes out
+	// while the client is still loading, so a value the client discarded or applied
+	// late leaves the panel on the wave it had. The first ExecuteCommands is the
+	// client saying it is up: state the wave again here and the panel is built from
+	// the server's value either way. This is the same mid-session home data resend
+	// GoHome and the cheat cases already use.
+	private void RestateHammermanEvent()
+	{
+		ClientAvatar avatar = Device.Player?.Avatar;
+		if (avatar == null || avatar.UserID != ClientAvatar.HammermanTestPlayerId)
+		{
+			return;
+		}
+
+		Logger.Write($"[Hammerman] client {avatar.UserID} is up; re-stating event {ClientAvatar.HammermanEventIndex}, " +
+			$"wave {avatar.HammermanStage}, seed {ClientAvatar.HammermanEventSeed}.");
+		new OwnHomeDataMessage(Device).Send();
 	}
 }

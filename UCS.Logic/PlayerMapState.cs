@@ -582,7 +582,7 @@ internal sealed class PlayerMapState
 			string.Equals(nodeName, HammermanNodeName, StringComparison.Ordinal))
 		{
 			EncodeActiveHammermanNode(list, hammermanStage);
-			Logger.WriteDebug($"Hammerman Strikes Back: encoded active fleet map node 14 at region 0, node 5, stage {hammermanStage}.");
+			Logger.Write($"Hammerman Strikes Back: encoded active fleet map node 14 at region 0, node 5, stage {hammermanStage}.");
 			return;
 		}
 
