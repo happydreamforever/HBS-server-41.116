@@ -69,6 +69,12 @@ internal class Device
 	internal long   PendingBattleTargetId    = 0L;
 	internal bool   PendingBattleIsNpc       = false;
 
+	// Hammerman Strikes Back defence: the replay is an assault on the player's own
+	// base, so the "target" is the player. AttackResultMessage uses this to skip
+	// the PvP bookkeeping (self VP swap / self attack log) and to advance the
+	// event wave when the base survives.
+	internal bool   PendingBattleIsHammermanDefence = false;
+
 	// Set true after the first ExecuteCommandsMessage (14102) is processed.
 	// Used to notify the client app that gameplay has started and loading is done.
 	internal bool FirstExecuteCommandsProcessed = false;

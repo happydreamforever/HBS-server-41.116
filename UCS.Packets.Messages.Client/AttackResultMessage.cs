@@ -38,6 +38,12 @@ namespace UCS.Packets.Messages.Client
 
         internal override void Process()
         {
+            if (Device.PendingBattleIsHammermanDefence)
+            {
+                ProcessHammermanDefence();
+                return;
+            }
+
             long attackerId = Device.Player.Avatar.UserID;
             long defenderId = Device.PendingBattleTargetId;
             bool isNpc = Device.PendingBattleIsNpc;
@@ -72,6 +78,40 @@ namespace UCS.Packets.Messages.Client
             new CanProceedMessage(Device).Send();
 
             Logger.Write($"[AttackResult] Attacker {attackerId} vs Defender {defenderId} npc={isNpc} stars={Stars} VP change={scoreChange} new VP={Device.Player.Avatar.m_vScore}");
+        }
+
+        // Hammerman Strikes Back: the client just finished playing back the raid on
+        // the player's own base. PendingBattleTargetId is the player, so the normal
+        // branch would award VP to the attacker and immediately take it back from
+        // the "defender", and would write a self-attack entry into the defence log.
+        // Instead: treat a surviving headquarters (fewer than 3 stars) as a
+        // successful defence, clear the wave, and refresh the client so the event
+        // node / commodity show the next wave.
+        private void ProcessHammermanDefence()
+        {
+            long playerId = Device.Player.Avatar.UserID;
+            bool headquartersSurvived = Stars < 3;
+            int stage = Device.Player.Avatar.HammermanStage;
+
+            Device.PendingBattleTargetId = 0L;
+            Device.PendingBattleIsNpc = false;
+            Device.PendingBattleIsHammermanDefence = false;
+            Device.PlayerState = State.LOGGED;
+
+            if (headquartersSurvived)
+            {
+                Device.Player.Avatar.AdvanceHammermanStage();
+            }
+
+            VictoryPointManager.PersistAvatar(Device.Player.Avatar);
+
+            new OwnHomeDataMessage(Device).Send();
+            new AvatarStreamMessage(Device).Send();
+            new CanProceedMessage(Device).Send();
+
+            Logger.Write($"[AttackResult] Hammerman defence for player {playerId}: " +
+                $"stars={Stars} destruction={DestructionPct}% survived={headquartersSurvived} " +
+                $"stage {stage} -> {Device.Player.Avatar.HammermanStage}");
         }
 
         private void AddAttackLogEntry(long defenderId, int scoreChange, bool isVictory)

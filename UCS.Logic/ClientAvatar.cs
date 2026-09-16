@@ -21,6 +21,11 @@ internal class ClientAvatar : Avatar
 
 	private const int HammermanEventProgress = 1;
 
+	// Hammerman Strikes Back is a 7 wave event: clearing a wave unlocks the next
+	// one, and the client reads the current wave from the event commodity
+	// (17000005) and from the archipelago defence_event node.
+	internal const int HammermanMaxStage = 7;
+
 	private const int HammermanEventSeed = 522;
 
 	private const int CurrentEventCommodityGlobalId = 17000004;
@@ -178,6 +183,11 @@ internal class ClientAvatar : Avatar
 	internal int m_vScore;
 
 	internal int MegabaseCompletedStageCount;
+
+	// Current Hammerman Strikes Back wave (1..HammermanMaxStage). Persisted so a
+	// defended wave stays cleared across sessions; advanced by
+	// AttackResultMessage when the player defends the event base successfully.
+	internal int HammermanStage = HammermanEventProgress;
 
 	// Composite megabase ranking score, the same format the 30.125 client uses
 	// (LogicLevel::calculateMegabaseScore): 1000000*level + 1000*destroyed + total.
@@ -361,7 +371,7 @@ internal class ClientAvatar : Avatar
 			list.AddInt(Commodity_SelectedHero);
 			if (isHammermanTestPlayer)
 			{
-				Logger.WriteDebug("Hammerman Strikes Back: encoded active Monday event 7, stage 1, and recurrence seed 522 for player 100026.");
+				Logger.WriteDebug($"Hammerman Strikes Back: encoded active event {HammermanEventIndex}, stage {HammermanStage}, and recurrence seed {HammermanEventSeed} for player {UserID}.");
 			}
 			list.AddRange(EnsurePlayerMapState().Encode(this));
 			list.AddRange(TestValueManager.ReadJToken(jObject["ClientAvatar_end"]));
@@ -369,13 +379,13 @@ internal class ClientAvatar : Avatar
 		}
 	}
 
-	private static List<byte> EncodeHammermanEventTestValues(JToken configuredValues)
+	private List<byte> EncodeHammermanEventTestValues(JToken configuredValues)
 	{
 		if (configuredValues is JArray configuredArray)
 		{
 			JArray patchedArray = (JArray)configuredArray.DeepClone();
 			bool currentEventPatched = PatchCommodityValue(patchedArray, CurrentEventCommodityGlobalId, HammermanEventIndex);
-			bool progressPatched = PatchCommodityValue(patchedArray, CurrentEventProgressCommodityGlobalId, HammermanEventProgress);
+			bool progressPatched = PatchCommodityValue(patchedArray, CurrentEventProgressCommodityGlobalId, HammermanStage);
 			bool seedPatched = PatchCommodityValue(patchedArray, CurrentEventSeedCommodityGlobalId, HammermanEventSeed);
 			bool attacksPatched = PatchCommodityValue(patchedArray, CurrentEventAttacksCommodityGlobalId, 0);
 			if (currentEventPatched && progressPatched && seedPatched && attacksPatched)
@@ -398,12 +408,22 @@ internal class ClientAvatar : Avatar
 		fallback.AddInt(CurrentEventCommodityGlobalId);
 		fallback.AddInt(HammermanEventIndex);
 		fallback.AddInt(CurrentEventProgressCommodityGlobalId);
-		fallback.AddInt(HammermanEventProgress);
+		fallback.AddInt(HammermanStage);
 		fallback.AddInt(CurrentEventSeedCommodityGlobalId);
 		fallback.AddInt(HammermanEventSeed);
 		fallback.AddInt(CurrentEventAttacksCommodityGlobalId);
 		fallback.AddInt(0);
 		return fallback;
+	}
+
+	// Called when the player survives a Hammerman Strikes Back wave. Waves are
+	// cleared in order, so the next defence starts one wave higher.
+	internal void AdvanceHammermanStage()
+	{
+		if (HammermanStage < HammermanMaxStage)
+		{
+			HammermanStage++;
+		}
 	}
 
 	private static bool PatchCommodityValue(JArray values, int commodityGlobalId, int value)
@@ -465,6 +485,7 @@ internal class ClientAvatar : Avatar
 				{ "NumberOnePosCounter", NumberOnePosCounter },
 				{ "MegabaseCompletedStageCount", MegabaseCompletedStageCount },
 				{ "MegabaseScore", MegabaseScore },
+				{ "HammermanStage", HammermanStage },
 				{ "RegistrationTime", RegistrationTime },
 				{ "Layout", Layout },
 				{ "LastHBCheatCommand", LastHBCheatCommand },
@@ -780,6 +801,13 @@ internal class ClientAvatar : Avatar
 		// count so they still appear in the megabase rankings with a sane value.
 		MegabaseScore = jObject.Value<int?>("MegabaseScore")
 			?? Level.calculateMegabaseScore(MegabaseCompletedStageCount, 0, 0);
+		// Saves written before Hammerman Strikes Back progression existed start on
+		// wave 1, which is what the event commodity used to be hardcoded to.
+		HammermanStage = jObject.Value<int?>("HammermanStage") ?? HammermanEventProgress;
+		if (HammermanStage < HammermanEventProgress || HammermanStage > HammermanMaxStage)
+		{
+			HammermanStage = HammermanEventProgress;
+		}
 		RegistrationTime = jObject.Value<long>("RegistrationTime");
 		Layout = jObject.Value<string>("Layout");
 		LastHBCheatCommand = jObject.Value<string>("LastHBCheatCommand");

@@ -242,7 +242,7 @@ internal sealed class PlayerMapState
 			}
 			for (int j = 0; j < region.Nodes.Length; j++)
 			{
-				EncodeNode(list, i, j, region, avatar?.UserID == HammermanTestPlayerId);
+				EncodeNode(list, i, j, region, avatar?.UserID == HammermanTestPlayerId, avatar?.HammermanStage ?? HammermanEventProgress);
 			}
 		}
 		if (bitPos > 0)
@@ -575,14 +575,14 @@ internal sealed class PlayerMapState
 		}
 	}
 
-	private void EncodeNode(List<byte> list, int regionIndex, int nodeIndex, Regions region, bool activateHammerman)
+	private void EncodeNode(List<byte> list, int regionIndex, int nodeIndex, Regions region, bool activateHammerman, int hammermanStage)
 	{
 		string nodeName = region?.Nodes?[nodeIndex] ?? string.Empty;
 		if (activateHammerman && regionIndex == HammermanRegionIndex && nodeIndex == HammermanNodeIndex &&
 			string.Equals(nodeName, HammermanNodeName, StringComparison.Ordinal))
 		{
-			EncodeActiveHammermanNode(list);
-			Logger.WriteDebug("Hammerman Strikes Back: encoded active fleet map node 14 at region 0, node 5 for player 100026.");
+			EncodeActiveHammermanNode(list, hammermanStage);
+			Logger.WriteDebug($"Hammerman Strikes Back: encoded active fleet map node 14 at region 0, node 5, stage {hammermanStage}.");
 			return;
 		}
 
@@ -619,7 +619,7 @@ internal sealed class PlayerMapState
 		return checked(clientNow + Math.Max(0, DeepseaMissionServerEndUnix - serverNow));
 	}
 
-	private static void EncodeActiveHammermanNode(List<byte> list)
+	private static void EncodeActiveHammermanNode(List<byte> list, int hammermanStage)
 	{
 		// This mirrors LogicEventManager::spawnEventNpc for a player-defence
 		// event. The patched 30.125 client preserves type 14 when
@@ -635,7 +635,7 @@ internal sealed class PlayerMapState
 		list.AddInt(HammermanNodeIndex);
 		list.AddBool(false);
 		list.AddInt(-1);
-		list.AddInt(HammermanEventProgress);
+		list.AddInt(hammermanStage);
 		list.AddInt(0);
 		list.AddString(null);
 		list.AddInt(HammermanTestUnixTime);

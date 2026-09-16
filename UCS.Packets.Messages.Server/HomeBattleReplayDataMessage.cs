@@ -146,18 +146,36 @@ internal class HomeBattleReplayDataMessage : Message
         Device.PlayerState = State.IN_BATTLE;
         Device.PendingBattleTargetId = playerId;
         Device.PendingBattleIsNpc = false;
+        Device.PendingBattleIsHammermanDefence = true;
 
         string text = replay.ToString(Newtonsoft.Json.Formatting.None);
         Data.AddOptionalCompressed(text);
-        // Captured 30.125 HomeBattleReplayDataMessage compatibility values.
-        // Keep these with the Hammerman payload so a stale test_values.json in
-        // the output directory cannot silently omit or change the wire trailer.
-        Data.AddInt(3);
-        Data.AddInt(3);
+        // HomeBattleReplayDataMessage trailer. The client stores these two ints as
+        // GameMode::setReplayToLoad(String, i1, i2):
+        //   i1 -> GameMode+0x10c -> LogicGameMode+0x28 (replay data / start tick)
+        //   i2 -> GameMode+0xb0  -> LogicGameMode+0x30 (replay type)
+        // 30.125 reads the replay type in two places:
+        //   LogicGameMode::loadReplay (0x2f61c0): type == 2 stops the pre-simulation
+        //     loop, so the battle is played out in real time instead of being
+        //     fast-forwarded up to 180 sub-ticks before the first frame.
+        //   CombatHUD::update (0x20d398): state == 5 (replay) && type == 2 fades the
+        //     combat HUD out and then constructs BattleEndScreen(isWin, mode, true),
+        //     i.e. the victory/defeat + loot screen.
+        // The captured value 3 belongs to the generic attack-replay viewer (stop /
+        // speed-up controls, no result screen). For the Hammerman defence we want
+        // the real-time playback that ends in the battle result screen.
+        Data.AddInt(ReplayStartTickOrData);
+        Data.AddInt(ReplayTypeRealtimeWithResult);
         Logger.WriteDebug($"Hammerman Strikes Back: sent replay 24114 for player {playerId} " +
             $"(home objects={(replay["level"]?["buildings"] as JArray)?.Count ?? 0}, " +
-            $"commands={(replay["cmd"] as JArray)?.Count ?? 0}, ham={replay.Value<bool>("ham")}).");
+            $"commands={(replay["cmd"] as JArray)?.Count ?? 0}, ham={replay.Value<bool>("ham")}, " +
+            $"type={ReplayTypeRealtimeWithResult}).");
     }
+
+    // Replay trailer values. See EncodeHammermanDefence for what the client does
+    // with each one.
+    private const int ReplayStartTickOrData = 3;
+    private const int ReplayTypeRealtimeWithResult = 2;
 
     private static JObject BuildReplayHome(JObject home, JObject template)
     {
