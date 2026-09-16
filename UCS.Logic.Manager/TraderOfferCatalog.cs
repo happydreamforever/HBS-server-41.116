@@ -22,7 +22,7 @@ internal sealed class TraderOfferRow
 	internal int OfferResourceGlobalId;
 	internal int OfferAmount;
 
-	internal override string ToString()
+	public override string ToString()
 	{
 		return $"slot {Slot} HQ {HqLevel}+ limit {PurchaseLimit}: " +
 			$"{CostAmount} {CostResourceName} ({CostResourceGlobalId}) -> " +
