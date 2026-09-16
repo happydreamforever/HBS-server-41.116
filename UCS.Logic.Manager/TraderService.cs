@@ -1,5 +1,6 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using UCS.Core;
 using UCS.Packets;
 using UCS.Packets.Commands.Server;
@@ -89,15 +90,38 @@ internal static class TraderService
 	// only the numbers the client compares against its own clock are widened.
 	//
 	// The one visible cost is the "Trader leaving in ..." label, which counts down to
-	// ClientWindowEnd. Once a device's clock value is known (it is stable per device -
-	// it is ClientWindowEnd minus the days the client displays) ClientWindowEnd can be
-	// narrowed to clock + a day or two, which makes that label read sensibly.
+	// ClientWindowEnd with that same junk clock, so it reads 15179d instead of a couple
+	// of days. The clock can be read back out of that label, and the two readings this
+	// device produced agree: with end = int.MaxValue the screen said "15179d", and in the
+	// earlier run, with the window ending at the client's own now (1789387200), it said
+	// "11034d 9h". Both solve to about 836015800 s (1996-06-30), within the same hour, so
+	// the value is stable across launches - see ObservedClientClockSeconds, which turns
+	// it into the countdown the screen shows.
+	//
+	// The window stays wide anyway. Narrowing it to clock + a few days would fix the
+	// label and nothing else, while making the Trader's existence depend on a number read
+	// out of uninitialised memory: the first launch that lands outside the window puts
+	// the client back into state 1 and the Trader disappears again, which is the bug this
+	// block describes. A cosmetic countdown is not worth that.
 	private const int ClientWindowStart = 1;
 	private const int ClientWindowEnd = int.MaxValue;
+
+	// What this device's client clock reads, recovered from the countdown the client
+	// itself prints: LogicTraderManager formats (ClientWindowEnd - clock) as days and
+	// hours ("11034d 9h", "15179d"), so the screen reports the one number the server
+	// cannot see. 836015800 reproduces both readings exactly and is the value the two
+	// independent windows bracket to within the hour.
+	//
+	// Logging only: it is what the screen mirror below evaluates the client's own state
+	// and countdown with. Nothing on the wire depends on it - the window above makes the
+	// state 2 for any positive clock - which is the point, since the real value lives in
+	// the client's heap.
+	private const long ObservedClientClockSeconds = 836015800L;
 
 	private const int FreeRollsPerVisit = 1;
 	private const int GachaTicketCost = 3;
 	private const int TicketGlobalId = 3000023;
+	private const int ScrapGlobalId = 3000022;
 
 	private static readonly object SyncRoot = new object();
 	private static List<CrateRewardOption> _cratePool;
@@ -121,6 +145,9 @@ internal static class TraderService
 			return null;
 		}
 
+		// The visit clock, which is the server's notion of the client-visible time and NOT
+		// the client's own clock (that one is 1996, see ClientWindowStart): the window this
+		// produces is server-side only, and command 18 carries the widened one.
 		long now = ClientTimeManager.GetClientUnixTime(avatar.UserID);
 		TraderVisit visit = avatar.Trader;
 		if (visit != null && visit.IsActive(now))
@@ -134,7 +161,7 @@ internal static class TraderService
 		TraderOfferSet set = TraderOfferCatalog.GetSet(visit.OfferSet);
 		Logger.Write($"[Trader] rolled a visit for player {avatar.UserID}: set {visit.OfferSet} " +
 			$"({(set == null ? "?" : set.Name)}), HQ snapshot {visit.HqLevel}, " +
-			$"window {visit.Start}..{visit.End}, client time {now}.");
+			$"window {visit.Start}..{visit.End}, visit clock {now}.");
 		VictoryPointManager.PersistAvatar(avatar);
 		return visit;
 	}
@@ -197,7 +224,7 @@ internal static class TraderService
 			$"offer data id {TraderOfferCatalog.GetOfferDataId(visit.OfferSet)}, " +
 			$"server visit window {visit.Start}..{visit.End}.");
 
-		LogResolvedOffers(avatar, visit);
+		LogClientScreen(avatar, visit);
 
 		if (visit.HasPendingReward)
 		{
@@ -345,7 +372,7 @@ internal static class TraderService
 		}
 
 		Logger.WriteWarning($"[Trader] player {avatar.UserID} {action} ignored: no active Trader visit " +
-			$"(client time {now}, window {(visit == null ? "none" : visit.Start + ".." + visit.End)}).");
+			$"(visit clock {now}, window {(visit == null ? "none" : visit.Start + ".." + visit.End)}).");
 		return false;
 	}
 
@@ -376,30 +403,90 @@ internal static class TraderService
 		{
 			int amount = i < amounts.Count ? amounts[i] : 0;
 			text += (i > 0 ? ", " : string.Empty) +
-				$"{amount} {TraderOfferCatalog.GetResourceName(globalIds[i])} ({globalIds[i]})";
+				$"{amount} {ClientTexts.ResourceName(globalIds[i], TraderOfferCatalog.GetResourceName(globalIds[i]))} " +
+				$"({globalIds[i]})";
 		}
 		return text.Length == 0 ? "(nothing)" : text;
 	}
 
-	private static void LogResolvedOffers(ClientAvatar avatar, TraderVisit visit)
+	// The Trader popup, rendered from the same inputs the client has and in the client's
+	// own strings (ClientTexts), so a log line can be compared with a screenshot. That is
+	// the point of it: the shop used to be described in csv vocabulary ("set 7", "slot 0",
+	// "1000 Diamonds -> 30 Ticket"), which is exactly why a shop resolved from the wrong
+	// offers.csv block could look plausible here and wrong on the device. The bracketed
+	// tail of each line keeps the server-side numbers for debugging, and "(Buy with ...)"
+	// is the popup's own phrasing transcribed from the screen - it is composed in code,
+	// not a TID in texts.csv.
+	private static void LogClientScreen(ClientAvatar avatar, TraderVisit visit)
 	{
-		TraderOfferSet set = TraderOfferCatalog.GetSet(visit.OfferSet);
-		Logger.Write($"[Trader] player {avatar.UserID}: set {visit.OfferSet} ({(set == null ? "?" : set.Name)}), " +
-			$"offer data id {(set == null ? -1 : set.GlobalId)}, HQ snapshot {visit.HqLevel}, " +
-			$"server window {visit.Start}..{visit.End}, client window {ClientWindowStart}..{ClientWindowEnd}, " +
-			$"free rolls {visit.FreeRolls}, rolls {visit.Rolls}.");
+		// LogicTraderManager::tick: start != -1 && end != -1 && now >= start && now < end.
+		// The -1 pair is the client's no-visit sentinel, which is why the gate is not a
+		// "start >= 1" test, and "now" is the clock recovered below.
+		bool state2 = ClientWindowStart != -1 && ClientWindowEnd != -1 &&
+			ObservedClientClockSeconds >= ClientWindowStart && ObservedClientClockSeconds < ClientWindowEnd;
 
+		Logger.Write($"[Trader] screen for player {avatar.UserID}: client state {(state2 ? 2 : 1)} from window " +
+			$"{ClientWindowStart}..{ClientWindowEnd} and client clock {ObservedClientClockSeconds}. " +
+			$"[server window {visit.Start}..{visit.End}, set {visit.OfferSet}, HQ snapshot {visit.HqLevel}]");
+
+		if (!state2)
+		{
+			Logger.Write($"[Trader]   {ClientTexts.Get("TID_TRADER_IS_AWAY_MESSAGE")}");
+			return;
+		}
+
+		Logger.Write($"[Trader]   {ClientTexts.Get("TID_TRADER_CRATE_NAME")}");
+		if (visit.HasPendingReward)
+		{
+			Logger.Write($"[Trader]     {ClientTexts.Get("TID_TRADER_CRATE_PENDING")}");
+		}
+		else
+		{
+			string cost = visit.FreeRolls > 0
+				? ClientTexts.Get("TID_FREE")
+				: $"{GachaTicketCost} {ClientTexts.ResourceName(TicketGlobalId, "Ticket")}";
+			Logger.Write($"[Trader]     {ClientTexts.Get("TID_BUTTON_BUY_OFFER")}: {cost}   " +
+				$"[free rolls {visit.FreeRolls}, rolls {visit.Rolls}]");
+		}
+
+		Logger.Write($"[Trader]   {ClientTexts.Get("TID_OFFERS")}");
 		for (int slot = 0; slot < TraderOfferCatalog.SlotCount; slot++)
 		{
 			TraderOfferRow row = TraderOfferCatalog.ResolveForSlot(visit.OfferSet, slot, visit.HqLevel);
 			if (row == null)
 			{
-				Logger.Write($"[Trader]   box {slot + 1}: no row is eligible for this HQ");
+				Logger.Write($"[Trader]     {ClientTexts.Get("TID_NO_TRADER_OFFER_PURCHASES_LEFT")}   " +
+					$"[slot {slot}: offers.csv has no row this HQ snapshot reaches]");
 				continue;
 			}
 
-			Logger.Write($"[Trader]   box {slot + 1}: {row}, bought {visit.PurchaseCount(slot)}/{row.PurchaseLimit}");
+			// TID_OFFERS_AVAILABLE is "x<number> Available" and the popup replaces both
+			// the number and, when the limit is spent, the whole label with "Sold out!".
+			int left = row.PurchaseLimit - visit.PurchaseCount(slot);
+			string availability = left > 0
+				? ClientTexts.Get("TID_OFFERS_AVAILABLE").Replace("<number>", left.ToString(CultureInfo.InvariantCulture))
+				: ClientTexts.Get("TID_NO_TRADER_OFFER_PURCHASES_LEFT");
+			Logger.Write($"[Trader]     {ClientTexts.ResourceName(row.OfferResourceGlobalId, row.OfferResourceName)} " +
+				$"{row.OfferAmount} (Buy with " +
+				$"{row.CostAmount} {ClientTexts.ResourceName(row.CostResourceGlobalId, row.CostResourceName)}) " +
+				$"{availability}   [{row}, bought {visit.PurchaseCount(slot)}/{row.PurchaseLimit}]");
 		}
+
+		Logger.Write($"[Trader]   {ClientTexts.Get("TID_TRADER_LEAVING_IN_MESSAGE").Replace("<time>", CountdownText())}" +
+			$"   [client window end {ClientWindowEnd} - client clock {ObservedClientClockSeconds}]");
+		Logger.Write($"[Trader]   {GetResource(avatar, TicketGlobalId)} " +
+			$"{ClientTexts.ResourceName(TicketGlobalId, "Ticket")}, {GetResource(avatar, ScrapGlobalId)} " +
+			$"{ClientTexts.ResourceName(ScrapGlobalId, "Scrap")}   [the two counters under the popup]");
+	}
+
+	// TID_TRADER_LEAVING_IN_MESSAGE's <time>: LogicTraderManager formats the remainder as
+	// days and hours, which is where the screen's "11034d 9h" and "15179d" come from.
+	private static string CountdownText()
+	{
+		long seconds = ClientWindowEnd - ObservedClientClockSeconds;
+		long days = seconds / 86400;
+		long hours = seconds % 86400 / 3600;
+		return hours > 0 ? $"{days}d {hours}h" : $"{days}d";
 	}
 
 	// 2..4 explicit pairs, computed from the visit so a reconnect or a resend cannot

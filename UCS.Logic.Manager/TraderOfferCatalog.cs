@@ -1,8 +1,7 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
-using System.Text;
 using UCS.Core;
 using UCS.Files;
 
@@ -235,13 +234,23 @@ internal static class TraderOfferCatalog
 				rows += set.Rows.Count;
 			}
 			Logger.Write($"[Trader] loaded {_sets.Count} offer sets / {rows} rows from Gamefiles/csv/offers.csv.");
+			// The index is what command 18 sends and what getOfferForSlot resolves, so
+			// the mapping is worth having in the log when a shop looks wrong.
+			for (int i = 0; i < _sets.Count; i++)
+			{
+				Logger.Write($"[Trader]   offer set {i}: id {_sets[i].GlobalId}, \"{_sets[i].Name}\", {_sets[i].Rows.Count} rows.");
+			}
+
 			_loaded = true;
 		}
 	}
 
 	// The file has a header, a type row, then ten blocks. A block starts on the row
-	// that carries a name (the name field of the following rows is empty), so the
-	// blocks are delimited by content and not by a fixed row count.
+	// that carries a name and an offer slot (the name field of the following rows is
+	// empty), so the blocks are delimited by content and not by a fixed row count. The
+	// slot test is what keeps the type row from opening a block of its own: the client
+	// numbers the blocks from zero, and the offer id command 18 carries is
+	// 54000000 + that number, so a phantom block would misalign every set.
 	private static List<TraderOfferSet> LoadOfferSets()
 	{
 		List<TraderOfferSet> sets = new List<TraderOfferSet>();
@@ -274,6 +283,18 @@ internal static class TraderOfferCatalog
 			}
 
 			string name = Value(row, cName);
+			int slot = Int(row, cSlot);
+			if (slot <= 0)
+			{
+				// The type row ("String","int",...) carries a name but no offer, and so
+				// does a trailing empty line. Neither may open a block: the client keys
+				// an offer id on the block's position in the file (54000000 + index), so
+				// a phantom block would shift every set by one and the shop would be
+				// resolved from the previous block - visible as a Trader log that does
+				// not match the screen, and as purchases charged at the wrong price.
+				continue;
+			}
+
 			if (name.Length > 0)
 			{
 				current = new TraderOfferSet { Index = sets.Count, Name = name };
@@ -282,13 +303,6 @@ internal static class TraderOfferCatalog
 
 			if (current == null)
 			{
-				continue;
-			}
-
-			int slot = Int(row, cSlot);
-			if (slot <= 0)
-			{
-				// Type row or a trailing empty line.
 				continue;
 			}
 
@@ -320,46 +334,7 @@ internal static class TraderOfferCatalog
 	// Quoted fields are real in these files, so this cannot be a plain Split(',').
 	private static string[] SplitLine(string line)
 	{
-		List<string> fields = new List<string>();
-		StringBuilder field = new StringBuilder();
-		bool quoted = false;
-
-		for (int i = 0; i < line.Length; i++)
-		{
-			char c = line[i];
-			if (quoted)
-			{
-				if (c != '"')
-				{
-					field.Append(c);
-				}
-				else if (i + 1 < line.Length && line[i + 1] == '"')
-				{
-					field.Append('"');
-					i++;
-				}
-				else
-				{
-					quoted = false;
-				}
-			}
-			else if (c == '"')
-			{
-				quoted = true;
-			}
-			else if (c == ',')
-			{
-				fields.Add(field.ToString());
-				field.Length = 0;
-			}
-			else
-			{
-				field.Append(c);
-			}
-		}
-
-		fields.Add(field.ToString());
-		return fields.ToArray();
+		return CsvLine.Split(line);
 	}
 
 	private static int Column(string[] header, string name)
