@@ -18,6 +18,15 @@ namespace UCS.Logic.Manager;
 // whether that wave is one the player is expected to hold. The replay is
 // deterministic, so the outcome really is fixed per wave -- which is how the
 // live event behaves too (Hammerman's deployment is identical on every retry).
+//
+// A wave must also declare exactly the army its command list lands. The
+// attacker avatar's "units" array is one slot per landing boat, and a boat that
+// is never deployed has to carry cnt 0 -- that is how the captured replay marks
+// its own two undeployed boats. A boat that is declared but never lands leaves
+// the client with a unit that can never die, so the battle can never satisfy
+// "all attacker units destroyed" and the replay aborts with "replay failed"
+// instead of reaching the result screen. The same goes for "hero": the wave
+// only carries it when its command list deploys it.
 internal static class HammermanEventManager
 {
 	internal const string ReplayConfigPath = "Config/hammerman_replay.json";
@@ -27,8 +36,9 @@ internal static class HammermanEventManager
 		return File.Exists(ReplayConfigPath);
 	}
 
-	// Overlays the wave's command list and end tick onto the shared replay body
-	// and returns whether the wave is one the player is expected to hold.
+	// Overlays the wave's command list, end tick and attacker army onto the
+	// shared replay body and returns whether the wave is one the player is
+	// expected to hold.
 	//
 	// The ladder entry is removed from the object either way: everything left in
 	// it is sent straight to the client, and the client has no business seeing
@@ -54,11 +64,45 @@ internal static class HammermanEventManager
 			replay["end_tick"] = entry.Value<int>("end_tick");
 		}
 
+		// Trim the attacker's declared army down to what this wave actually
+		// lands. Without this the client would hold the undeployed boats' units
+		// on the map forever and abort the replay instead of ending the battle.
+		if (replay["attacker"] is JObject attacker)
+		{
+			if (entry["units"] is JArray units)
+			{
+				attacker["units"] = units.DeepClone();
+			}
+
+			JToken hero = entry["hero"];
+			if (hero != null && hero.Type != JTokenType.Null)
+			{
+				attacker["hero"] = hero.DeepClone();
+			}
+			else
+			{
+				// The wave does not deploy a hero, so it must not declare one.
+				attacker.Remove("hero");
+			}
+		}
+
 		bool playerWins = entry.Value<bool?>("player_wins") ?? false;
 		replay.Remove("stages");
 
+		JArray landedUnits = replay["attacker"]?["units"] as JArray;
+		int troops = 0;
+		if (landedUnits != null)
+		{
+			foreach (JToken slot in landedUnits)
+			{
+				troops += slot.Value<int?>("cnt") ?? 0;
+			}
+		}
+
 		Logger.WriteDebug($"Hammerman Strikes Back: wave {stage} -> \"{entry.Value<string>("note")}\" " +
 			$"(commands={(replay["cmd"] as JArray)?.Count ?? 0}, end_tick={replay.Value<int?>("end_tick")}, " +
+			$"boats={entry["deployed_boats"]?.ToString(Newtonsoft.Json.Formatting.None) ?? "?"}, " +
+			$"troops={troops}, hero={(replay["attacker"]?["hero"] != null ? "yes" : "no")}, " +
 			$"declared={(playerWins ? "held" : "lost")}).");
 		return playerWins;
 	}
