@@ -161,9 +161,10 @@ internal class HomeBattleReplayDataMessage : Message
         Device.PendingBattleIsHammermanDefence = true;
 
         // Arm the wave so it can be settled once the player has actually played
-        // it. There is no end-of-battle message to wait for (see
-        // ClientAvatar.ResolvePendingHammermanDefence), so it is settled on the
-        // next login or the next Defend press. Written through immediately: the
+        // it. There is no battle *result* message to wait for (see
+        // ClientAvatar.ResolvePendingHammermanDefence); what ends the fight is the
+        // GoHomeMessage the battle-end screen sends, with the next login and the
+        // next Defend press as safety nets. Written through immediately: the
         // player normally closes the client straight after the result screen, and
         // this must survive even if that close is not a clean disconnect.
         player.HammermanPendingStage = stage;

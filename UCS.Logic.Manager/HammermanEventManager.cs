@@ -12,8 +12,9 @@ namespace UCS.Logic.Manager;
 // Config/hammerman_replay.json and the 30.125 client plays it back against the
 // player's own base, then builds the victory/defeat screen from its own battle
 // log. Nothing about the outcome travels back over the wire (the client sends
-// no AttackResultMessage for a defence -- only GoHomeMessage, and that arrives
-// as it enters the battle), so the wave cannot be decided from the protocol.
+// no AttackResultMessage for a defence -- only GoHomeMessage, which its own
+// battle-end screen sends when the player leaves the result screen), so the wave
+// cannot be decided from the protocol.
 //
 // What the config carries instead is the stage ladder: one entry per wave with
 // its own command list, its own end tick, and a "player_wins" flag saying

@@ -84,12 +84,13 @@ namespace UCS.Packets.Messages.Client
         // branch would award VP to the attacker and immediately take it back from
         // the "defender", and would write a self-attack entry into the defence log.
         //
-        // 30.125 does not actually send this message for a defence -- it decides
-        // the victory/defeat screen locally and only sends GoHomeMessage, on the
-        // way into the battle. So the wave is normally settled by
-        // ClientAvatar.ResolvePendingHammermanDefence on login / the next Defend
-        // press instead. This branch stays as the better path for any client that
-        // does report a result, because the stars are a real signal.
+        // 30.125 does not send this message for a defence -- it decides the
+        // victory/defeat screen locally and reports the fight only through the
+        // GoHomeMessage its battle-end screen sends. So the wave is normally
+        // settled by ClientAvatar.ResolvePendingHammermanDefence from
+        // GoHomeMessage (or, if that never arrives, on login / the next Defend
+        // press). This branch stays as the better path for any client that does
+        // report a result, because the stars are a real signal.
         private void ProcessHammermanDefence()
         {
             ClientAvatar avatar = Device.Player.Avatar;

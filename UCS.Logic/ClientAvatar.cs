@@ -209,9 +209,11 @@ internal class ClientAvatar : Avatar
 	// A defence the player has started but whose result the server has not
 	// settled yet (0 = nothing pending). 30.125 never reports the outcome of a
 	// Hammerman defence -- it builds the victory/defeat screen from its own
-	// battle log and sends no AttackResultMessage -- so the wave declared for
-	// the replay is armed here when the replay is sent and settled on the next
-	// login or the next Defend press. Persisted, because the player usually
+	// battle log and sends no AttackResultMessage -- but the button on that
+	// screen does send GoHomeMessage, so the wave declared for the replay is
+	// armed here when the replay is sent and settled when the player leaves the
+	// result screen (UCS.Packets.Messages.Client/GoHomeMessage.cs), on the next
+	// login or on the next Defend press. Persisted, because the player usually
 	// closes the client right after the result screen.
 	internal int HammermanPendingStage = 0;
 
@@ -532,10 +534,13 @@ internal class ClientAvatar : Avatar
 	// Settles the defence armed by the last replay. Returns true when a wave was
 	// actually cleared (so the caller knows it has to persist the save).
 	//
-	// There is no end-of-defence message on the wire to hang this off: the client
-	// sends GoHomeMessage as it *enters* the battle (it arrives immediately after
-	// the replay and before the battle plays out) and nothing at all afterwards,
-	// so the attempt is settled the next time the server sees the player.
+	// The primary settle point is the GoHomeMessage that the battle-end screen's
+	// own button sends (see that handler), which is also the only one early
+	// enough for the client to *see* the advance: the OwnHomeData sent in reply
+	// carries the new stage in commodity 17000005, the value the Defend panel is
+	// generated from. The other two callers are safety nets for a client that was
+	// closed from the result screen (login) or that pressed Defend again without
+	// the message getting through (the press).
 	internal bool ResolvePendingHammermanDefence()
 	{
 		if (HammermanPendingStage <= 0)
