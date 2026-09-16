@@ -24,6 +24,7 @@ internal static class Processor
 				Logger.Write($"{Message.GetType().ToString()} ({Message.Identifier})  has been sent.");
 			}
 			Message.Process();
+			Message.AfterSend();
 		}
 		catch (Exception)
 		{

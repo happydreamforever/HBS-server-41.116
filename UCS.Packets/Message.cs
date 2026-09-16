@@ -62,6 +62,14 @@ internal class Message
 	{
 	}
 
+	// Runs after the encoded bytes have reached the socket. A message that has to
+	// follow itself with a server command (OwnHomeDataMessage and the Trader state)
+	// does that here rather than in Process, which runs before the client can have
+	// seen the message it belongs to.
+	internal virtual void AfterSend()
+	{
+	}
+
 	internal virtual void Decrypt()
 	{
 		if (Device.PlayerState >= State.LOGGED)

@@ -25,6 +25,21 @@ internal class OwnHomeDataMessage : Message
 
 	private const int WeaponLabY = 18;
 
+	private const int HeroBoatGlobalId = 1000102;
+
+	// The Hero Boat's canonical tile, straight out of Gamefiles/level/starting_home.json.
+	private const int HeroBoatX = 54;
+
+	private const int HeroBoatY = 8;
+
+	private const int ResourceShipGlobalId = 35000000;
+
+	// LogicTraderManager::refresh spawns the buoy into slot 4 and the submarine into
+	// slot 3, and LogicGameObjectManager::getResourceShip (0x2ded00) reads
+	// begin[index] without checking the list size first, so a home needs at least
+	// five slots before a visit may exist.
+	private const int ResourceShipSlots = 5;
+
 	public OwnHomeDataMessage(Device client)
 		: base(client)
 	{
@@ -34,6 +49,7 @@ internal class OwnHomeDataMessage : Message
 	internal override void Encode()
 	{
 		EnsureHammermanTestPlayerEligibility();
+		EnsureTraderEligibility();
 		Device.Player.homeBaseManager.ProcessHomeBase();
 		Data.AddInt(0);
 		Device.Player.Avatar.CalculateAvatarExp();
@@ -54,6 +70,123 @@ internal class OwnHomeDataMessage : Message
 		Data.AddString(null);
 		Data.AddString(null);
 		Device.PlayerState = State.LOGGED;
+	}
+
+	// The Trader state is a server command, and it has to arrive after the home and
+	// the avatar: command 18 only tells the client when the visit is, while the visit
+	// counters travel inside the avatar's commodity list (17000024..17000031).
+	internal override void AfterSend()
+	{
+		TraderService.SendState(Device);
+	}
+
+	// The Trader world objects are resource ships, and LogicTraderManager::refresh
+	// only spawns them when isHeroBoatReady() passes: the Hero Boat has to exist and
+	// its building level has to be greater than 1 (level 2 is the repaired one).
+	// Nothing else is needed to keep the Trader hidden, which is why a home without a
+	// hero boat never showed a Trader at all.
+	private void EnsureTraderEligibility()
+	{
+		JObject homeJson = Device.Player.homeBaseManager.jsonObject;
+		if (homeJson == null)
+		{
+			return;
+		}
+
+		bool homeChanged = false;
+
+		JArray buildings = homeJson["buildings"] as JArray;
+		if (buildings == null)
+		{
+			buildings = new JArray();
+			homeJson["buildings"] = buildings;
+		}
+		if (FindBuilding(buildings, HeroBoatGlobalId) == null)
+		{
+			buildings.Add(new JObject
+			{
+				{ "data", HeroBoatGlobalId },
+				{ "lvl", 1 },
+				{ "x", HeroBoatX },
+				{ "y", HeroBoatY }
+			});
+			homeChanged = true;
+			Logger.Write($"Trader: added the Hero Boat (level 2) at ({HeroBoatX},{HeroBoatY}) to player " +
+				$"{Device.Player.Avatar.UserID}'s home; it is the gate LogicTraderManager::refresh checks before " +
+				"it spawns the Trader.");
+		}
+
+		// A player who already owns a Hero Boat at level 0 has an unrepaired boat: the
+		// Trader stays hidden there, exactly as it does in the real game.
+		JArray ships = homeJson["resource_ships"] as JArray;
+		if (ships == null)
+		{
+			ships = new JArray();
+			homeJson["resource_ships"] = ships;
+		}
+		while (ships.Count < ResourceShipSlots)
+		{
+			ships.Add(CreateResourceShipSlot(ships.Count));
+			homeChanged = true;
+			Logger.Write($"Trader: added resource ship slot {ships.Count - 1} to player " +
+				$"{Device.Player.Avatar.UserID}'s home (the Trader uses slots 3 and 4).");
+		}
+
+		if (homeChanged)
+		{
+			Device.Player.homeBaseManager.SaveHomeBase();
+		}
+	}
+
+	// The shapes mirror Gamefiles/level/empty.json: slots 0..2 are cargo ships and
+	// slot 4 is the Trader buoy (reward type 4). Slot 3, which empty.json uses for a
+	// cargo ship, holds the Trader submarine (reward type 3) here. Every slot starts
+	// empty (count 0), so nothing is drawn until LogicTraderManager::refresh spawns the
+	// object for the state the timestamps produce.
+	private static JObject CreateResourceShipSlot(int index)
+	{
+		if (index == 4)
+		{
+			return new JObject
+			{
+				{ "data", ResourceShipGlobalId },
+				{ "count", 0 },
+				{ "cap", 0 },
+				{ "rewardtype", 4 },
+				{ "level", 0 },
+				{ "coop", 0 },
+				{ "x", 70 },
+				{ "y", 17 }
+			};
+		}
+
+		if (index == 3)
+		{
+			return new JObject
+			{
+				{ "data", ResourceShipGlobalId },
+				{ "count", 0 },
+				{ "cap", 0 },
+				{ "rewardtype", 3 },
+				{ "level", 0 },
+				{ "coop", 0 },
+				{ "x", 67 },
+				{ "y", 12 }
+			};
+		}
+
+		return new JObject
+		{
+			{ "data", ResourceShipGlobalId },
+			{ "resource", 3000001 + index },
+			{ "count", 0 },
+			{ "cap", 0 },
+			{ "rewardtype", 0 },
+			{ "level", 0 },
+			{ "coop", 0 },
+			{ "x", 73 },
+			{ "y", 42 + 4 * index }
+		};
 	}
 
 	private void EnsureHammermanTestPlayerEligibility()

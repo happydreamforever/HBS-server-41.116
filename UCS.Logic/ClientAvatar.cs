@@ -36,6 +36,23 @@ internal class ClientAvatar : Avatar
 
 	private const int CurrentEventAttacksCommodityGlobalId = 17000020;
 
+	// Trader visit counters. The client keeps them as ordinary commodity slots and
+	// LogicTraderManager::checkOfferTime only re-initializes them when the stored
+	// offer time is older than the visit's start, so what the server encodes here
+	// stays authoritative for the whole visit. 17000032..17000051 hold the per
+	// category reward history, which this server does not use.
+	internal const int TraderPendingSeedCommodityGlobalId = 17000024;
+
+	internal const int TraderPendingCostCommodityGlobalId = 17000025;
+
+	internal const int TraderFreeRewardCommodityGlobalId = 17000026;
+
+	internal const int TraderOfferTimeCommodityGlobalId = 17000027;
+
+	internal const int TraderSlotPurchaseCommodityGlobalId = 17000028;
+
+	internal const int TraderOfferHqLevelCommodityGlobalId = 17000031;
+
 	internal bool AccountBanned = false;
 
 	internal long AccountBanTime = 0L;
@@ -222,6 +239,13 @@ internal class ClientAvatar : Avatar
 
 	internal PlayerMapState PlayerMap;
 
+	// The Trader visit the player is currently on (see TraderService). The client
+	// holds only the parts it can derive from command 18 plus its own commodity
+	// copy, so the server owns the record: start/end, the offer set, the per-slot
+	// purchase counters and an unfinished crate opening. Persisted with the save so
+	// a restart cannot reroll the shop.
+	internal TraderVisit Trader;
+
 	public List<DataSlot> MissionCompleted { get; set; }
 
 	public List<DataSlot> AchievementProgresses { get; set; }
@@ -370,14 +394,14 @@ internal class ClientAvatar : Avatar
 				list.AddRange(TestValueManager.ReadJToken(jObject["OwnHomeDataMessage_test2A"]));
 			}
 			list.AddRange(HeroSelectedAbilities.EncodeDataSlotList());
-			if (isHammermanTestPlayer)
-			{
-				list.AddRange(EncodeHammermanEventTestValues(jObject["OwnHomeDataMessage_test2B"]));
-			}
-			else
-			{
-				list.AddRange(TestValueManager.ReadJToken(jObject["OwnHomeDataMessage_test2B"]));
-			}
+			// The Trader counters are commodities in this same list (17000024..17000031)
+			// and the runtime config ships stale ones: a positive pending seed locks the
+			// crate button for good, and the purchase counters and the HQ snapshot would
+			// describe another player's visit. Every player therefore gets them patched
+			// from the visit the server announces with command 18 right after this
+			// message. Only the event commodities stay limited to the test player.
+			list.AddRange(EncodeCommodityTestValues(jObject["OwnHomeDataMessage_test2B"],
+				TraderService.GetCommoditySnapshot(this), isHammermanTestPlayer));
 			list.AddInt(17000014);
 			list.AddInt(m_vScore);
 			list.AddInt(17000022);
@@ -392,41 +416,107 @@ internal class ClientAvatar : Avatar
 		}
 	}
 
-	private List<byte> EncodeHammermanEventTestValues(JToken configuredValues)
+	// The tail of the avatar blob is one counted list of CustomCommodityData pairs.
+	// It is taken from the runtime config (which carries the whole client state the
+	// original server used to send) with the values this server owns patched in:
+	//   * the Trader visit counters, for every player, and
+	//   * the Hammerman event commodities, for the test player only.
+	// PatchCommodityValue only replaces values, so the pair count stays valid.
+	private List<byte> EncodeCommodityTestValues(JToken configuredValues, TraderCommoditySnapshot trader, bool patchEvents)
 	{
-		if (configuredValues is JArray configuredArray)
+		if (configuredValues is JArray configuredArray && configuredArray.Count > 0)
 		{
 			JArray patchedArray = (JArray)configuredArray.DeepClone();
-			bool currentEventPatched = PatchCommodityValue(patchedArray, CurrentEventCommodityGlobalId, HammermanEventIndex);
-			bool progressPatched = PatchCommodityValue(patchedArray, CurrentEventProgressCommodityGlobalId, HammermanStage);
-			bool seedPatched = PatchCommodityValue(patchedArray, CurrentEventSeedCommodityGlobalId, HammermanEventSeed);
-			bool attacksPatched = PatchCommodityValue(patchedArray, CurrentEventAttacksCommodityGlobalId, 0);
-			if (currentEventPatched && progressPatched && seedPatched && attacksPatched)
+			bool traderPatched = PatchTraderCommodityValues(patchedArray, trader);
+
+			bool eventsPatched = true;
+			if (patchEvents)
+			{
+				bool currentEventPatched = PatchCommodityValue(patchedArray, CurrentEventCommodityGlobalId, HammermanEventIndex);
+				bool progressPatched = PatchCommodityValue(patchedArray, CurrentEventProgressCommodityGlobalId, HammermanStage);
+				bool seedPatched = PatchCommodityValue(patchedArray, CurrentEventSeedCommodityGlobalId, HammermanEventSeed);
+				bool attacksPatched = PatchCommodityValue(patchedArray, CurrentEventAttacksCommodityGlobalId, 0);
+				eventsPatched = currentEventPatched && progressPatched && seedPatched && attacksPatched;
+			}
+
+			if (eventsPatched)
 			{
 				// The copied runtime config contains an old event seed. An active
 				// event with a mismatched positive seed is ended by
 				// LogicEventManager::tick before it can replace the type-15 map
 				// placeholder with Hammerman's type-14 fleet.
+				if (!traderPatched)
+				{
+					Logger.WriteWarning($"Trader: the runtime test-values array has no Trader commodity (17000024..17000031) " +
+						$"for player {UserID}, so the crate and the shop counters keep the values it ships with.");
+				}
 				return TestValueManager.ReadJToken(patchedArray);
 			}
 		}
 
-		// A clean checkout has empty test-value arrays. Emit two empty hero
-		// lists and a six-entry custom-commodity list. Encode appends the
-		// OldScore and SelectedHero entries after these first four pairs.
+		// A clean checkout has empty test-value arrays, and a config without the event
+		// commodities cannot describe the active event. Build the same shape from
+		// scratch: two empty hero lists, then the counted custom-commodity list.
+		// Encode appends the OldScore and SelectedHero pairs after the ones added
+		// here, so the count has to include those two.
+		List<int> pairs = new List<int>();
+		if (patchEvents)
+		{
+			pairs.Add(CurrentEventCommodityGlobalId);
+			pairs.Add(HammermanEventIndex);
+			pairs.Add(CurrentEventProgressCommodityGlobalId);
+			pairs.Add(HammermanStage);
+			pairs.Add(CurrentEventSeedCommodityGlobalId);
+			pairs.Add(HammermanEventSeed);
+			pairs.Add(CurrentEventAttacksCommodityGlobalId);
+			pairs.Add(0);
+		}
+		AddTraderCommodityPairs(pairs, trader);
+
 		List<byte> fallback = new List<byte>();
 		fallback.AddInt(0);
 		fallback.AddInt(0);
-		fallback.AddInt(6);
-		fallback.AddInt(CurrentEventCommodityGlobalId);
-		fallback.AddInt(HammermanEventIndex);
-		fallback.AddInt(CurrentEventProgressCommodityGlobalId);
-		fallback.AddInt(HammermanStage);
-		fallback.AddInt(CurrentEventSeedCommodityGlobalId);
-		fallback.AddInt(HammermanEventSeed);
-		fallback.AddInt(CurrentEventAttacksCommodityGlobalId);
-		fallback.AddInt(0);
+		fallback.AddInt(pairs.Count / 2 + 2);
+		for (int i = 0; i < pairs.Count; i++)
+		{
+			fallback.AddInt(pairs[i]);
+		}
 		return fallback;
+	}
+
+	private static bool PatchTraderCommodityValues(JArray values, TraderCommoditySnapshot trader)
+	{
+		TraderCommoditySnapshot snapshot = trader ?? new TraderCommoditySnapshot();
+		bool applied = PatchCommodityValue(values, TraderPendingSeedCommodityGlobalId, (int)snapshot.PendingSeed);
+		applied &= PatchCommodityValue(values, TraderPendingCostCommodityGlobalId, snapshot.PendingCost);
+		applied &= PatchCommodityValue(values, TraderFreeRewardCommodityGlobalId, snapshot.FreeRolls);
+		applied &= PatchCommodityValue(values, TraderOfferTimeCommodityGlobalId, (int)snapshot.OfferTime);
+		applied &= PatchCommodityValue(values, TraderSlotPurchaseCommodityGlobalId, snapshot.Purchases0);
+		applied &= PatchCommodityValue(values, TraderSlotPurchaseCommodityGlobalId + 1, snapshot.Purchases1);
+		applied &= PatchCommodityValue(values, TraderSlotPurchaseCommodityGlobalId + 2, snapshot.Purchases2);
+		applied &= PatchCommodityValue(values, TraderOfferHqLevelCommodityGlobalId, snapshot.HqLevel);
+		return applied;
+	}
+
+	private static void AddTraderCommodityPairs(List<int> pairs, TraderCommoditySnapshot trader)
+	{
+		TraderCommoditySnapshot snapshot = trader ?? new TraderCommoditySnapshot();
+		pairs.Add(TraderPendingSeedCommodityGlobalId);
+		pairs.Add((int)snapshot.PendingSeed);
+		pairs.Add(TraderPendingCostCommodityGlobalId);
+		pairs.Add(snapshot.PendingCost);
+		pairs.Add(TraderFreeRewardCommodityGlobalId);
+		pairs.Add(snapshot.FreeRolls);
+		pairs.Add(TraderOfferTimeCommodityGlobalId);
+		pairs.Add((int)snapshot.OfferTime);
+		pairs.Add(TraderSlotPurchaseCommodityGlobalId);
+		pairs.Add(snapshot.Purchases0);
+		pairs.Add(TraderSlotPurchaseCommodityGlobalId + 1);
+		pairs.Add(snapshot.Purchases1);
+		pairs.Add(TraderSlotPurchaseCommodityGlobalId + 2);
+		pairs.Add(snapshot.Purchases2);
+		pairs.Add(TraderOfferHqLevelCommodityGlobalId);
+		pairs.Add(snapshot.HqLevel);
 	}
 
 	// Called when the player survives a Hammerman Strikes Back wave. Waves are
@@ -530,6 +620,7 @@ internal class ClientAvatar : Avatar
 				{ "HammermanStage", HammermanStage },
 				{ "HammermanPendingStage", HammermanPendingStage },
 				{ "HammermanPendingWins", HammermanPendingWins },
+				{ "Trader", (Trader ?? new TraderVisit()).Save() },
 				{ "RegistrationTime", RegistrationTime },
 				{ "Layout", Layout },
 				{ "LastHBCheatCommand", LastHBCheatCommand },
@@ -756,7 +847,12 @@ internal class ClientAvatar : Avatar
 			new JObject
 			{
 				{ "global_id", 1000102 },
-				{ "value", 1 }
+				// Hero Boat. LogicHeroManager::isHeroBoatReady requires
+				// getBuildingLevel(heroBoat) > 1, i.e. a repaired boat, and the Trader
+				// never spawns without it. A player who has no hero-boat row at all is
+				// treated as repaired here; the login fix in OwnHomeDataMessage puts
+				// the real building (level 1 -> value 2) into the home as well.
+				{ "value", 2 }
 			},
 			new JObject
 			{
@@ -860,6 +956,9 @@ internal class ClientAvatar : Avatar
 			HammermanPendingStage = 0;
 		}
 		HammermanPendingWins = HammermanPendingStage > 0 && (jObject.Value<bool?>("HammermanPendingWins") ?? false);
+		// Saves written before the Trader existed have no visit; EnsureVisit rolls one
+		// on the next login.
+		Trader = TraderVisit.Load(jObject["Trader"]);
 		RegistrationTime = jObject.Value<long>("RegistrationTime");
 		Layout = jObject.Value<string>("Layout");
 		LastHBCheatCommand = jObject.Value<string>("LastHBCheatCommand");

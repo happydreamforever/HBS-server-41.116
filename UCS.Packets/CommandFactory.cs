@@ -47,6 +47,14 @@ internal class CommandFactory
 			{
 				582,
 				typeof(ClaimDeepseaCommand)
+			},
+			{
+				529,
+				typeof(UseTraderTicketCommand)
+			},
+			{
+				587,
+				typeof(BuyTraderOfferCommand)
 			}
 		};
 		Dictionary<int, Type> dictionary2 = new Dictionary<int, Type>
@@ -262,6 +270,14 @@ internal class CommandFactory
 			{
 				700,
 				typeof(HackBitsCommand)
+			},
+			{
+				529,
+				typeof(UseTraderTicketCommand)
+			},
+			{
+				587,
+				typeof(BuyTraderOfferCommand)
 			}
 		};
 		Commands = (flag ? dictionary2 : dictionary);
