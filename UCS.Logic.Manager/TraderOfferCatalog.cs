@@ -30,9 +30,9 @@ internal sealed class TraderOfferRow
 	}
 }
 
-// One named block of offers.csv. The block index is the client's offer instance
-// and its global id is 55000000 + index (LogicData builds a global id as
-// tableIndex * 1000000 + instanceId, and the offers table is index 55).
+// One named block of offers.csv. The block index is the client's offer instance and
+// its global id is 54000000 + index (LogicData builds a global id as
+// tableIndex * 1000000 + instanceId, and the offers table is index 54).
 internal sealed class TraderOfferSet
 {
 	internal int Index;
@@ -46,13 +46,22 @@ internal sealed class TraderOfferSet
 }
 
 // offers.csv is the only source of Trader shop rows. The 30.125 client resolves a
-// box with LogicTraderManager::getOfferForSlot (0x2e4871), which walks the active
-// set from the last row to the first and keeps the first row that matches the
-// requested slot and whose one-based HqLevel the avatar's HQ reaches. This class
-// is the server-side mirror of that scan; it must not grow a second reward table.
+// box with LogicTraderManager::getOfferForSlot (0x2e4870), which takes the item that
+// command 18 stored (the named block, LogicOfferData) and walks that block's rows from
+// the last one to the first, keeping the first row whose slot matches the request and
+// whose one-based HqLevel the current offer HQ reaches. This class is the server-side
+// mirror of that scan; it must not grow a second reward table.
 internal static class TraderOfferCatalog
 {
-	internal const int FirstOfferGlobalId = 55000000;
+	// The client's offers table is index 54, not 55. LogicDataTable::createItem
+	// (0x2c23bc) is a tbh jump table over the table index whose entries 54 and 55
+	// construct LogicOfferData (0x2c27fe -> _ZN14LogicOfferDataC1EP6CSVRowP14LogicDataTable)
+	// and LogicDeepLinkData (0x2c2810), and LogicSetTraderStateCommand::execute
+	// resolves the offer with LogicDataTables::getTable(0x36 = 54)->getItemById(id).
+	// So an offer id has to be 54 * 1000000 + the block's instance id; an id built on
+	// 55 only ever resolved because LogicDataTable::getItemById keeps the low six
+	// digits (GlobalID::getInstanceID) and drops the table part.
+	internal const int FirstOfferGlobalId = 54000000;
 	internal const int OfferSetCount = 10;
 	internal const int SlotCount = 3;
 
@@ -72,6 +81,17 @@ internal static class TraderOfferCatalog
 			EnsureLoaded();
 			return _sets.Count;
 		}
+	}
+
+	// The id command 18 carries for a set. LogicSetTraderStateCommand::execute feeds it
+	// to LogicDataTables::getTable(54)->getItemById and stores the result as the
+	// manager's current offer, which LogicTraderManager::getOfferForSlot reads back
+	// through [manager+0x14] -> [+0x60] (the rows of that one block). A null item means
+	// every box of the shop resolves to nothing, so this id has to be a real block.
+	internal static int GetOfferDataId(int setIndex)
+	{
+		TraderOfferSet set = GetSet(setIndex);
+		return set == null ? -1 : set.GlobalId;
 	}
 
 	internal static TraderOfferSet GetSet(int index)

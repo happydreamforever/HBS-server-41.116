@@ -59,10 +59,41 @@ internal static class TraderService
 	// only the window, so the rotation is a server-side choice.
 	private const int VisitLengthSeconds = 4 * 24 * 60 * 60;
 
-	// Start the window slightly in the past: the client compares the window against
-	// its own synchronized clock, and a clock a few seconds behind the server would
-	// otherwise compute state 1 and keep the Trader hidden.
+	// Start the server-side visit window slightly in the past so the visit is already
+	// running when the player logs in. Only the server compares against this window
+	// (IsActive, the rotation index, the expiry of a stored visit); what the client
+	// compares against is ClientWindowStart/ClientWindowEnd below.
 	private const int VisitGraceSeconds = 300;
+
+	// The window command 18 carries is NOT the visit window. The client never reads
+	// the server clock for the Trader: LogicTraderManager::tick derives "now" itself
+	// through LogicGameMode::getServerTimeInSecondsSince1970 as
+	//
+	//     now = GameMode[0x28] + GameMode[0x2c] + Level[0] + Level[0x48] * 16 / 1000
+	//
+	// GameMode[0x28]/[0x2c] are written only by GameMode::setStateToLoad, which has no
+	// caller anywhere in libg.so, and Level[0] is a member LogicLevel::initializeMembers
+	// never touches, so on a device "now" is leftover heap: the test device reports
+	// about 836016900 s (1996-06-30), which is 30 years before the server clock. A
+	// window expressed in server time therefore always lies in the client's future, the
+	// client computes state 1 and every click answers "The Trader is out restocking her
+	// supplies" with a 11000+ day countdown.
+	//
+	// So the wire window is widened to the whole positive 32 bit range. The state gate
+	// itself is only "start != -1 && end != -1 && now >= start && now < end" (the -1s
+	// are the no-visit sentinel), but start = 1 is also what
+	// LogicTraderManager::checkOfferTime needs to keep the offers the avatar
+	// commodities carry - it resets free rolls, the HQ snapshot and the purchase
+	// counters whenever start >= 1 && traderOfferTimeUpdated < start. TraderVisit
+	// keeps the real window, which drives the rotation and every server side check;
+	// only the numbers the client compares against its own clock are widened.
+	//
+	// The one visible cost is the "Trader leaving in ..." label, which counts down to
+	// ClientWindowEnd. Once a device's clock value is known (it is stable per device -
+	// it is ClientWindowEnd minus the days the client displays) ClientWindowEnd can be
+	// narrowed to clock + a day or two, which makes that label read sensibly.
+	private const int ClientWindowStart = 1;
+	private const int ClientWindowEnd = int.MaxValue;
 
 	private const int FreeRollsPerVisit = 1;
 	private const int GachaTicketCost = 3;
@@ -154,10 +185,17 @@ internal static class TraderService
 		{
 			ServerCommandId = NextCommandId(),
 			ExecuteSubTick = 0,
-			StartUnixSeconds = (int)visit.Start,
-			EndUnixSeconds = (int)visit.End,
-			OfferDataId = TraderOfferCatalog.FirstOfferGlobalId + visit.OfferSet
+			// Widened on purpose: the client compares these against its own clock, and
+			// that clock is not the server's. See ClientWindowStart/ClientWindowEnd.
+			StartUnixSeconds = ClientWindowStart,
+			EndUnixSeconds = ClientWindowEnd,
+			OfferDataId = TraderOfferCatalog.GetOfferDataId(visit.OfferSet)
 		}, forceExecute: true);
+
+		Logger.Write($"[Trader] sent command 18 to player {avatar.UserID}: client window " +
+			$"{ClientWindowStart}..{ClientWindowEnd} (state 2 for any client clock in that range), " +
+			$"offer data id {TraderOfferCatalog.GetOfferDataId(visit.OfferSet)}, " +
+			$"server visit window {visit.Start}..{visit.End}.");
 
 		LogResolvedOffers(avatar, visit);
 
@@ -348,7 +386,8 @@ internal static class TraderService
 		TraderOfferSet set = TraderOfferCatalog.GetSet(visit.OfferSet);
 		Logger.Write($"[Trader] player {avatar.UserID}: set {visit.OfferSet} ({(set == null ? "?" : set.Name)}), " +
 			$"offer data id {(set == null ? -1 : set.GlobalId)}, HQ snapshot {visit.HqLevel}, " +
-			$"window {visit.Start}..{visit.End}, free rolls {visit.FreeRolls}, rolls {visit.Rolls}.");
+			$"server window {visit.Start}..{visit.End}, client window {ClientWindowStart}..{ClientWindowEnd}, " +
+			$"free rolls {visit.FreeRolls}, rolls {visit.Rolls}.");
 
 		for (int slot = 0; slot < TraderOfferCatalog.SlotCount; slot++)
 		{
