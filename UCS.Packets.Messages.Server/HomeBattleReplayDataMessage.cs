@@ -51,6 +51,11 @@ internal class HomeBattleReplayDataMessage : Message
             return;
         }
 
+        // Only the Hammerman defence sets this; a PvP or NPC replay must not
+        // inherit it from an earlier defence (nothing else would clear it, since
+        // the client never sends AttackResultMessage for a defence).
+        Device.PendingBattleIsHammermanDefence = false;
+
         // P3: if this is a Task Force attack, ensure the war target is marked as
         // attacked by the attacker. The actual stars/destruction are patched into
         // the replay below; the per-war record happens here so the count is
@@ -111,6 +116,12 @@ internal class HomeBattleReplayDataMessage : Message
         player.homeBaseManager.ProcessHomeBase();
 
         JObject replay = JObject.Parse(File.ReadAllText(templatePath));
+        // Swap in the current wave's command list / end tick. The wave is fixed
+        // per stage, so this is also where the difficulty ladder is applied --
+        // wave 1 is a single landing boat, wave 7 is the full captured fleet.
+        int stage = player.HammermanStage;
+        bool playerWins = HammermanEventManager.ApplyStage(replay, stage);
+
         replay["base_level"] = string.IsNullOrEmpty(player.Layout)
             ? "layout/playerbase.level"
             : player.Layout;
@@ -144,9 +155,20 @@ internal class HomeBattleReplayDataMessage : Message
         }
 
         Device.PlayerState = State.IN_BATTLE;
+        Device.ClearPendingBattle();
         Device.PendingBattleTargetId = playerId;
         Device.PendingBattleIsNpc = false;
         Device.PendingBattleIsHammermanDefence = true;
+
+        // Arm the wave so it can be settled once the player has actually played
+        // it. There is no end-of-battle message to wait for (see
+        // ClientAvatar.ResolvePendingHammermanDefence), so it is settled on the
+        // next login or the next Defend press. Written through immediately: the
+        // player normally closes the client straight after the result screen, and
+        // this must survive even if that close is not a clean disconnect.
+        player.HammermanPendingStage = stage;
+        player.HammermanPendingWins = playerWins;
+        VictoryPointManager.PersistAvatar(player);
 
         string text = replay.ToString(Newtonsoft.Json.Formatting.None);
         Data.AddOptionalCompressed(text);
@@ -167,7 +189,8 @@ internal class HomeBattleReplayDataMessage : Message
         Data.AddInt(ReplayStartTickOrData);
         Data.AddInt(ReplayTypeRealtimeWithResult);
         Logger.WriteDebug($"Hammerman Strikes Back: sent replay 24114 for player {playerId} " +
-            $"(home objects={(replay["level"]?["buildings"] as JArray)?.Count ?? 0}, " +
+            $"(wave={stage}, declared={(playerWins ? "held" : "lost")}, " +
+            $"home objects={(replay["level"]?["buildings"] as JArray)?.Count ?? 0}, " +
             $"commands={(replay["cmd"] as JArray)?.Count ?? 0}, ham={replay.Value<bool>("ham")}, " +
             $"type={ReplayTypeRealtimeWithResult}).");
     }

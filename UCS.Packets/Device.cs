@@ -70,10 +70,23 @@ internal class Device
 	internal bool   PendingBattleIsNpc       = false;
 
 	// Hammerman Strikes Back defence: the replay is an assault on the player's own
-	// base, so the "target" is the player. AttackResultMessage uses this to skip
-	// the PvP bookkeeping (self VP swap / self attack log) and to advance the
-	// event wave when the base survives.
+	// base, so the "target" is the player. Raised in HomeBattleReplayDataMessage so
+	// that an AttackResultMessage arriving for the same fight is not treated as a
+	// PvP hit (self VP swap / self attack log entry). The wave itself is settled by
+	// ClientAvatar.ResolvePendingHammermanDefence, not from here.
 	internal bool   PendingBattleIsHammermanDefence = false;
+
+	// Clears the battle-scoped pending state. Called whenever a new fight is armed
+	// so a target can never inherit the previous one's flags. Note that
+	// PendingBattleIsHammermanDefence has no other way to be cleared: the client
+	// never sends AttackResultMessage for a defence, so nothing else would reset it
+	// and the next real PvP or NPC hit would be misrouted into the Hammerman branch.
+	internal void ClearPendingBattle()
+	{
+		PendingBattleTargetId = 0L;
+		PendingBattleIsNpc = false;
+		PendingBattleIsHammermanDefence = false;
+	}
 
 	// Set true after the first ExecuteCommandsMessage (14102) is processed.
 	// Used to notify the client app that gameplay has started and loading is done.

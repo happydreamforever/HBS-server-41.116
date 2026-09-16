@@ -26,6 +26,7 @@ internal class VisitedHomeDataMessage : Message
 		Device.PlayerState = State.VISIT;
 		Device.Player.Avatar.CalculateAvatarExp();
 		// P1/P2: remember the visited player so the next attack can replay against them
+		Device.ClearPendingBattle();
 		Device.PendingBattleTargetId = PlayerID;
 		Device.PendingBattleIsNpc = false;
 		Data.AddInt(28);

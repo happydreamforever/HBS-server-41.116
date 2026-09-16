@@ -186,8 +186,21 @@ internal class ClientAvatar : Avatar
 
 	// Current Hammerman Strikes Back wave (1..HammermanMaxStage). Persisted so a
 	// defended wave stays cleared across sessions; advanced by
-	// AttackResultMessage when the player defends the event base successfully.
+	// ResolvePendingHammermanDefence once the wave has actually been played.
 	internal int HammermanStage = HammermanEventProgress;
+
+	// A defence the player has started but whose result the server has not
+	// settled yet (0 = nothing pending). 30.125 never reports the outcome of a
+	// Hammerman defence -- it builds the victory/defeat screen from its own
+	// battle log and sends no AttackResultMessage -- so the wave declared for
+	// the replay is armed here when the replay is sent and settled on the next
+	// login or the next Defend press. Persisted, because the player usually
+	// closes the client right after the result screen.
+	internal int HammermanPendingStage = 0;
+
+	// Whether the wave armed in HammermanPendingStage is one the player is
+	// expected to hold (see the "player_wins" flag in Config/hammerman_replay.json).
+	internal bool HammermanPendingWins = false;
 
 	// Composite megabase ranking score, the same format the 30.125 client uses
 	// (LogicLevel::calculateMegabaseScore): 1000000*level + 1000*destroyed + total.
@@ -426,6 +439,35 @@ internal class ClientAvatar : Avatar
 		}
 	}
 
+	// Settles the defence armed by the last replay. Returns true when a wave was
+	// actually cleared (so the caller knows it has to persist the save).
+	//
+	// There is no end-of-defence message on the wire to hang this off: the client
+	// sends GoHomeMessage as it *enters* the battle (it arrives immediately after
+	// the replay and before the battle plays out) and nothing at all afterwards,
+	// so the attempt is settled the next time the server sees the player.
+	internal bool ResolvePendingHammermanDefence()
+	{
+		if (HammermanPendingStage <= 0)
+		{
+			return false;
+		}
+
+		int playedStage = HammermanPendingStage;
+		bool cleared = HammermanPendingWins && playedStage == HammermanStage;
+		HammermanPendingStage = 0;
+		HammermanPendingWins = false;
+
+		if (cleared)
+		{
+			AdvanceHammermanStage();
+		}
+
+		Logger.Write($"[Hammerman] settled wave {playedStage} defence for player {UserID}: " +
+			$"declared {(cleared ? "held" : "lost")}, wave now {HammermanStage}.");
+		return cleared;
+	}
+
 	private static bool PatchCommodityValue(JArray values, int commodityGlobalId, int value)
 	{
 		for (int i = 0; i < values.Count - 1; i++)
@@ -486,6 +528,8 @@ internal class ClientAvatar : Avatar
 				{ "MegabaseCompletedStageCount", MegabaseCompletedStageCount },
 				{ "MegabaseScore", MegabaseScore },
 				{ "HammermanStage", HammermanStage },
+				{ "HammermanPendingStage", HammermanPendingStage },
+				{ "HammermanPendingWins", HammermanPendingWins },
 				{ "RegistrationTime", RegistrationTime },
 				{ "Layout", Layout },
 				{ "LastHBCheatCommand", LastHBCheatCommand },
@@ -808,6 +852,14 @@ internal class ClientAvatar : Avatar
 		{
 			HammermanStage = HammermanEventProgress;
 		}
+		// Defence that was in flight when the save was last written. Anything
+		// outside the current wave is stale and gets dropped.
+		HammermanPendingStage = jObject.Value<int?>("HammermanPendingStage") ?? 0;
+		if (HammermanPendingStage < HammermanEventProgress || HammermanPendingStage > HammermanMaxStage)
+		{
+			HammermanPendingStage = 0;
+		}
+		HammermanPendingWins = HammermanPendingStage > 0 && (jObject.Value<bool?>("HammermanPendingWins") ?? false);
 		RegistrationTime = jObject.Value<long>("RegistrationTime");
 		Layout = jObject.Value<string>("Layout");
 		LastHBCheatCommand = jObject.Value<string>("LastHBCheatCommand");

@@ -69,8 +69,7 @@ namespace UCS.Packets.Messages.Client
                 NpcBaseGenerationManager.AdvanceGeneration(defenderId);
             }
 
-            Device.PendingBattleTargetId = 0L;
-            Device.PendingBattleIsNpc = false;
+            Device.ClearPendingBattle();
             Device.PlayerState = State.LOGGED;
 
             new OwnHomeDataMessage(Device).Send();
@@ -84,34 +83,36 @@ namespace UCS.Packets.Messages.Client
         // the player's own base. PendingBattleTargetId is the player, so the normal
         // branch would award VP to the attacker and immediately take it back from
         // the "defender", and would write a self-attack entry into the defence log.
-        // Instead: treat a surviving headquarters (fewer than 3 stars) as a
-        // successful defence, clear the wave, and refresh the client so the event
-        // node / commodity show the next wave.
+        //
+        // 30.125 does not actually send this message for a defence -- it decides
+        // the victory/defeat screen locally and only sends GoHomeMessage, on the
+        // way into the battle. So the wave is normally settled by
+        // ClientAvatar.ResolvePendingHammermanDefence on login / the next Defend
+        // press instead. This branch stays as the better path for any client that
+        // does report a result, because the stars are a real signal.
         private void ProcessHammermanDefence()
         {
-            long playerId = Device.Player.Avatar.UserID;
-            bool headquartersSurvived = Stars < 3;
-            int stage = Device.Player.Avatar.HammermanStage;
+            ClientAvatar avatar = Device.Player.Avatar;
+            int stage = avatar.HammermanStage;
 
-            Device.PendingBattleTargetId = 0L;
-            Device.PendingBattleIsNpc = false;
-            Device.PendingBattleIsHammermanDefence = false;
+            // Fewer than three stars means the headquarters survived, which is a
+            // held wave (Hammerman only wins by destroying it).
+            avatar.HammermanPendingStage = stage;
+            avatar.HammermanPendingWins = Stars < 3;
+            bool cleared = avatar.ResolvePendingHammermanDefence();
+
+            Device.ClearPendingBattle();
             Device.PlayerState = State.LOGGED;
 
-            if (headquartersSurvived)
-            {
-                Device.Player.Avatar.AdvanceHammermanStage();
-            }
-
-            VictoryPointManager.PersistAvatar(Device.Player.Avatar);
+            VictoryPointManager.PersistAvatar(avatar);
 
             new OwnHomeDataMessage(Device).Send();
             new AvatarStreamMessage(Device).Send();
             new CanProceedMessage(Device).Send();
 
-            Logger.Write($"[AttackResult] Hammerman defence for player {playerId}: " +
-                $"stars={Stars} destruction={DestructionPct}% survived={headquartersSurvived} " +
-                $"stage {stage} -> {Device.Player.Avatar.HammermanStage}");
+            Logger.Write($"[AttackResult] Hammerman defence for player {avatar.UserID}: " +
+                $"stars={Stars} destruction={DestructionPct}% cleared={cleared} " +
+                $"wave {stage} -> {avatar.HammermanStage}");
         }
 
         private void AddAttackLogEntry(long defenderId, int scoreChange, bool isVictory)

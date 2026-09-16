@@ -122,6 +122,7 @@ internal class NpcDataMessage : Message
 			Device.PlayerState = State.IN_BATTLE;
 		}
 		// P1: remember the NPC target so the next replay references it
+		Device.ClearPendingBattle();
 		Device.PendingBattleTargetId = (long)LevelID;
 		Device.PendingBattleIsNpc = true;
 		Device.Player.Avatar.CalculateAvatarExp();

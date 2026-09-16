@@ -23,6 +23,7 @@ internal class EnemyHomeDataMessage : Message
 	internal override void Encode()
 	{
 		Device.PlayerState = State.IN_BATTLE;
+		Device.ClearPendingBattle();
 		Device.PendingBattleTargetId = EnemyPlayerID;
 		Device.PendingBattleIsNpc = false;
 		Device.Player.Avatar.CalculateAvatarExp();

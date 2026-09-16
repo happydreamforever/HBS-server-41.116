@@ -33,6 +33,7 @@ internal class AttackCoopBaseMessage : Message
 			return;
 		}
 		Device.PlayerState = State.IN_BATTLE;
+		Device.ClearPendingBattle();
 		Device.PendingBattleTargetId = coopBase.BaseId;
 		Device.PendingBattleIsNpc = true;
 		Logger.Write($"[Alliance] AttackCoopBase player={avatar.UserID} alliance={alliance.AllianceId} base={CoopBaseIndex}");

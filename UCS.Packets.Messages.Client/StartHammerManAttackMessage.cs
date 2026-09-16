@@ -1,7 +1,7 @@
-using System.IO;
 using UCS.Core;
 using UCS.Core.Network;
 using UCS.Helpers.Binary;
+using UCS.Logic.Manager;
 using UCS.Packets.Messages.Server;
 
 namespace UCS.Packets.Messages.Client;
@@ -23,15 +23,26 @@ internal class StartHammerManAttackMessage : Message
 
     internal override void Process()
     {
-        if (!File.Exists("Config/hammerman_replay.json"))
+        if (!HammermanEventManager.ReplayConfigExists())
         {
-            Logger.WriteDebug("StartHammerManAttack: missing Config/hammerman_replay.json");
+            Logger.WriteDebug($"StartHammerManAttack: missing {HammermanEventManager.ReplayConfigPath}");
             new HomeBattleReplayFailedMessage(Device) { Reason = 0 }.Send();
             return;
         }
 
         long playerId = Device.Player.Avatar.UserID;
-        Logger.WriteDebug($"StartHammerManAttack: preparing Hammerman replay against player {playerId}");
+
+        // Pressing Defend on wave N means the player has already played wave N-1,
+        // so settle that attempt first -- this is what actually advances the
+        // event. Doing it here (rather than waiting for a message the client
+        // never sends) means the replay below is already the next wave's.
+        if (Device.Player.Avatar.ResolvePendingHammermanDefence())
+        {
+            VictoryPointManager.PersistAvatar(Device.Player.Avatar);
+        }
+
+        Logger.WriteDebug($"StartHammerManAttack: preparing Hammerman wave {Device.Player.Avatar.HammermanStage} " +
+            $"replay against player {playerId}");
         new HomeBattleReplayDataMessage(Device)
         {
             TargetPlayerId = playerId,

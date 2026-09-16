@@ -199,6 +199,13 @@ internal class Authentication : Message
 				ContentVersion = ContentVersion
 			}.Send();
 			new AvatarStreamMessage(Device).Send();
+			// A Hammerman Strikes Back defence played before the client was closed
+			// is settled here, so the home data below already shows the cleared
+			// wave on the event base and in the event commodity.
+			if (player_level.Avatar.ResolvePendingHammermanDefence())
+			{
+				VictoryPointManager.PersistAvatar(player_level.Avatar);
+			}
 			new OwnHomeDataMessage(Device).Send();
 			new AllianceStreamMessage(Device).Send();
 			new MegabaseEventInfoMessage(Device).Send();
