@@ -17,7 +17,7 @@ internal class ClientAvatar : Avatar
 {
 	private const long HammermanTestPlayerId = 100026L;
 
-	private const int HammermanEventIndex = 7;
+	internal const int HammermanEventIndex = 7;
 
 	private const int HammermanEventProgress = 1;
 

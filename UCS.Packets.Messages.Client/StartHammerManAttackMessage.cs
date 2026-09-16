@@ -43,6 +43,12 @@ internal class StartHammerManAttackMessage : Message
 
         Logger.WriteDebug($"StartHammerManAttack: preparing Hammerman wave {Device.Player.Avatar.HammermanStage} " +
             $"replay against player {playerId}");
+
+        // What the client's own Defend panel will show for this wave. It is built
+        // client-side from csv/events.csv + csv/characters.csv and is not the replay
+        // below, so logging it is the only way to compare the two.
+        HammermanArmyPredictor.LogFleet(Device.Player.Avatar.HammermanStage, playerId);
+
         new HomeBattleReplayDataMessage(Device)
         {
             TargetPlayerId = playerId,
