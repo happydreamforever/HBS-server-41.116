@@ -116,9 +116,29 @@ Command body layout = `LogicLong allianceId` + `<fields>` + `Int id (must be ≠
   - **`AllianceMemberStatEntry`** = `LogicLong avatarId, String name, LogicLong homeId, 16×Int`.
     The 16 ints are a **4×4 grid read row-major** (index `row*4 + col`; the client's
     `setStat`/`getStat` address it as `entry + row*0x10 + col*4 + 0xc`, and the entry is `0x4c`
-    bytes = 3 pointers + 16 ints). Row = the time dimension the screen has selected, col = the
-    stat index; only cell (0,0) is filled today (the member's score). Both ids **must** be 8
-    bytes — see fix history #7.
+    bytes = 3 pointers + 16 ints). Both ids **must** be 8 bytes — see fix history #7.
+  - **The grid's meaning** (row = the time dimension the screen is showing, taken from
+    `[AllianceScreenMemberStats+0x4bc]`; col = the stat column, whose headers are static in the
+    `alliance_member_stat_item` clip and cannot be set by the server — the client's `texts.csv`
+    names them in this order):
+
+    | | 0 | 1 | 2 | 3 |
+    |---|---|---|---|---|
+    | **header** | Intel collected | Attacks done | Attacks missed | Participation (%) |
+    | **0** This Week | | | | |
+    | **1** Last Week | | | | |
+    | **2** Weekly Average | | | | |
+    | **3** Grand Total | | | | |
+
+  - **The values come from `Config/member_stats.json`** (test data — the server simulates no
+    operations). `AllianceMemberStatsStore` reads that file per request, and any member of the
+    force who has no entry gets a deterministic pseudo-history generated from the avatar id and
+    written back into the file, so the screen is never blank and every number is editable by
+    hand. The handler's log line names the source per member (`stats: kkk#100026 file`).
+    **Where the real numbers would come from is specified in `MEMBER_STATS_REAL_LOGIC.md`**
+    (per-member operation ledger → the 16 cells), including the proof that the client contains no
+    stats calculation of its own and the client-side fields (`collectedIntel +0x34`,
+    `coopAttackStatus +0x44`) that the same ledger must also fill.
 - **The force type is the client's numbering:** 1 = Open, 2 = Invite only, 3 = Closed
   (`AllianceScreen::allianceTypeToText`, client `0x1b3914`). `allianceType 1` in
   `Config/alliances.json` is what the client draws as "Open", and it is the value
@@ -161,6 +181,8 @@ The per-account `ClientAvatar` also caches `AllianceId/Name/Badge/Role/EnableAll
   auto-promote/disband on leave; `PendingRequests` for closed-join).
 - `UCS.Logic.Clan/AllianceCodec.cs` — wire encoders (`EncodeHeader/EncodeMember/EncodeFullEntry`,
   `AddLogicLong`, `ReadLogicLong`).
+- `UCS.Logic.Clan/AllianceMemberStatsStore.cs` — the member-stats numbers, read from
+  `Config/member_stats.json`; deterministic pseudo-history for members with no entry there.
 - `UCS.Packets.Commands.Server/` — the `LogicServerCommand` subclasses pushed via 24111:
   `JoinAllianceCommand` (1), `LeaveAllianceCommand` (2), `AllianceSettingsChangedCommand` (4),
   `ChangeAllianceRoleCommand` (6).
@@ -197,6 +219,11 @@ Task Forces persist in `Config/alliances.json`. Creating requires HQ level ≥
 (`data=1000000`) level in `Saves/level/<id>.json`. **Reconnect** after a membership change
 so avatar reconciliation runs.
 
+The member-stats screen reads its numbers from `Config/member_stats.json`: edit a member's four
+rows there, reopen the screen (task force → `Stats` → the `Members` row), and the new numbers
+appear — no restart needed (the file is re-read per request, and the startup log line
+`[Alliance] member stats store: <path>` says which copy is live).
+
 ## Fix history (non-obvious bugs)
 
 1. **LogicLong = 8 bytes, not 16.** Was encoded as `AddLong`×2 (16 bytes); the client reads
@@ -230,10 +257,12 @@ so avatar reconciliation runs.
 
 ## Known limitations / TODO
 
-- **Member stats (24350)** now returns the real roster (name, and the member's score in grid cell
-  (0,0)); the other fifteen cells are 0 because the server records no per-member operation
-  history. **Alliance rankings (24401)** still returns an empty placeholder — the screen loads but
-  shows no data.
+- **Member stats (24350)** returns the real roster with numbers out of
+  `Config/member_stats.json`. Those numbers are **test data**: nothing in the server records
+  operations, so the file (or the generated entry for a member missing from it) is the whole
+  truth. Making them real means recording per-member operation intel/attacks — the same gap as
+  Co-op Operations below. **Alliance rankings (24401)** still returns an empty placeholder — the
+  screen loads but shows no data.
 - **There is no `Invite` button to enable.** It is not a task force screen element in this client
   build and no server field can make it appear: the friends-list popover is the only place
   `TID_INVITE_BUTTON` is created, and that list is fed by Facebook / Game Center, not by any

@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using UCS.Core;
 using UCS.Core.Network;
@@ -33,6 +34,7 @@ internal class AllianceMemberStatsMessage : Message
 
 		Alliance.RefreshMemberStats();
 		Data.AddInt(Alliance.Members.Count);
+		List<string> sources = new List<string>();
 		foreach (AllianceMember member in Alliance.Members)
 		{
 			// avatarId and homeId are LogicLongs on the wire (8 bytes, HIGH then LOW) —
@@ -56,17 +58,22 @@ internal class AllianceMemberStatsMessage : Message
 			// The 4x4 stat grid, written row-major: setStat(entity, value, row, col) lives
 			// at entity + row*0x10 + col*4 + 0xc and decode fills it row by row with four
 			// readInt per row (0x31783c..0x317858). Row = the screen's selected time
-			// dimension ([AllianceScreenMemberStats+0x4bc]), col = the stat index. The
-			// server tracks no operation history per member, so only cell (0,0) carries a
-			// real number (the member's score, as before).
+			// dimension ([AllianceScreenMemberStats+0x4bc] — TID_MEMBER_STAT_TIME_DIMENSION_
+			// 0..3 = This Week / Last Week / Weekly Average / Grand Total), col = 0 Intel
+			// collected, 1 Attacks done, 2 Attacks missed, 3 Participation (%). The numbers
+			// come from Config/member_stats.json (AllianceMemberStatsStore), which is test
+			// data structured exactly this way.
+			int[] stats = AllianceMemberStatsStore.GetGrid(member.AvatarId, member.Name, member.Score, out bool fromFile);
 			for (int i = 0; i < 16; i++)
 			{
-				Data.AddInt(i == 0 ? member.Score : 0);
+				Data.AddInt(stats[i]);
 			}
+			sources.Add($"{member.Name}#{member.AvatarId} {(fromFile ? "file" : "generated")}");
 		}
 		Logger.Write($"[Alliance] 24350 member stats for alliance {Alliance.AllianceId} " +
 			$"'{Alliance.AllianceName}': " + string.Join(", ", Alliance.Members.Select(
-				m => $"{m.Name}#{m.AvatarId} lvl{m.Level} score{m.Score} role{m.Role}")));
+				m => $"{m.Name}#{m.AvatarId} lvl{m.Level} score{m.Score} role{m.Role}")) +
+			$" | stats: {string.Join(", ", sources)}");
 	}
 }
 
