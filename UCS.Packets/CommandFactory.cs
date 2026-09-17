@@ -169,11 +169,19 @@ internal class CommandFactory
 			},
 			{
 				545,
-				typeof(DebugCommand)
+				typeof(LoadLayoutCommand)
 			},
 			{
 				546,
-				typeof(DebugCommand)
+				typeof(SaveLayoutCommand)
+			},
+			{
+				548,
+				typeof(LoadPresetCommand)
+			},
+			{
+				549,
+				typeof(SavePresetCommand)
 			},
 			{
 				522,

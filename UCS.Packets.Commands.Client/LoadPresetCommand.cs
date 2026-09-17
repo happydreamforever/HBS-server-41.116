@@ -1,5 +1,5 @@
-using UCS.Core;
 using UCS.Helpers.Binary;
+using UCS.Logic.Manager;
 
 namespace UCS.Packets.Commands.Client;
 
@@ -25,8 +25,9 @@ internal class LoadPresetCommand : Command
 
 	internal override void Process()
 	{
-		Logger.WriteDebug($"PresetIndex -> {PresetIndex}");
-		Logger.WriteDebug($"IsInstant -> {IsInstant}");
-		Logger.WriteDebug($"CommandEndValue -> {CommandEndValue}");
+		// IsInstant only ever matters to the client's own UI (instant refill); the server
+		// charges nothing for loading a loadout either way.
+		LoadoutStore.LoadTroopPreset(Device.Player.homeBaseManager, Device.Player.Avatar,
+			PresetIndex);
 	}
 }

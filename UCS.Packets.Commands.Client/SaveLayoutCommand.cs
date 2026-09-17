@@ -1,5 +1,5 @@
-using UCS.Core;
 using UCS.Helpers.Binary;
+using UCS.Logic.Manager;
 
 namespace UCS.Packets.Commands.Client;
 
@@ -25,8 +25,6 @@ internal class SaveLayoutCommand : Command
 
 	internal override void Process()
 	{
-		Logger.WriteDebug($"LayoutIndex -> {LayoutIndex}");
-		Logger.WriteDebug("LayoutName -> " + LayoutName);
-		Logger.WriteDebug($"CommandEndValue -> {CommandEndValue}");
+		LoadoutStore.SaveLayout(Device.Player.homeBaseManager, LayoutIndex, LayoutName);
 	}
 }

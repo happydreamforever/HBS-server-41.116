@@ -1,5 +1,5 @@
-using UCS.Core;
 using UCS.Helpers.Binary;
+using UCS.Logic.Manager;
 
 namespace UCS.Packets.Commands.Client;
 
@@ -22,7 +22,6 @@ internal class LoadLayoutCommand : Command
 
 	internal override void Process()
 	{
-		Logger.WriteDebug($"LayoutIndex -> {LayoutIndex}");
-		Logger.WriteDebug($"CommandEndValue -> {CommandEndValue}");
+		LoadoutStore.LoadLayout(Device.Player.homeBaseManager, Device.Player.Avatar, LayoutIndex);
 	}
 }
