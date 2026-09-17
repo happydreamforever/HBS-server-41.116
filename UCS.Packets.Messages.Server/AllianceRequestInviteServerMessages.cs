@@ -1,3 +1,4 @@
+using System.Linq;
 using UCS.Core;
 using UCS.Core.Network;
 using UCS.Helpers.List;
@@ -34,19 +35,38 @@ internal class AllianceMemberStatsMessage : Message
 		Data.AddInt(Alliance.Members.Count);
 		foreach (AllianceMember member in Alliance.Members)
 		{
-			Data.AddInt((int)member.AvatarId);
+			// avatarId and homeId are LogicLongs on the wire (8 bytes, HIGH then LOW) —
+			// AllianceMemberStatEntry::decode (libg 30.125, 0x3177fe) reads them with
+			// readLogicLong exactly like AllianceMemberEntry::decode does. This used to
+			// write 4 bytes each, which desynchronises the stream: the client reads the
+			// name's length field as the low half of avatarId, then reads the first four
+			// characters of the name as the name's length, and asks the allocator for
+			// 0x6b6b6b bytes -> std::bad_alloc -> the APK dies as soon as the member
+			// stats screen is opened. See AllianceCodec.EncodeMember for the same rule.
+			Data.AddInt((int)(member.AvatarId >> 32)); // avatarId HIGH
+			Data.AddInt((int)member.AvatarId);         // avatarId LOW
 			Data.AddString(member.Name ?? string.Empty);
-			int homeId = 0;
+			long homeId = 0;
 			if (ResourcesManager.m_vInMemoryLevels.TryGetValue(member.AvatarId, out Level level))
 			{
-				homeId = (int)level.Avatar.CurrentHomeId;
+				homeId = level.Avatar.CurrentHomeId;
 			}
-			Data.AddInt(homeId);
+			Data.AddInt((int)(homeId >> 32));          // homeId HIGH
+			Data.AddInt((int)homeId);                  // homeId LOW
+			// The 4x4 stat grid, written row-major: setStat(entity, value, row, col) lives
+			// at entity + row*0x10 + col*4 + 0xc and decode fills it row by row with four
+			// readInt per row (0x31783c..0x317858). Row = the screen's selected time
+			// dimension ([AllianceScreenMemberStats+0x4bc]), col = the stat index. The
+			// server tracks no operation history per member, so only cell (0,0) carries a
+			// real number (the member's score, as before).
 			for (int i = 0; i < 16; i++)
 			{
 				Data.AddInt(i == 0 ? member.Score : 0);
 			}
 		}
+		Logger.Write($"[Alliance] 24350 member stats for alliance {Alliance.AllianceId} " +
+			$"'{Alliance.AllianceName}': " + string.Join(", ", Alliance.Members.Select(
+				m => $"{m.Name}#{m.AvatarId} lvl{m.Level} score{m.Score} role{m.Role}")));
 	}
 }
 

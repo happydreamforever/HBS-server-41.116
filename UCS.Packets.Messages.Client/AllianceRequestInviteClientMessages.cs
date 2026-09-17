@@ -46,7 +46,7 @@ internal static class AllianceJoinHelper
 	}
 }
 
-// 14321 RespondToAllianceJoinRequest: Int requesterId, Bool accept.
+// 14321 RespondToAllianceJoinRequest: LogicLong requesterId, Bool accept.
 internal class RespondToAllianceJoinRequestMessage : Message
 {
 	internal long RequesterId;
@@ -60,7 +60,10 @@ internal class RespondToAllianceJoinRequestMessage : Message
 
 	internal override void Decode()
 	{
-		RequesterId = Reader.ReadInt32();
+		// RespondToAllianceJoinRequestMessage::encode (libg 0x3241bc) = writeLogicLong(requester)
+		// + writeBool(accept). A 4-byte read returns the id's high half (0), so the accept
+		// looked up requester 0 and no request was ever taken from the queue.
+		RequesterId = AllianceCodec.ReadLogicLong(Reader);
 		Accept = Reader.ReadBoolean();
 	}
 
@@ -111,10 +114,14 @@ internal class AskForAllianceMemberStatsMessage : Message
 	}
 }
 
-// 14322 SendAllianceInvitation: Int target, Bool. Acknowledged (delivery TODO).
+// 14322 SendAllianceInvitation: LogicLong target avatarId, Bool isInviteBack. Acknowledged
+// (invitation delivery is still TODO — see the note in AllianceMemberStatsMessage's file
+// header about where the client can send this from, which is the friends list only).
 internal class SendAllianceInvitationMessage : Message
 {
 	internal long TargetId;
+
+	internal bool IsInviteBack;
 
 	public SendAllianceInvitationMessage(Device device, Reader reader)
 		: base(device, reader)
@@ -123,13 +130,16 @@ internal class SendAllianceInvitationMessage : Message
 
 	internal override void Decode()
 	{
-		TargetId = Reader.ReadInt32();
-		Reader.ReadBoolean();
+		// SendAllianceInvitationMessage::encode (libg 0x3198f4) = writeLogicLong(avatarId at
+		// +0x30) + writeBool(isInviteBack at +0x34), matching the accessors setAvatarId and
+		// setIsInviteBack. Reading the id as a 4-byte int gave the high half (0).
+		TargetId = AllianceCodec.ReadLogicLong(Reader);
+		IsInviteBack = Reader.ReadBoolean();
 	}
 
 	internal override void Process()
 	{
-		Logger.Write($"[Alliance] SendInvitation by={Device.Player.Avatar.UserID} target={TargetId}");
+		Logger.Write($"[Alliance] SendInvitation by={Device.Player.Avatar.UserID} target={TargetId} inviteBack={IsInviteBack}");
 		new AllianceInvitationSentOkMessage(Device).Send();
 	}
 }
@@ -146,7 +156,12 @@ internal class JoinAllianceUsingInvitationMessage : Message
 
 	internal override void Decode()
 	{
-		AllianceId = Reader.ReadInt32();
+		// JoinAllianceUsingInvitationMessage::encode (libg 0x318c2c) = writeLogicLong(id at
+		// +0x30) + writeBool(+0x34), same shape as the two messages above. Read it as a
+		// LogicLong so the id survives; note the client's accessor is named
+		// setAvatarStreamEntryId, so this field is the invitation stream entry's id, not
+		// necessarily an alliance id (the stream-entry join button builds this message).
+		AllianceId = AllianceCodec.ReadLogicLong(Reader);
 		Reader.ReadBoolean();
 	}
 
