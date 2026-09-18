@@ -1130,10 +1130,15 @@ internal class ClientAvatar : Avatar
 
 	public void CalculateAvatarExp()
 	{
-		while (AvatarExp >= ((ExperienceLevels)CSVManager.Tables.GetWithGlobalID(11000000 + AvatarLevel - 1)).ExpPoints)
+		// Stop at the last experience_levels.csv row: past it the lookup returns
+		// null and this loop (which runs on every OwnHomeData encode) would
+		// dereference it.
+		ExperienceLevels levelData = (ExperienceLevels)CSVManager.Tables.GetWithGlobalID(11000000 + AvatarLevel - 1);
+		while (levelData != null && AvatarExp >= levelData.ExpPoints)
 		{
-			AvatarExp -= ((ExperienceLevels)CSVManager.Tables.GetWithGlobalID(11000000 + AvatarLevel - 1)).ExpPoints;
+			AvatarExp -= levelData.ExpPoints;
 			AvatarLevel++;
+			levelData = (ExperienceLevels)CSVManager.Tables.GetWithGlobalID(11000000 + AvatarLevel - 1);
 		}
 	}
 

@@ -15,9 +15,22 @@ internal class OwnHomeDataMessage : Message
 
 	private const int HeadquartersGlobalId = 1000000;
 
-	private const int MinimumHammermanHeadquartersLevel = 14;
+	// Stored (0-based) levels: the wire value is always lvl+1, so these are one
+	// below the in-game numbers. Headquarters 22 of the csv's 25 levels; Map
+	// Room 20 is its maximum (buildings.csv has 20 level rows, and the
+	// Gamefiles/level/easy.json template also stores lvl 19 for a max radar).
+	private const int HammermanHeadquartersStoredLevel = 21;
 
-	private const int MinimumHammermanCommanderLevel = 37;
+	private const int HammermanCommanderLevel = 80;
+
+	private const int MapRoomGlobalId = 1000010;
+
+	private const int MapRoomStoredLevel = 19;
+
+	// The Map Room's tile, straight out of Gamefiles/level/easy.json.
+	private const int MapRoomX = 16;
+
+	private const int MapRoomY = 17;
 
 	private const int WeaponLabGlobalId = 1000066;
 
@@ -210,9 +223,29 @@ internal class OwnHomeDataMessage : Message
 
 		bool homeChanged = false;
 		JObject headquarters = FindBuilding(buildings, HeadquartersGlobalId);
-		if (headquarters != null && headquarters.Value<int?>("lvl").GetValueOrDefault() < MinimumHammermanHeadquartersLevel)
+		if (headquarters != null && headquarters.Value<int?>("lvl").GetValueOrDefault() < HammermanHeadquartersStoredLevel)
 		{
-			headquarters["lvl"] = MinimumHammermanHeadquartersLevel;
+			headquarters["lvl"] = HammermanHeadquartersStoredLevel;
+			homeChanged = true;
+		}
+
+		JObject mapRoom = FindBuilding(buildings, MapRoomGlobalId);
+		if (mapRoom == null)
+		{
+			buildings.Add(new JObject
+			{
+				{ "data", MapRoomGlobalId },
+				{ "lvl", MapRoomStoredLevel },
+				{ "x", MapRoomX },
+				{ "y", MapRoomY }
+			});
+			homeChanged = true;
+			Logger.Write($"Hammerman Strikes Back: added the Map Room (level 20) at ({MapRoomX},{MapRoomY}) to player " +
+				$"{Device.Player.Avatar.UserID}'s home.");
+		}
+		else if (mapRoom.Value<int?>("lvl").GetValueOrDefault() < MapRoomStoredLevel)
+		{
+			mapRoom["lvl"] = MapRoomStoredLevel;
 			homeChanged = true;
 		}
 
@@ -258,21 +291,27 @@ internal class OwnHomeDataMessage : Message
 		}
 
 		bool avatarChanged = false;
-		if (Device.Player.Avatar.AvatarLevel < MinimumHammermanCommanderLevel)
+		if (Device.Player.Avatar.AvatarLevel < HammermanCommanderLevel)
 		{
-			Device.Player.Avatar.AvatarLevel = MinimumHammermanCommanderLevel;
+			Device.Player.Avatar.AvatarLevel = HammermanCommanderLevel;
+			// Level 80 is the last row of experience_levels.csv; leaving any exp
+			// behind would make CalculateAvatarExp (which runs on every encode)
+			// walk past the table and dereference null.
+			Device.Player.Avatar.AvatarExp = 0;
 			avatarChanged = true;
 		}
 
 		int previousHeadquartersLevel = Device.Player.Avatar.HQLevel;
 		Device.Player.Avatar.refreshHQLevel();
 		avatarChanged |= Device.Player.Avatar.HQLevel != previousHeadquartersLevel;
-		Device.Player.Avatar.EnsurePlayerMapState();
+		int newlyExplored = Device.Player.Avatar.EnsurePlayerMapState()
+			.ExploreAllRegions(Device.Player.homeBaseManager);
 
-		if (homeChanged || avatarChanged)
+		if (homeChanged || avatarChanged || newlyExplored > 0)
 		{
 			File.WriteAllText(Device.Player.Avatar.PPFilePath, Device.Player.Avatar.SaveTOJSONHBVer);
-			Logger.WriteDebug("Hammerman Strikes Back: persisted HQ 15, commander level 37, Weapon Lab level 1, and player map for player 100026.");
+			Logger.WriteDebug($"Hammerman Strikes Back: persisted HQ 22, Map Room 20, commander level 80, " +
+				$"Weapon Lab, and {newlyExplored} newly explored region(s) for player 100026.");
 		}
 	}
 
