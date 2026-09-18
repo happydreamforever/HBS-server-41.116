@@ -25,8 +25,6 @@ internal sealed class PlayerMapState
 
 	private const int HammermanTestUnixTime = 1789387200;
 
-	private const string MapRoomBuildingName = "Map Room";
-
 	private const int ResourceBundleCount = 5;
 
 	private static int[] _validRegionRowIndices;
@@ -301,14 +299,18 @@ internal sealed class PlayerMapState
 			Logger.WriteDebug($"TryExploreRegion: FAIL - csvRow {csvRow} already explored");
 			return false;
 		}
-		int requiredMapRoomLevel = GetFirst(region.RequiredMapRoomLevel);
-		int mapRoomLevel = GetMapRoomLevel(homeBaseManager);
-		Logger.WriteDebug($"TryExploreRegion: mapRoomLevel={mapRoomLevel}, required={requiredMapRoomLevel}");
-		if (mapRoomLevel < requiredMapRoomLevel)
-		{
-			Logger.WriteDebug($"TryExploreRegion: FAIL - mapRoomLevel {mapRoomLevel} < required {requiredMapRoomLevel}");
-			return false;
-		}
+		// No server-side Map Room gate. The client already gates the explore on
+		// LogicPlayerMap::canExploreRegion (libg 0x2f22d8), which compares the
+		// region's RequiredMapRoomLevel against the map-room level in the avatar's
+		// building-level list, and that list is the wire list this server fills in
+		// ClientAvatar.encodeNecessaryBuildings (1000010 = Map Room, value lvl+1
+		// from the home, 1 when the home has none). A second gate here that scans
+		// the home layout instead can only disagree with it: when it does, the
+		// client has already lifted the cloud over the region (and offers its
+		// deep-sea site, e.g. tile 7170 = 28<<8|2) while the server rejects the
+		// command, so every later dive in that region fails "not an explored
+		// deep-sea site". The client decides whether the explore button exists;
+		// the server keeps only the structural checks.
 		exploredRegions.Add(csvRow);
 		exploredRegions.Sort();
 		ExploringRegionIndex = -1;
@@ -692,15 +694,6 @@ internal sealed class PlayerMapState
 		};
 	}
 
-	private static int GetFirst(int[] array)
-	{
-		if (array == null || array.Length == 0)
-		{
-			return 0;
-		}
-		return array[0];
-	}
-
 	private static int NextMutationCounter(int currentValue)
 	{
 		if (currentValue >= 999)
@@ -708,24 +701,5 @@ internal sealed class PlayerMapState
 			return 0;
 		}
 		return currentValue + 1;
-	}
-
-	private static int GetMapRoomLevel(HomeBaseManager homeBaseManager)
-	{
-		if (homeBaseManager?.jsonObject?["buildings"] is not JArray jArray)
-		{
-			return 1;
-		}
-		Buildings buildingsWithName = CSVManager.Tables.GetBuildingsWithName(MapRoomBuildingName);
-		int globalID = buildingsWithName?.GetGlobalID() ?? -1;
-		for (int i = 0; i < jArray.Count; i++)
-		{
-			JObject jObject = jArray[i] as JObject;
-			if (jObject != null && jObject.Value<int>("data") == globalID)
-			{
-				return jObject.Value<int>("lvl") + 1;
-			}
-		}
-		return 1;
 	}
 }
