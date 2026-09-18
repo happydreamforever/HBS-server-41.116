@@ -645,6 +645,26 @@ internal sealed class PlayerMapState
 
 	private static int GetNodeSubtype(Regions region, int nodeIndex, string nodeName)
 	{
+		// For unique_npc nodes the subtype is the boss kind, exactly what
+		// libg LogicRegionData::getNodeNpcTypeFromString (0x2d2d20) derives
+		// from the name suffix: hammerman=1, drt=2, gearheart=3.
+		if (nodeName != null && nodeName.StartsWith("unique_npc_", StringComparison.Ordinal))
+		{
+			if (nodeName.EndsWith("drt", StringComparison.Ordinal))
+			{
+				return 2;
+			}
+			if (nodeName.EndsWith("gearheart", StringComparison.Ordinal))
+			{
+				return 3;
+			}
+			if (nodeName.EndsWith("hammerman", StringComparison.Ordinal))
+			{
+				return 1;
+			}
+			return 0;
+		}
+
 		if (!string.Equals(nodeName, "npc_outpost", StringComparison.Ordinal))
 		{
 			return nodeIndex;
@@ -674,6 +694,16 @@ internal sealed class PlayerMapState
 
 	private static MapNodeType MapNodeTypeFromName(string nodeName)
 	{
+		// libg LogicRegionData::getNodeTypeFromString (0x2d2c44) types every
+		// name with the "unique_npc" prefix as 8 — the Dr. T / Hammerman /
+		// Gearheart boss bases. The old Node0B fallback sent 11 for them, a
+		// value the client's own parser can never produce (it aborts on
+		// unknown names), and the map screen crashed on it — region 23
+		// ("unique_npc_drt") is the first unique_npc a player explores.
+		if (nodeName != null && nodeName.StartsWith("unique_npc", StringComparison.Ordinal))
+		{
+			return MapNodeType.UniqueNpc;
+		}
 		return nodeName switch
 		{
 			"home" => MapNodeType.Home,
@@ -685,7 +715,6 @@ internal sealed class PlayerMapState
 			"home_outpost" => MapNodeType.HomeOutpost,
 			"treasure" => MapNodeType.Treasure,
 			"liberated" => MapNodeType.Liberated,
-			"boss_base" => MapNodeType.BossBase,
 			"treasure_empty" => MapNodeType.TreasureEmpty,
 			"deepsea" => MapNodeType.Deepsea,
 			"defence_event" => MapNodeType.DefenseEvent,
