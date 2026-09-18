@@ -27,13 +27,6 @@ internal sealed class PlayerMapState
 
 	private const int ResourceBundleCount = 5;
 
-	// regions.csv row 7 still points at layout/warship.level / warship.json (the
-	// abandoned warships feature). The 30.125 client cannot load that deck at all
-	// (LogicEditorMap::load accepts a closed deck list), and encoding the row as
-	// explored crashes the map on open — device-verified during the warships
-	// tests. No player may keep that region explored.
-	private const int WarshipRegionRow = 7;
-
 	private static int[] _validRegionRowIndices;
 
 	private static bool _deepseaFixMarkerLogged;
@@ -327,37 +320,6 @@ internal sealed class PlayerMapState
 		return true;
 	}
 
-	// Marks every valid region row explored (the warship row excluded — see
-	// WarshipRegionRow). Returns how many regions were newly added.
-	internal int ExploreAllRegions(HomeBaseManager homeBaseManager)
-	{
-		Normalize(homeBaseManager);
-		int[] validIndices = GetOrBuildValidRegionRowIndices();
-		int added = 0;
-		foreach (int csvRow in validIndices)
-		{
-			if (csvRow == WarshipRegionRow)
-			{
-				continue;
-			}
-			int position = exploredRegions.BinarySearch(csvRow);
-			if (position >= 0)
-			{
-				continue;
-			}
-			exploredRegions.Insert(~position, csvRow);
-			added++;
-		}
-		if (added > 0)
-		{
-			ExploringRegionIndex = -1;
-			ExplorationInProgress = false;
-			MutationCounter = NextMutationCounter(MutationCounter);
-			Logger.WriteDebug($"ExploreAllRegions: added {added} region(s), exploredRegions now [{string.Join(",", exploredRegions)}].");
-		}
-		return added;
-	}
-
 	internal int GetExploredRegionCount()
 	{
 		return exploredRegions.Count;
@@ -510,12 +472,6 @@ internal sealed class PlayerMapState
 			}
 		}
 		exploredRegions.Sort();
-		int warshipPosition = exploredRegions.BinarySearch(WarshipRegionRow);
-		if (warshipPosition >= 0)
-		{
-			exploredRegions.RemoveAt(warshipPosition);
-			Logger.WriteDebug($"[PlayerMap] removed warship region row {WarshipRegionRow} from the explored set (its warship.level deck cannot load on this client).");
-		}
 		if (exploredRegions.Count == 0 && validIndices.Length > 0)
 		{
 			SeedExploredRegions(homeBaseManager);
