@@ -147,13 +147,15 @@ internal static class CoopRewardShipService
 
 			// These are capacities, not current stored resource counts.
 			avatar.refreshResourceCapacity();
+			List<string> trace = new();
 			CoopRewardResult generated = ClientCoopRewardCalculator.Create(
 				score,
 				seed,
 				coopMultiplier,
 				new CoopRewardUnlocks(avatar.Cap_Resource3, avatar.Cap_Resource4),
 				ResolveClosestNpcLoot(ship.Value<int?>("level") ?? 0),
-				CoopRewardParameters.Version30125);
+				CoopRewardParameters.Version30125,
+				trace);
 			CoopRewardCard selected = generated.Cards[choiceIndex];
 			if (selected.Amount < 1)
 			{
@@ -182,7 +184,9 @@ internal static class CoopRewardShipService
 
 			Logger.Write(
 				$"[CoopReward] player={playerId} ship={resourceShipObjectId} choice={choiceIndex} " +
-				$"resource={selected.ResourceGlobalId} amount={selected.Amount}");
+				$"resource={ClientCoopRewardCalculator.ResourceName(selected.ResourceGlobalId)} " +
+				$"amount={selected.Amount}");
+			Logger.Write("[CoopReward] " + DescribeCards(playerId, resourceShipObjectId, score, seed, coopMultiplier, generated, trace));
 			return CoopRewardCollectionStatus.Collected;
 		}
 	}
@@ -249,11 +253,67 @@ internal static class CoopRewardShipService
 				level.homeBaseManager.jsonObject = homeBefore;
 				throw;
 			}
+			LogShipPreview(level, spec);
 			if (level.Client != null)
 			{
 				SessionIndexes.Remove(level.Client);
 			}
 			return ship;
+		}
+
+		// The client regenerates the same three cards deterministically from the
+		// ship token, so this preview is exactly what the device will display.
+		private static void LogShipPreview(Level level, CoopRewardShipSpec spec)
+		{
+			try
+			{
+				ClientAvatar avatar = level.Avatar;
+				avatar.refreshResourceCapacity();
+				List<string> trace = new();
+				CoopRewardResult preview = ClientCoopRewardCalculator.Create(
+					spec.Score,
+					spec.Seed,
+					spec.CoopMultiplierPercent,
+					new CoopRewardUnlocks(avatar.Cap_Resource3, avatar.Cap_Resource4),
+					ResolveClosestNpcLoot(spec.XpLevel),
+					CoopRewardParameters.Version30125,
+					trace);
+				Logger.Write("[CoopReward] preview " + DescribeCards(
+					avatar.UserID, -1, spec.Score, spec.Seed, spec.CoopMultiplierPercent, preview, trace));
+			}
+			catch (Exception ex)
+			{
+				Logger.WriteError($"CoopReward preview log failed: {ex.Message}");
+			}
+		}
+
+		private static string DescribeCards(
+			long playerId,
+			int resourceShipObjectId,
+			int score,
+			int seed,
+			int coopMultiplier,
+			CoopRewardResult generated,
+			IReadOnlyList<string> trace)
+		{
+			System.Text.StringBuilder text = new();
+			text.Append($"player={playerId}");
+			if (resourceShipObjectId >= 0)
+			{
+				text.Append($" ship={resourceShipObjectId}");
+			}
+			text.Append($" score={score} seed={seed} coop={coopMultiplier}% cards:");
+			for (int i = 0; i < generated.Cards.Count; i++)
+			{
+				CoopRewardCard card = generated.Cards[i];
+				text.Append(i > 0 ? "," : " ").Append(
+					$"[{i}] {ClientCoopRewardCalculator.ResourceName(card.ResourceGlobalId)} x{card.Amount}");
+			}
+			foreach (string line in trace)
+			{
+				text.AppendLine().Append("  ").Append(line);
+			}
+			return text.ToString();
 		}
 	}
 

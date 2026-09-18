@@ -15,79 +15,108 @@ internal static class ClientCoopRewardCalculator
 	internal const int Stone = 3000003;
 	internal const int Iron = 3000004;
 
-	internal static CoopRewardResult Create(
-		int score,
-		int shipSeed,
-		int coopMultiplierPercent,
-		CoopRewardUnlocks unlocks,
-		CoopNpcLoot closestNpcLoot,
-		CoopRewardParameters parameters)
-	{
-		if (parameters.DiamondProbability < 0 || parameters.ResourceProbability < 0)
+		// Maps a resource global id to its display name for logs.
+		internal static string ResourceName(int resourceGlobalId)
 		{
-			throw new ArgumentOutOfRangeException(
-				nameof(parameters), "Reward probabilities cannot be negative.");
-		}
-
-		int weightSum = parameters.DiamondProbability + parameters.ResourceProbability;
-		if (weightSum < 1 || parameters.DiamondParameter1 == 0 ||
-			parameters.ResourceParameter1 == 0)
-		{
-			throw new ArgumentException("Invalid co-op reward parameters.", nameof(parameters));
-		}
-
-		int depth = Math.Max(10, Math.Min(300, score));
-		CoopClientLogicRandom random = new(shipSeed);
-
-		// createVpRewards always consumes this artifact-element roll. Co-op excludes
-		// the Power Stones row, so the rolled element is not otherwise used.
-		random.Rand(4);
-
-		List<CoopRewardCard> cards = new(3);
-		for (int slot = 0; slot < 3; slot++)
-		{
-			int retryCount = 0;
-			while (true)
+			return resourceGlobalId switch
 			{
-				// Native code consumes the weighted roll for every candidate,
-				// including slot 0 before forcing that slot to Diamonds.
-				int weightedRoll = random.Rand(weightSum);
-				bool diamonds = slot == 0 || weightedRoll < parameters.DiamondProbability;
+				Diamonds => "Diamonds",
+				Gold => "Gold",
+				Wood => "Wood",
+				Stone => "Stone",
+				Iron => "Iron",
+				_ => resourceGlobalId.ToString()
+			};
+		}
 
-				CoopRewardCard candidate = diamonds
-					? CreateDiamond(depth, coopMultiplierPercent, parameters)
-					: CreateResource(
-						depth,
-						coopMultiplierPercent,
-						unlocks,
-						closestNpcLoot,
-						parameters,
-						random);
+		// The trace, when non-null, records every RNG decision in client order —
+		// the weighted card roll, the resource-kind roll, and duplicate retries —
+		// which is exactly how the client picks the visible card types.
+		internal static CoopRewardResult Create(
+			int score,
+			int shipSeed,
+			int coopMultiplierPercent,
+			CoopRewardUnlocks unlocks,
+			CoopNpcLoot closestNpcLoot,
+			CoopRewardParameters parameters,
+			List<string> trace = null)
+		{
+			if (parameters.DiamondProbability < 0 || parameters.ResourceProbability < 0)
+			{
+				throw new ArgumentOutOfRangeException(
+					nameof(parameters), "Reward probabilities cannot be negative.");
+			}
 
-				bool unique = true;
-				for (int previous = 0; previous < cards.Count; previous++)
+			int weightSum = parameters.DiamondProbability + parameters.ResourceProbability;
+			if (weightSum < 1 || parameters.DiamondParameter1 == 0 ||
+				parameters.ResourceParameter1 == 0)
+			{
+				throw new ArgumentException("Invalid co-op reward parameters.", nameof(parameters));
+			}
+
+			int depth = Math.Max(10, Math.Min(300, score));
+			CoopClientLogicRandom random = new(shipSeed);
+			trace?.Add($"seed={shipSeed} depth={depth} (score {score} clamped to 10..300) " +
+				$"multiplier={coopMultiplierPercent}% npcLoot=0");
+
+			// createVpRewards always consumes this artifact-element roll. Co-op excludes
+			// the Power Stones row, so the rolled element is not otherwise used.
+			int warmupRoll = random.Rand(4);
+			trace?.Add($"Rand(4) -> {warmupRoll} (artifact element roll, unused for co-op)");
+
+			List<CoopRewardCard> cards = new(3);
+			for (int slot = 0; slot < 3; slot++)
+			{
+				int retryCount = 0;
+				while (true)
 				{
-					if (cards[previous].ResourceGlobalId == candidate.ResourceGlobalId)
+					// Native code consumes the weighted roll for every candidate,
+					// including slot 0 before forcing that slot to Diamonds.
+					int weightedRoll = random.Rand(weightSum);
+					bool diamonds = slot == 0 || weightedRoll < parameters.DiamondProbability;
+					trace?.Add($"slot {slot} try {retryCount}: Rand({weightSum}) -> {weightedRoll} " +
+						$"=> {(slot == 0 ? "diamonds (slot 0 is always forced to diamonds; the roll is still consumed)" : diamonds ? "diamonds (< 20)" : $"resources (>= {parameters.DiamondProbability}, {parameters.ResourceProbability}/{weightSum} chance)")}");
+
+					CoopRewardCard candidate = diamonds
+						? CreateDiamond(depth, coopMultiplierPercent, parameters)
+						: CreateResource(
+							depth,
+							coopMultiplierPercent,
+							unlocks,
+							closestNpcLoot,
+							parameters,
+							random,
+							trace);
+
+					bool unique = true;
+					for (int previous = 0; previous < cards.Count; previous++)
 					{
-						unique = false;
+						if (cards[previous].ResourceGlobalId == candidate.ResourceGlobalId)
+						{
+							unique = false;
+							break;
+						}
+					}
+
+					// The client accepts the initial candidate, up to 20 retries, and then
+					// accepts candidate 21 even when it is still a duplicate.
+					if (slot == 0 || unique || retryCount > 19)
+					{
+						cards.Add(candidate);
+						if (!unique)
+						{
+							trace?.Add($"slot {slot}: accepted a duplicate after {retryCount} retries");
+						}
 						break;
 					}
-				}
 
-				// The client accepts the initial candidate, up to 20 retries, and then
-				// accepts candidate 21 even when it is still a duplicate.
-				if (slot == 0 || unique || retryCount > 19)
-				{
-					cards.Add(candidate);
-					break;
+					trace?.Add($"slot {slot}: duplicate of an earlier card, retrying");
+					retryCount++;
 				}
-
-				retryCount++;
 			}
-		}
 
-		return new CoopRewardResult(cards, random.State);
-	}
+			return new CoopRewardResult(cards, random.State);
+		}
 
 	private static CoopRewardCard CreateDiamond(
 		int depth,
@@ -110,7 +139,8 @@ internal static class ClientCoopRewardCalculator
 		CoopRewardUnlocks unlocks,
 		CoopNpcLoot loot,
 		CoopRewardParameters parameters,
-		CoopClientLogicRandom random)
+		CoopClientLogicRandom random,
+		List<string> trace = null)
 	{
 		int resourceCount = unlocks.StoneCapacity == 0
 			? 2
@@ -125,6 +155,14 @@ internal static class ClientCoopRewardCalculator
 			amount = unchecked(amount * 2);
 		}
 		amount = unchecked(amount * multiplier) / 100;
+		// The kind roll is the actual resource-type choice: uniform over the
+		// kinds the avatar's storage unlocks (2 without stone, 3 without iron,
+		// 4 with both), and Gold (kind 0) pays double.
+		trace?.Add($"    kind roll Rand({resourceCount}) -> {resourceKind} = {ResourceName(resourceId)}" +
+			(unlocks.StoneCapacity == 0 ? " (stone locked, gold+wood only)" :
+				unlocks.IronCapacity == 0 ? " (iron locked, no iron kind)" : "") +
+			$" x{amount} = {depth}*({lootAmount}+{parameters.ResourceParameter2})/{parameters.ResourceParameter1}" +
+			(resourceKind == 0 ? "*2" : "") + $"*{multiplier}%");
 		return new CoopRewardCard(resourceId, amount);
 	}
 
