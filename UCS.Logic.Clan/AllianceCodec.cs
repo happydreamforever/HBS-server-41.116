@@ -24,6 +24,17 @@ public static class AllianceCodec
 		return (high << 32) | low;
 	}
 
+	// The write side of ReadLogicLong: HIGH then LOW, 8 bytes total. Several
+	// alliance Ok messages (24306/24307/24309) decode the member id with
+	// readLogicLong (libg 0x39ef92 allocates 8 bytes) — sending a 4-byte id
+	// there shifts the stream so the member is never found and the client UI
+	// never updates live.
+	public static void AddLogicLong(List<byte> d, long value)
+	{
+		AddInt32(d, value >> 32);
+		AddInt32(d, value & 0xFFFFFFFFL);
+	}
+
 	// AllianceHeaderEntry::encode (verified working format from commit b9212b7).
 	// Wire format: LogicLong(8B) allianceId + String name + Int(4B) badge +
 	//               4 ints (type/members/score/requiredScore) + String allianceCode + 4 ints.
