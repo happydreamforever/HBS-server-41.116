@@ -134,9 +134,13 @@ internal class LeaveAllianceMessage : Message
 		}.Send();
 		if (a != null)
 		{
+			// 24309 AllianceMemberRemoved is dropped by the client just like 24306
+			// (same default case in AllianceManager::receiveMessage) — see
+			// ChangeAllianceMemberRoleMessage.Process. The leaver no longer matches
+			// AllianceId (cleared above), so this reaches the remaining members only.
 			foreach (Level lvl in ResourcesManager.GetOnlineAllianceMembers(allianceId))
 			{
-				new AllianceMemberRemovedMessage(lvl.Client) { AvatarId = av.UserID }.Send();
+				new AllianceDataMessage(lvl.Client) { Alliance = a }.Send();
 			}
 		}
 	}
@@ -173,11 +177,7 @@ internal class KickAllianceMemberMessage : Message
 		long allianceId = a.AllianceId;
 		AllianceManager.RemoveMember(a, TargetId);
 		new KickAllianceMemberOkMessage(Device) { MemberId = TargetId }.Send();
-		// tell remaining members; clear + notify the kicked player if online
-		foreach (Level lvl in ResourcesManager.GetOnlineAllianceMembers(allianceId))
-		{
-			new AllianceMemberRemovedMessage(lvl.Client) { AvatarId = TargetId }.Send();
-		}
+		// clear + notify the kicked player if online
 		if (ResourcesManager.m_vInMemoryLevels.TryGetValue(TargetId, out Level target))
 		{
 			target.Avatar.AllianceId = 0L;
@@ -190,6 +190,15 @@ internal class KickAllianceMemberMessage : Message
 			{
 				server_command = new LeaveAllianceCommand(target.Client) { AllianceId = allianceId }
 			}.Send();
+		}
+		// 24309 AllianceMemberRemoved is a client-side no-op (default case in
+		// AllianceManager::receiveMessage, like 24306) — see
+		// ChangeAllianceMemberRoleMessage.Process. Refresh the remaining members with
+		// full 24301 data instead. This must run after the kicked player's avatar was
+		// cleared so GetOnlineAllianceMembers no longer includes them.
+		foreach (Level lvl in ResourcesManager.GetOnlineAllianceMembers(allianceId))
+		{
+			new AllianceDataMessage(lvl.Client) { Alliance = a }.Send();
 		}
 	}
 }
@@ -234,9 +243,20 @@ internal class ChangeAllianceMemberRoleMessage : Message
 				server_command = new ChangeAllianceRoleCommand(target.Client) { AllianceId = a.AllianceId, AllianceRole = Role }
 			}.Send();
 		}
+		// The client decodes 24306 ChangeAllianceMemberRoleOk and then throws it away:
+		// AllianceManager::receiveMessage (libg 0x1ad69c, tbh table at 0x1ad6e2) sends
+		// type 0x5ef2 to its default case 0x1addde, which is a no-op. No encoding of
+		// 24306 can ever update the member list — this client has no in-place role
+		// update (AllianceMemberEntry::setRole at 0x3174eb has no callers either).
+		// The one message in the family that refreshes an open task-force page is
+		// 24301 AllianceData (case 0x1ad726): it feeds the decoded AllianceFullEntry
+		// into AllianceMenu::setAllianceData, rebuilding the member rows — the exact
+		// path the page-reopen flow already takes. So broadcast fresh alliance data
+		// to every online member; one whose task-force menu is closed drops it
+		// harmlessly (the case bails when HUD::getAllianceMenu is null).
 		foreach (Level lvl in ResourcesManager.GetOnlineAllianceMembers(a.AllianceId))
 		{
-			new ChangeAllianceMemberRoleOkMessage(lvl.Client) { MemberId = TargetId, Role = Role }.Send();
+			new AllianceDataMessage(lvl.Client) { Alliance = a }.Send();
 		}
 	}
 }
