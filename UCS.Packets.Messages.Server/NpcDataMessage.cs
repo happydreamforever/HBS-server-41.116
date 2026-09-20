@@ -436,8 +436,11 @@ internal class NpcDataMessage : Message
 		{
 			num8 = 17000693;
 		}
-		else if (LevelID == 28416)
+		else if (LevelID == UCS.Logic.ClientAvatar.GearheartTile)
 		{
+			// The War Factory's npc row (persistent_enemybase). The level JSON
+			// itself still comes from the region lookup (r111 -> boss7.json);
+			// the client's generateDrTerrorLevel scales it by the stage.
 			num8 = 17000594;
 		}
 		if (LayoutOverride != null && !LayoutOverride.Equals(""))

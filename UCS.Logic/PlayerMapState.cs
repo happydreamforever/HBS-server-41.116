@@ -43,6 +43,20 @@ internal sealed class PlayerMapState
 
 	private const int DrTFirstStage = 1;
 
+	// Gearheart's War Factory: regions.csv Datas row 111 ("r111") has one node,
+	// "unique_npc_gearheart" at node 0 — tile 111<<8|0 = 28416. Unlike the two
+	// islands above, its stage node survives fixEvents WITHOUT being the
+	// current event: the client's events.csv marks the Gearheart row
+	// Deprecated, and fixEvents skips Deprecated rows before ever reaching
+	// fixEventNode, so no placeholder ever lands on this tile.
+	private const int GearheartRegionIndex = 111;
+
+	private const int GearheartNodeIndex = 0;
+
+	private const string GearheartNodeName = "unique_npc_gearheart";
+
+	private const string GearheartTID = "TID_EVENT_3";
+
 	private static int[] _validRegionRowIndices;
 
 	private static bool _deepseaFixMarkerLogged;
@@ -257,7 +271,8 @@ internal sealed class PlayerMapState
 			for (int j = 0; j < region.Nodes.Length; j++)
 			{
 				EncodeNode(list, i, j, region, avatar?.UserID == HammermanTestPlayerId, avatar?.HammermanStage ?? HammermanEventProgress,
-					avatar?.UserID == HammermanTestPlayerId, avatar?.DrTStage ?? DrTFirstStage);
+					avatar?.UserID == HammermanTestPlayerId, avatar?.DrTStage ?? DrTFirstStage,
+					avatar?.UserID == HammermanTestPlayerId, avatar?.GearheartStage ?? ClientAvatar.GearheartFirstStage);
 			}
 		}
 		if (bitPos > 0)
@@ -595,7 +610,7 @@ internal sealed class PlayerMapState
 	}
 
 	private void EncodeNode(List<byte> list, int regionIndex, int nodeIndex, Regions region, bool activateHammerman, int hammermanStage,
-		bool activateDrTEvent, int drtStage)
+		bool activateDrTEvent, int drtStage, bool activateGearheartEvent, int gearheartStage)
 	{
 		string nodeName = region?.Nodes?[nodeIndex] ?? string.Empty;
 		if (activateHammerman && regionIndex == HammermanRegionIndex && nodeIndex == HammermanNodeIndex &&
@@ -610,6 +625,13 @@ internal sealed class PlayerMapState
 		{
 			EncodeActiveDrTEventNode(list, regionIndex, nodeIndex, drtStage);
 			Logger.Write($"Dr. T: encoded active stage map node 3 at region {regionIndex}, node {nodeIndex}, stage {drtStage}.");
+			return;
+		}
+		if (activateGearheartEvent && regionIndex == GearheartRegionIndex && nodeIndex == GearheartNodeIndex &&
+			string.Equals(nodeName, GearheartNodeName, StringComparison.Ordinal))
+		{
+			EncodeActiveGearheartEventNode(list, regionIndex, nodeIndex, gearheartStage);
+			Logger.Write($"Gearheart: encoded active stage map node 3 at region {regionIndex}, node {nodeIndex}, stage {gearheartStage}.");
 			return;
 		}
 		list.AddInt(regionIndex);
@@ -705,6 +727,36 @@ internal sealed class PlayerMapState
 		// it 0; the stage itself is the value the player expects to see next to
 		// "Dr. T Stage" from the first attack on.
 		list.AddInt(drtStage);
+		list.AddInt(regionIndex);
+		list.AddInt(0);
+		list.AddString(null);
+		list.AddInt(0);
+	}
+
+	// The War Factory's stage node — the identical spawnEventNpc form as
+	// EncodeActiveDrTEventNode (type 3, subtype -(stage+3), name = TID_EVENT_3,
+	// node+0x54 = stage for the in-battle header), replacing the type-8
+	// unique_npc node the gear base was sent as. With the events.csv Gearheart
+	// row marked Deprecated, LogicPlayerMap::fixEvents (0x2f36ac) skips the row
+	// entirely, so the node needs no "current event" exemption to survive map
+	// refreshes — the badge, the name and the generateDrTerrorLevel scaling
+	// all resolve through the current DR_T_0 row exactly as the tropical
+	// island's do.
+	private static void EncodeActiveGearheartEventNode(List<byte> list, int regionIndex, int nodeIndex, int gearheartStage)
+	{
+		list.AddInt(regionIndex);
+		list.AddInt(nodeIndex);
+		list.AddString(GearheartTID);
+		for (int i = 0; i < ResourceBundleCount; i++)
+		{
+			list.AddInt(0);
+		}
+		list.AddInt((int)MapNodeType.Npc);
+		list.AddInt(-3 - gearheartStage);
+		list.AddBool(false);
+		// The stage the battle header shows from the first attack on (the
+		// plain type-8 node kept 0 here, which is what hid the number).
+		list.AddInt(gearheartStage);
 		list.AddInt(regionIndex);
 		list.AddInt(0);
 		list.AddString(null);
