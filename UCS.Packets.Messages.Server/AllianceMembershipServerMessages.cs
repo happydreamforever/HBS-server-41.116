@@ -121,6 +121,12 @@ internal class AllianceMemberRemovedMessage : Message
 	}
 }
 
+// 24313 ChangeAllianceSettingsOk (the live-repaint message, see
+// ChangeAllianceMemberRoleMessage.Process) already exists in
+// AllianceSettingsRankingServerMessages.cs with this same AllianceFullEntry body —
+// its 14316 handler is the proven-working pattern this file's role/kick/leave
+// broadcasts reuse.
+
 // 24310 AllianceList -> String searchTerm + Int count + count*AllianceHeaderEntry
 internal class AllianceListMessage : Message
 {
