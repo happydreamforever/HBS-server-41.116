@@ -240,6 +240,30 @@ internal class NpcDataMessage : Message
 				Logger.WriteDebug("警告：现在基地会采用随机NPC基地。");
 			}
 		}
+		// Tutorial-era npcs.csv rows carry bare LevelFile names (factory.json,
+		// harbor.json, enemybase.json, ...). Their real levels are
+		// level/tutorial/<npcs row name>.json; never serve the bare name from the
+		// Gamefiles root, where a stale file with mismatched building gids hands
+		// the client null building data and crashes it on level load.
+		int bareNpcRow = -1;
+		if (!string.IsNullOrEmpty(text) && text.IndexOf('/') < 0)
+		{
+			for (int bi = 0; bi < CSVManager.Tables.DataTables[17].Datas.Count; bi++)
+			{
+				Npcs bareNpc = (Npcs)CSVManager.Tables.DataTables[17].Datas[bi];
+				if (bareNpc.LevelFile == text && !string.IsNullOrEmpty(bareNpc.Name))
+				{
+					bareNpcRow = bi;
+					string tutorialPath = "level/tutorial/" + bareNpc.Name + ".json";
+					if (File.Exists(Path.Combine("Gamefiles", tutorialPath)))
+					{
+						Logger.WriteDebug($"[NpcData] bare level '{text}' -> {tutorialPath} (npcs row {bi})");
+						text = tutorialPath;
+					}
+					break;
+				}
+			}
+		}
 		// Detect outpost attacks: set pending fields on Device so EndCombatCommand can capture.
 		Device.PendingOutpostLevelId   = 0;
 		Device.PendingOutpostNpcName   = null;
@@ -265,7 +289,14 @@ internal class NpcDataMessage : Message
 		Logger.WriteDebug("level_file_path: " + text);
 		List<Data> datas = CSVManager.Tables.DataTables[17].Datas;
 		int num8 = NpcGlobalIdOverride > 0 ? NpcGlobalIdOverride : 17000000;
-		if (NpcGlobalIdOverride <= 0)
+		if (bareNpcRow >= 0 && NpcGlobalIdOverride <= 0)
+		{
+			// The bare-name mapping above rewrote text to level/tutorial/<name>.json,
+			// which no npcs row's LevelFile matches — pin the gid to that row instead
+			// of letting every tutorial base fall back to 17000000.
+			num8 = bareNpcRow + 17000000;
+		}
+		else if (NpcGlobalIdOverride <= 0)
 		{
 			for (int i = 0; i < CSVManager.Tables.DataTables[17].Datas.Count; i++)
 			{
