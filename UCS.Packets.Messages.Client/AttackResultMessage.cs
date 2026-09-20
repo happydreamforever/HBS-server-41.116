@@ -44,6 +44,25 @@ namespace UCS.Packets.Messages.Client
                 return;
             }
 
+            // The client computes the looted amounts on the battle-end screen and
+            // reports them here. Credit them to the attacker BEFORE the
+            // OwnHomeDataMessage below re-sends the resource list — 24101 carries
+            // Avatar.Encode, the server-side resource state, so anything not
+            // credited here vanishes on the next refresh. Caps follow the storage
+            // capacities the avatar already carries (same rule as
+            // DeepseaMissionManager.AddResource); a cap of 0 means uncapped.
+            ClientAvatar attacker = Device.Player.Avatar;
+            int newGold = AddCapped(attacker.Resource_Resource1, LootGold, attacker.Cap_Resource1);
+            int newWood = AddCapped(attacker.Resource_Resource2, LootWood, attacker.Cap_Resource2);
+            int newStone = AddCapped(attacker.Resource_Resource3, LootStone, attacker.Cap_Resource3);
+            int newIron = AddCapped(attacker.Resource_Resource4, LootIron, attacker.Cap_Resource4);
+            attacker.Resource_Resource1 = newGold;
+            attacker.Resource_Resource2 = newWood;
+            attacker.Resource_Resource3 = newStone;
+            attacker.Resource_Resource4 = newIron;
+            Logger.Write($"[AttackResult] loot credited +{LootGold}/{LootWood}/{LootStone}/{LootIron} " +
+                $"-> {newGold}/{newWood}/{newStone}/{newIron}");
+
             long attackerId = Device.Player.Avatar.UserID;
             long defenderId = Device.PendingBattleTargetId;
             bool isNpc = Device.PendingBattleIsNpc;
@@ -148,6 +167,20 @@ namespace UCS.Packets.Messages.Client
             Logger.Write($"[AttackResult] Hammerman defence for player {avatar.UserID}: " +
                 $"stars={Stars} destruction={DestructionPct}% cleared={cleared} " +
                 $"wave {stage} -> {avatar.HammermanStage}");
+        }
+
+        private static int AddCapped(int current, int amount, int cap)
+        {
+            if (amount <= 0)
+            {
+                return current;
+            }
+            long total = (long)current + amount;
+            if (cap > 0 && total > cap)
+            {
+                total = cap;
+            }
+            return total > int.MaxValue ? int.MaxValue : (int)total;
         }
 
         private void AddAttackLogEntry(long defenderId, int scoreChange, bool isVictory)
