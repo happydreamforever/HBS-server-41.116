@@ -513,32 +513,6 @@ internal class HB_CheatMessage : Message
 				Device.SendCommandFeedback("/drtstage <1-7>\n设置恐怖博士热带岛的阶段，立即改变地图节点的名称、等级徽章与进攻基地。");
 			}
 			break;
-		case "ghstage":
-		case "gh":
-		case "gearheart":
-			// Same as /drtstage for the War Factory: the stage node's
-			// -(stage+3) subtype is rebuilt from this value by the
-			// OwnHomeData below.
-			if (array.Length == 2 && int.TryParse(array[1], out int ghStage))
-			{
-				if (ghStage < ClientAvatar.GearheartFirstStage || ghStage > ClientAvatar.GearheartMaxStage)
-				{
-					Device.SendCommandFeedback($"阶段必须在 {ClientAvatar.GearheartFirstStage} 到 {ClientAvatar.GearheartMaxStage} 之间。");
-					break;
-				}
-
-				ClientAvatar ghAvatar = Device.Player.Avatar;
-				ghAvatar.GearheartStage = ghStage;
-				VictoryPointManager.PersistAvatar(ghAvatar);
-				Logger.Write($"[Gearheart] cheat set stage {ghStage} for player {ghAvatar.UserID}.");
-				new OwnHomeDataMessage(Device).Send();
-				Device.SendCommandFeedback($"已将战争工厂（吉尔哈特）的阶段设为 {ghStage}（共 {ClientAvatar.GearheartMaxStage} 阶）。");
-			}
-			else
-			{
-				Device.SendCommandFeedback("/ghstage <1-7>\n设置战争工厂（吉尔哈特）的阶段，立即改变地图节点的名称、等级徽章与进攻基地。");
-			}
-			break;
 		case "cleartroops":
 		{
 			for (int k = 0; k < 8; k++)

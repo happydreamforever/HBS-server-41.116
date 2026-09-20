@@ -43,39 +43,6 @@ internal sealed class PlayerMapState
 
 	private const int DrTFirstStage = 1;
 
-	// Gearheart's War Factory: regions.csv Datas row 111 ("r111") has one node,
-	// "unique_npc_gearheart" at node 0 — tile 111<<8|0 = 28416. Unlike the two
-	// islands above, its stage node survives fixEvents WITHOUT being the
-	// current event: the client's events.csv marks the Gearheart row
-	// Deprecated, and fixEvents skips Deprecated rows before ever reaching
-	// fixEventNode, so no placeholder ever lands on this tile.
-	private const int GearheartRegionIndex = 111;
-
-	private const int GearheartNodeIndex = 0;
-
-	private const string GearheartNodeName = "unique_npc_gearheart";
-
-	private const string GearheartTID = "TID_EVENT_3";
-
-	// The id low word the gear node must carry. LogicMapNode::decode
-	// (libg 0x2eea8a) stores wire int #2 verbatim into node+8, and
-	// LogicPlayerMap::getNpcData (0x2f1470) reads node+8 as a ROW INDEX into
-	// the npcs table. LogicPlayerMap::isGearheartActive (0x2f3522) is exactly
-	// "type 3 && getNpcData(id)->IsGearheartEvent (LogicNpcData +0xca, set by
-	// createReferences 0x2cf7d0 from the IsGearheartEvent csv column)" — it
-	// drives the boss art in PlayerActionMenu (the tap menu) and the
-	// gearheart branches of loadNpcAttackState/getEventAttacksLeft. With the
-	// positional node index 0 the node resolved npc row 0 (tutorial1, flag
-	// clear), so the client fell back to the CURRENT event's boss art — Dr.
-	// T. 594 is the zero-based npcs.csv row of persistent_enemybase (data
-	// starts at csv line 3; line 597 - 3 = 594, matching the server's own id
-	// 17000594 = 17000000 + 594 that NpcDataMessage already serves) — the
-	// row the client's own spawnEventNpc would key a stock Gearheart node by
-	// (events.csv DummyNpc). The id is NOT the tile: decode places nodes
-	// positionally and getNode (0x2f00a0) is region<<8|position, so this
-	// only reroutes the npc-row lookups.
-	private const int GearheartNpcRowIndex = 594;
-
 	private static int[] _validRegionRowIndices;
 
 	private static bool _deepseaFixMarkerLogged;
@@ -290,8 +257,7 @@ internal sealed class PlayerMapState
 			for (int j = 0; j < region.Nodes.Length; j++)
 			{
 				EncodeNode(list, i, j, region, avatar?.UserID == HammermanTestPlayerId, avatar?.HammermanStage ?? HammermanEventProgress,
-					avatar?.UserID == HammermanTestPlayerId, avatar?.DrTStage ?? DrTFirstStage,
-					avatar?.UserID == HammermanTestPlayerId, avatar?.GearheartStage ?? ClientAvatar.GearheartFirstStage);
+					avatar?.UserID == HammermanTestPlayerId, avatar?.DrTStage ?? DrTFirstStage);
 			}
 		}
 		if (bitPos > 0)
@@ -629,7 +595,7 @@ internal sealed class PlayerMapState
 	}
 
 	private void EncodeNode(List<byte> list, int regionIndex, int nodeIndex, Regions region, bool activateHammerman, int hammermanStage,
-		bool activateDrTEvent, int drtStage, bool activateGearheartEvent, int gearheartStage)
+		bool activateDrTEvent, int drtStage)
 	{
 		string nodeName = region?.Nodes?[nodeIndex] ?? string.Empty;
 		if (activateHammerman && regionIndex == HammermanRegionIndex && nodeIndex == HammermanNodeIndex &&
@@ -644,13 +610,6 @@ internal sealed class PlayerMapState
 		{
 			EncodeActiveDrTEventNode(list, regionIndex, nodeIndex, drtStage);
 			Logger.Write($"Dr. T: encoded active stage map node 3 at region {regionIndex}, node {nodeIndex}, stage {drtStage}.");
-			return;
-		}
-		if (activateGearheartEvent && regionIndex == GearheartRegionIndex && nodeIndex == GearheartNodeIndex &&
-			string.Equals(nodeName, GearheartNodeName, StringComparison.Ordinal))
-		{
-			EncodeActiveGearheartEventNode(list, regionIndex, nodeIndex, gearheartStage);
-			Logger.Write($"Gearheart: encoded active stage map node 3 at region {regionIndex}, node {nodeIndex}, stage {gearheartStage}, npc row {GearheartNpcRowIndex}.");
 			return;
 		}
 		list.AddInt(regionIndex);
@@ -746,45 +705,6 @@ internal sealed class PlayerMapState
 		// it 0; the stage itself is the value the player expects to see next to
 		// "Dr. T Stage" from the first attack on.
 		list.AddInt(drtStage);
-		list.AddInt(regionIndex);
-		list.AddInt(0);
-		list.AddString(null);
-		list.AddInt(0);
-	}
-
-	// The War Factory's stage node — the identical spawnEventNpc form as
-	// EncodeActiveDrTEventNode (type 3, subtype -(stage+3), name = TID_EVENT_3,
-	// node+0x54 = stage for the in-battle header), replacing the type-8
-	// unique_npc node the gear base was sent as. With the events.csv Gearheart
-	// row marked Deprecated, LogicPlayerMap::fixEvents (0x2f36ac) skips the row
-	// entirely, so the node needs no "current event" exemption to survive map
-	// refreshes — the badge, the name and the generateDrTerrorLevel scaling
-	// all resolve through the current DR_T_0 row exactly as the tropical
-	// island's do.
-	// The ONE field that must NOT copy the plain form is the id low word: a
-	// stock client keys its own event node by the event row's DummyNpc row
-	// (spawnEventNpc tail), and isGearheartActive + the gearheart UI branches
-	// key off that npc row. So wire int #2 is GearheartNpcRowIndex, not the
-	// positional node index — that is what makes the client draw Gearheart's
-	// face instead of the current event's (Dr. T) on this node. Wire int #1
-	// (id high word) is unread by every npc lookup and keeps regionIndex.
-	private static void EncodeActiveGearheartEventNode(List<byte> list, int regionIndex, int nodeIndex, int gearheartStage)
-	{
-		list.AddInt(regionIndex);
-		// node+8 on the client: the npcs-table row index, not the tile's node
-		// position (see GearheartNpcRowIndex above).
-		list.AddInt(GearheartNpcRowIndex);
-		list.AddString(GearheartTID);
-		for (int i = 0; i < ResourceBundleCount; i++)
-		{
-			list.AddInt(0);
-		}
-		list.AddInt((int)MapNodeType.Npc);
-		list.AddInt(-3 - gearheartStage);
-		list.AddBool(false);
-		// The stage the battle header shows from the first attack on (the
-		// plain type-8 node kept 0 here, which is what hid the number).
-		list.AddInt(gearheartStage);
 		list.AddInt(regionIndex);
 		list.AddInt(0);
 		list.AddString(null);
