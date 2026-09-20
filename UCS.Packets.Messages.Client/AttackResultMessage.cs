@@ -85,6 +85,22 @@ namespace UCS.Packets.Messages.Client
                     Logger.Write($"[DrT] stage battle on tile {defenderId}: stars={Stars} destruction={DestructionPct}% " +
                         $"cleared={(Stars >= 3 ? "yes" : "no")}, stage {stage} -> {avatar.DrTStage}.");
                 }
+                // The gear base (War Factory, tile 28416) is the same stage
+                // cycle with the same HQ-fallen convention. The next stage is
+                // what the OwnHomeData below re-states in the node's 0x54
+                // field (map badge + in-battle header).
+                else if (defenderId == ClientAvatar.GearheartTile)
+                {
+                    ClientAvatar avatar = Device.Player.Avatar;
+                    int stage = avatar.GearheartStage;
+                    if (Stars >= 3)
+                    {
+                        avatar.AdvanceGearheartStage();
+                        VictoryPointManager.PersistAvatar(avatar);
+                    }
+                    Logger.Write($"[Gearheart] stage battle on tile {defenderId}: stars={Stars} destruction={DestructionPct}% " +
+                        $"cleared={(Stars >= 3 ? "yes" : "no")}, stage {stage} -> {avatar.GearheartStage}.");
+                }
             }
 
             Device.ClearPendingBattle();

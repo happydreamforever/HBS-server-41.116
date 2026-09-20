@@ -49,6 +49,21 @@ internal class ClientAvatar : Avatar
 
 	internal const int DrTVolcanoTile = 8449;
 
+	// Gearheart's War Factory (the "gear base", region 111 node 0 — regions.csv
+	// row 111 has exactly this one node). Unlike Dr. T it keeps the stock
+	// type-8 unique_npc encoding: fixEventNode leaves type-8 nodes alone on
+	// every refresh, so it never fights Dr. T for the single "current event"
+	// slot (17000004 stays DrTEventIndex). The stage travels in the node's own
+	// 0x54 field, which the patched client reads for type 8 — see
+	// PlayerMapState.EncodeActiveGearheartNode.
+	internal const int GearheartTile = 28416;
+
+	internal const int GearheartFirstStage = 1;
+
+	// The war factory is played as a 7-stage cycle here, matching the Dr. T
+	// and Hammerman events.
+	internal const int GearheartMaxStage = 7;
+
 	private const int CurrentEventCommodityGlobalId = 17000004;
 
 	private const int CurrentEventProgressCommodityGlobalId = 17000005;
@@ -249,6 +264,13 @@ internal class ClientAvatar : Avatar
 	// the server owns. Advanced by AttackResultMessage when a stage's
 	// headquarters falls; wraps back to stage 1 after stage 7.
 	internal int DrTStage = DrTFirstStage;
+
+	// Current War Factory stage (1..GearheartMaxStage), the same server-owned
+	// state as DrTStage. The map badge and the in-battle header both read the
+	// node's 0x54 field, which EncodeActiveGearheartNode fills from this
+	// number. Advanced by AttackResultMessage when the factory's headquarters
+	// falls; wraps back to stage 1 after stage 7.
+	internal int GearheartStage = GearheartFirstStage;
 
 	// Composite megabase ranking score, the same format the 30.125 client uses
 	// (LogicLevel::calculateMegabaseScore): 1000000*level + 1000*destroyed + total.
@@ -585,6 +607,13 @@ internal class ClientAvatar : Avatar
 		DrTStage = DrTStage >= DrTMaxStage ? DrTFirstStage : DrTStage + 1;
 	}
 
+	// Called when a War Factory stage is cleared (the factory's headquarters
+	// fell). Played as the same 7-stage cycle as Dr. T.
+	internal void AdvanceGearheartStage()
+	{
+		GearheartStage = GearheartStage >= GearheartMaxStage ? GearheartFirstStage : GearheartStage + 1;
+	}
+
 	// Settles the defence armed by the last replay. Returns true when a wave was
 	// actually cleared (so the caller knows it has to persist the save).
 	//
@@ -715,6 +744,7 @@ internal class ClientAvatar : Avatar
 				{ "HammermanPendingStage", HammermanPendingStage },
 				{ "HammermanPendingWins", HammermanPendingWins },
 				{ "DrTStage", DrTStage },
+				{ "GearheartStage", GearheartStage },
 				{ "Trader", (Trader ?? new TraderVisit()).Save() },
 				{ "RegistrationTime", RegistrationTime },
 				{ "Layout", Layout },
@@ -1058,6 +1088,12 @@ internal class ClientAvatar : Avatar
 		{
 			DrTStage = DrTFirstStage;
 		}
+		// Same defaulting for the War Factory as for Dr. T above.
+		GearheartStage = jObject.Value<int?>("GearheartStage") ?? GearheartFirstStage;
+		if (GearheartStage < GearheartFirstStage || GearheartStage > GearheartMaxStage)
+		{
+			GearheartStage = GearheartFirstStage;
+		}
 		// The wave is the whole event state a player can see: the fleet panel and
 		// the map badge are both drawn from commodity 17000005, so a save whose
 		// value the server did not pick up is indistinguishable from a client that
@@ -1067,6 +1103,7 @@ internal class ClientAvatar : Avatar
 			Logger.Write($"[Hammerman] {PPFilePath}: loaded wave {HammermanStage} for player {UserID} " +
 				$"(pending wave {HammermanPendingStage}, declared {(HammermanPendingWins ? "held" : "lost")}).");
 			Logger.Write($"[DrT] {PPFilePath}: loaded stage {DrTStage} for player {UserID}.");
+			Logger.Write($"[Gearheart] {PPFilePath}: loaded stage {GearheartStage} for player {UserID}.");
 		}
 		// Saves written before the Trader existed have no visit; EnsureVisit rolls one
 		// on the next login.

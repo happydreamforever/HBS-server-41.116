@@ -43,6 +43,21 @@ internal sealed class PlayerMapState
 
 	private const int DrTFirstStage = 1;
 
+	// Gearheart's War Factory island: regions.csv row 111 has exactly one
+	// node, "unique_npc_gearheart" at node 0 — tile 111<<8|0 = 28416. Unlike
+	// Dr. T this island is NOT converted to a type-3 event node: LogicPlayerMap::
+	// fixEventNode (0x2f37ea/0x2f37f8) bails on type 8/9 before touching the
+	// node, so the stock unique_npc node survives every map refresh without
+	// owning the single "current event" slot (17000004 stays DrTEventIndex).
+	// The stage travels in the node's own 0x54 field instead.
+	private const int GearheartRegionIndex = 111;
+
+	private const int GearheartNodeIndex = 0;
+
+	private const string GearheartNodeName = "unique_npc_gearheart";
+
+	private const int GearheartFirstStage = 1;
+
 	private static int[] _validRegionRowIndices;
 
 	private static bool _deepseaFixMarkerLogged;
@@ -257,7 +272,8 @@ internal sealed class PlayerMapState
 			for (int j = 0; j < region.Nodes.Length; j++)
 			{
 				EncodeNode(list, i, j, region, avatar?.UserID == HammermanTestPlayerId, avatar?.HammermanStage ?? HammermanEventProgress,
-					avatar?.UserID == HammermanTestPlayerId, avatar?.DrTStage ?? DrTFirstStage);
+					avatar?.UserID == HammermanTestPlayerId, avatar?.DrTStage ?? DrTFirstStage,
+					avatar?.UserID == HammermanTestPlayerId, avatar?.GearheartStage ?? GearheartFirstStage);
 			}
 		}
 		if (bitPos > 0)
@@ -595,7 +611,7 @@ internal sealed class PlayerMapState
 	}
 
 	private void EncodeNode(List<byte> list, int regionIndex, int nodeIndex, Regions region, bool activateHammerman, int hammermanStage,
-		bool activateDrTEvent, int drtStage)
+		bool activateDrTEvent, int drtStage, bool activateGearheart, int gearheartStage)
 	{
 		string nodeName = region?.Nodes?[nodeIndex] ?? string.Empty;
 		if (activateHammerman && regionIndex == HammermanRegionIndex && nodeIndex == HammermanNodeIndex &&
@@ -610,6 +626,13 @@ internal sealed class PlayerMapState
 		{
 			EncodeActiveDrTEventNode(list, regionIndex, nodeIndex, drtStage);
 			Logger.Write($"Dr. T: encoded active stage map node 3 at region {regionIndex}, node {nodeIndex}, stage {drtStage}.");
+			return;
+		}
+		if (activateGearheart && regionIndex == GearheartRegionIndex && nodeIndex == GearheartNodeIndex &&
+			string.Equals(nodeName, GearheartNodeName, StringComparison.Ordinal))
+		{
+			EncodeActiveGearheartNode(list, regionIndex, nodeIndex, gearheartStage);
+			Logger.Write($"Gearheart: encoded War Factory map node 8 at region {regionIndex}, node {nodeIndex}, stage {gearheartStage}.");
 			return;
 		}
 		list.AddInt(regionIndex);
@@ -705,6 +728,35 @@ internal sealed class PlayerMapState
 		// it 0; the stage itself is the value the player expects to see next to
 		// "Dr. T Stage" from the first attack on.
 		list.AddInt(drtStage);
+		list.AddInt(regionIndex);
+		list.AddInt(0);
+		list.AddString(null);
+		list.AddInt(0);
+	}
+
+	// The War Factory keeps the stock unique_npc_gearheart encoding (type 8,
+	// boss-kind subtype 3 from GetNodeSubtype) and states the stage in the
+	// node's own 0x54 field:
+	//   * On the map, the patched PlayerMapItem::updateLevel (0x257814) reads
+	//     0x54 for type 8 (the TST mask drops bit 8, so type 8 leaves the
+	//     getNpcExpLevel branch) and draws the number as the level badge;
+	//   * In battle, HUD::enterGame (0x2158ea) draws the same field next to
+	//     the "War Factory" title.
+	// 0x54 is also what the client's own updateNodeLevel rewrites after each
+	// battle, so the next OwnHomeData simply re-states the server's value.
+	private static void EncodeActiveGearheartNode(List<byte> list, int regionIndex, int nodeIndex, int gearheartStage)
+	{
+		list.AddInt(regionIndex);
+		list.AddInt(nodeIndex);
+		list.AddString(GearheartNodeName);
+		for (int i = 0; i < ResourceBundleCount; i++)
+		{
+			list.AddInt(0);
+		}
+		list.AddInt((int)MapNodeType.UniqueNpc);
+		list.AddInt(GetNodeSubtype(null, nodeIndex, GearheartNodeName));
+		list.AddBool(false);
+		list.AddInt(gearheartStage);
 		list.AddInt(regionIndex);
 		list.AddInt(0);
 		list.AddString(null);
