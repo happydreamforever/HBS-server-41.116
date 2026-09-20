@@ -207,6 +207,9 @@ internal class Authentication : Message
 				VictoryPointManager.PersistAvatar(player_level.Avatar);
 			}
 			new OwnHomeDataMessage(Device).Send();
+			// kkk only: print what the client's loadout popover would charge for each saved
+			// troop loadout, with the arithmetic (libg.so replica — see LoadoutCost).
+			LoadoutCost.LogLoginPresetCosts(Device.Player.homeBaseManager, Device.Player.Avatar);
 			new AllianceStreamMessage(Device).Send();
 			new MegabaseEventInfoMessage(Device).Send();
 			new IntelMessage(Device)
