@@ -27,6 +27,22 @@ internal sealed class PlayerMapState
 
 	private const int ResourceBundleCount = 5;
 
+	// Dr. T tropical island: regions.csv Datas row 23 ("r23") has exactly one
+	// node, "unique_npc_drt" at node 0 — tile 23<<8|0 = 5888. The volcano
+	// island (region 33 node 1, tile 8449) is NOT converted: fixEvents would
+	// rewrite it to a placeholder because only the current event's tile is
+	// exempt, and with the tropical island current it must stay the type-8
+	// boss node it already works as.
+	private const int DrTRegionIndex = 23;
+
+	private const int DrTNodeIndex = 0;
+
+	private const string DrTNodeName = "unique_npc_drt";
+
+	private const string DrTTID = "TID_EVENT_1";
+
+	private const int DrTFirstStage = 1;
+
 	private static int[] _validRegionRowIndices;
 
 	private static bool _deepseaFixMarkerLogged;
@@ -240,7 +256,8 @@ internal sealed class PlayerMapState
 			}
 			for (int j = 0; j < region.Nodes.Length; j++)
 			{
-				EncodeNode(list, i, j, region, avatar?.UserID == HammermanTestPlayerId, avatar?.HammermanStage ?? HammermanEventProgress);
+				EncodeNode(list, i, j, region, avatar?.UserID == HammermanTestPlayerId, avatar?.HammermanStage ?? HammermanEventProgress,
+					avatar?.UserID == HammermanTestPlayerId, avatar?.DrTStage ?? DrTFirstStage);
 			}
 		}
 		if (bitPos > 0)
@@ -577,7 +594,8 @@ internal sealed class PlayerMapState
 		}
 	}
 
-	private void EncodeNode(List<byte> list, int regionIndex, int nodeIndex, Regions region, bool activateHammerman, int hammermanStage)
+	private void EncodeNode(List<byte> list, int regionIndex, int nodeIndex, Regions region, bool activateHammerman, int hammermanStage,
+		bool activateDrTEvent, int drtStage)
 	{
 		string nodeName = region?.Nodes?[nodeIndex] ?? string.Empty;
 		if (activateHammerman && regionIndex == HammermanRegionIndex && nodeIndex == HammermanNodeIndex &&
@@ -587,7 +605,13 @@ internal sealed class PlayerMapState
 			Logger.Write($"Hammerman Strikes Back: encoded active fleet map node 14 at region 0, node 5, stage {hammermanStage}.");
 			return;
 		}
-
+		if (activateDrTEvent && regionIndex == DrTRegionIndex && nodeIndex == DrTNodeIndex &&
+			string.Equals(nodeName, DrTNodeName, StringComparison.Ordinal))
+		{
+			EncodeActiveDrTEventNode(list, regionIndex, nodeIndex, drtStage);
+			Logger.Write($"Dr. T: encoded active stage map node 3 at region {regionIndex}, node {nodeIndex}, stage {drtStage}.");
+			return;
+		}
 		list.AddInt(regionIndex);
 		list.AddInt(nodeIndex);
 		list.AddString(nodeName ?? string.Empty);
@@ -641,6 +665,50 @@ internal sealed class PlayerMapState
 		list.AddInt(0);
 		list.AddString(null);
 		list.AddInt(HammermanTestUnixTime);
+	}
+
+	// Mirrors LogicEventManager::spawnEventNpc's addElement for an attack-event
+	// stage node (libg 0x2d7a80): node type 3, subtype -(stage+3), name = the
+	// event TID. The client rebuilds everything stage-related from that
+	// subtype, which LogicEventManager::getProgress reads back as
+	// abs(subtype)-3 = stage:
+	//   * PlayerMapItem::updateLevel (0x257814) type 3 ->
+	//     LogicPlayerMap::getNpcExpLevel (0x2f13fc) event branch ->
+	//     getClosestNpcWithDefenseValue(getDefenseValue(...))->getExpLevel(),
+	//     so the map badge shows from the FIRST view (a type-8 unique_npc node
+	//     instead shows the dummy row's ExpLevel 0 and keeps the badge hidden
+	//     until the first post-battle updateNodeLevel rewrites node+0x54);
+	//   * PlayerMapItem::setName (0x256490) type 3 -> StringTable::getString
+	//     ("TID_EVENT_1" -> "Dr. T Stage <number>");
+	//   * LogicGameMode::loadNpcAttackState (0x2f61f8) with subtype <= -3 ->
+	//     handleEventLevel(stage) (0x2f63b4) -> generateDrTerrorLevel, which
+	//     scales the dummy island NpcDataMessage loads by the stage.
+	// The client keeps such a node only while commodity 17000004 names the
+	// matching event row: LogicPlayerMap::fixEvents (0x2f36ac) skips the
+	// current event's row and every row sharing its tile, and rewrites every
+	// other event row's node to a placeholder — ClientAvatar.Encode therefore
+	// states DrTEventIndex there.
+	private static void EncodeActiveDrTEventNode(List<byte> list, int regionIndex, int nodeIndex, int drtStage)
+	{
+		list.AddInt(regionIndex);
+		list.AddInt(nodeIndex);
+		list.AddString(DrTTID);
+		for (int i = 0; i < ResourceBundleCount; i++)
+		{
+			list.AddInt(0);
+		}
+		list.AddInt((int)MapNodeType.Npc);
+		list.AddInt(-3 - drtStage);
+		list.AddBool(false);
+		// Node field 0x54 is the number the in-battle header draws for an
+		// event-generated level (HUD::enterGame 0x2158ea). spawnEventNpc leaves
+		// it 0; the stage itself is the value the player expects to see next to
+		// "Dr. T Stage" from the first attack on.
+		list.AddInt(drtStage);
+		list.AddInt(regionIndex);
+		list.AddInt(0);
+		list.AddString(null);
+		list.AddInt(0);
 	}
 
 	private static int GetNodeSubtype(Regions region, int nodeIndex, string nodeName)

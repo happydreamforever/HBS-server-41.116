@@ -488,6 +488,31 @@ internal class HB_CheatMessage : Message
 				Device.SendCommandFeedback("/hmstage <1-7>\n设置哈莫曼反击的波次，立即改变防御面板显示的舰队。");
 			}
 			break;
+		case "drtstage":
+		case "drt":
+			// The stage the client shows and scales the island to is the map
+			// node subtype -(stage+3) built from this value (plus every number
+			// the client derives from it), re-stated by the OwnHomeData below.
+			if (array.Length == 2 && int.TryParse(array[1], out int drtStage))
+			{
+				if (drtStage < ClientAvatar.DrTFirstStage || drtStage > ClientAvatar.DrTMaxStage)
+				{
+					Device.SendCommandFeedback($"阶段必须在 {ClientAvatar.DrTFirstStage} 到 {ClientAvatar.DrTMaxStage} 之间。");
+					break;
+				}
+
+				ClientAvatar drtAvatar = Device.Player.Avatar;
+				drtAvatar.DrTStage = drtStage;
+				VictoryPointManager.PersistAvatar(drtAvatar);
+				Logger.Write($"[DrT] cheat set stage {drtStage} for player {drtAvatar.UserID}.");
+				new OwnHomeDataMessage(Device).Send();
+				Device.SendCommandFeedback($"已将恐怖博士的阶段设为 {drtStage}（共 {ClientAvatar.DrTMaxStage} 阶）。");
+			}
+			else
+			{
+				Device.SendCommandFeedback("/drtstage <1-7>\n设置恐怖博士热带岛的阶段，立即改变地图节点的名称、等级徽章与进攻基地。");
+			}
+			break;
 		case "cleartroops":
 		{
 			for (int k = 0; k < 8; k++)

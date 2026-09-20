@@ -67,6 +67,24 @@ namespace UCS.Packets.Messages.Client
             else
             {
                 NpcBaseGenerationManager.AdvanceGeneration(defenderId);
+                // Dr. T stage battles: PendingBattleTargetId is the island tile
+                // (5888 tropical / 8449 volcano). A win is the headquarters
+                // falling — three stars, the same convention the Hammerman
+                // defence settles on — and the next stage is what the
+                // OwnHomeData below re-states as the stage node's -(stage+3)
+                // subtype. A loss leaves the stage unchanged.
+                if (defenderId == ClientAvatar.DrTTropicalTile || defenderId == ClientAvatar.DrTVolcanoTile)
+                {
+                    ClientAvatar avatar = Device.Player.Avatar;
+                    int stage = avatar.DrTStage;
+                    if (Stars >= 3)
+                    {
+                        avatar.AdvanceDrTStage();
+                        VictoryPointManager.PersistAvatar(avatar);
+                    }
+                    Logger.Write($"[DrT] stage battle on tile {defenderId}: stars={Stars} destruction={DestructionPct}% " +
+                        $"cleared={(Stars >= 3 ? "yes" : "no")}, stage {stage} -> {avatar.DrTStage}.");
+                }
             }
 
             Device.ClearPendingBattle();

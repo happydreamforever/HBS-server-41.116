@@ -424,11 +424,11 @@ internal class NpcDataMessage : Message
 		Data.AddString(value);
 		Data.AddInt(-1);
 		Data.AddRange(Device.Player.Avatar.Encode);
-		if (LevelID == 5888)
+		if (LevelID == UCS.Logic.ClientAvatar.DrTTropicalTile)
 		{
 			num8 = 17000336;
 		}
-		else if (LevelID == 8449)
+		else if (LevelID == UCS.Logic.ClientAvatar.DrTVolcanoTile)
 		{
 			num8 = 17000387;
 		}

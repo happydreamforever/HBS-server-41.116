@@ -28,6 +28,27 @@ internal class ClientAvatar : Avatar
 
 	internal const int HammermanEventSeed = 522;
 
+	// Dr. T (the tropical-island stage event). The client resolves its whole
+	// event state from commodity 17000004: value 8 is this build's events.csv
+	// row "DR_T_0" (TID_EVENT_1, region 23 node 0, 7 stages, DummyNpc
+	// dummy_small_b); value 9 would be the volcano island "DR_T_Volcano_0"
+	// (region 33 node 1). While 8 is stated, LogicPlayerMap::fixEvents leaves
+	// the Dr. T stage node alone, the map badge is derived from the row's
+	// defense curve and handleEventLevel scales the attacked island by the
+	// stage — see PlayerMapState.EncodeActiveDrTEventNode.
+	internal const int DrTEventIndex = 8;
+
+	internal const int DrTFirstStage = 1;
+
+	// NumLevels of the DR_T event rows.
+	internal const int DrTMaxStage = 7;
+
+	// The two Dr. T islands' composite tiles (region << 8 | node) — the
+	// AttackTileMessage/NpcDataMessage LevelID each island attacks with.
+	internal const int DrTTropicalTile = 5888;
+
+	internal const int DrTVolcanoTile = 8449;
+
 	private const int CurrentEventCommodityGlobalId = 17000004;
 
 	private const int CurrentEventProgressCommodityGlobalId = 17000005;
@@ -220,6 +241,14 @@ internal class ClientAvatar : Avatar
 	// Whether the wave armed in HammermanPendingStage is one the player is
 	// expected to hold (see the "player_wins" flag in Config/hammerman_replay.json).
 	internal bool HammermanPendingWins = false;
+
+	// Current Dr. T stage (1..DrTMaxStage). Everything the client shows or
+	// scales — the map badge number, the "Dr. T Stage <n>" name and the level
+	// generateDrTerrorLevel builds — comes from the stage node's -(stage+3)
+	// subtype, which is built from this number, so it is the only Dr. T state
+	// the server owns. Advanced by AttackResultMessage when a stage's
+	// headquarters falls; wraps back to stage 1 after stage 7.
+	internal int DrTStage = DrTFirstStage;
 
 	// Composite megabase ranking score, the same format the 30.125 client uses
 	// (LogicLevel::calculateMegabaseScore): 1000000*level + 1000*destroyed + total.
@@ -418,7 +447,11 @@ internal class ClientAvatar : Avatar
 	// It is taken from the runtime config (which carries the whole client state the
 	// original server used to send) with the values this server owns patched in:
 	//   * the Trader visit counters, for every player, and
-	//   * the Hammerman event commodities, for the test player only.
+	//   * the event commodities, for the test player only: the current event is
+	//     Dr. T (17000004 = DrTEventIndex) so the client keeps and drives the
+	//     Dr. T stage node, while the fleet wave (17000005) and the seed
+	//     (17000008) stay Hammerman's — the patched client selects the fleet
+	//     event itself and reads only the wave from 17000005.
 	// PatchCommodityValue only replaces values, so the pair count stays valid.
 	private List<byte> EncodeCommodityTestValues(JToken configuredValues, TraderCommoditySnapshot trader, bool patchEvents)
 	{
@@ -430,7 +463,14 @@ internal class ClientAvatar : Avatar
 			bool eventsPatched = true;
 			if (patchEvents)
 			{
-				bool currentEventPatched = PatchCommodityValue(patchedArray, CurrentEventCommodityGlobalId, HammermanEventIndex);
+				// The current event must be Dr. T, not Hammerman: the client keeps
+				// an active event node only at the current event's tile
+				// (LogicPlayerMap::fixEvents rewrites every other event row's node
+				// to a placeholder), and both the map badge and the level the
+				// attack scales to come from the current row's defense curve. The
+				// fleet is unaffected — its native tick selector is patched to
+				// event 7 on the client and its panel reads only 17000005/17000008.
+				bool currentEventPatched = PatchCommodityValue(patchedArray, CurrentEventCommodityGlobalId, DrTEventIndex);
 				bool progressPatched = PatchCommodityValue(patchedArray, CurrentEventProgressCommodityGlobalId, HammermanStage);
 				bool seedPatched = PatchCommodityValue(patchedArray, CurrentEventSeedCommodityGlobalId, HammermanEventSeed);
 				bool attacksPatched = PatchCommodityValue(patchedArray, CurrentEventAttacksCommodityGlobalId, 0);
@@ -465,7 +505,7 @@ internal class ClientAvatar : Avatar
 		if (patchEvents)
 		{
 			pairs.Add(CurrentEventCommodityGlobalId);
-			pairs.Add(HammermanEventIndex);
+			pairs.Add(DrTEventIndex);
 			pairs.Add(CurrentEventProgressCommodityGlobalId);
 			pairs.Add(HammermanStage);
 			pairs.Add(CurrentEventSeedCommodityGlobalId);
@@ -536,6 +576,13 @@ internal class ClientAvatar : Avatar
 		{
 			HammermanStage++;
 		}
+	}
+
+	// Called when a Dr. T stage is cleared (its headquarters fell). The event is
+	// a 7-stage cycle, so stage 7 wraps back to stage 1.
+	internal void AdvanceDrTStage()
+	{
+		DrTStage = DrTStage >= DrTMaxStage ? DrTFirstStage : DrTStage + 1;
 	}
 
 	// Settles the defence armed by the last replay. Returns true when a wave was
@@ -667,6 +714,7 @@ internal class ClientAvatar : Avatar
 				{ "HammermanStage", HammermanStage },
 				{ "HammermanPendingStage", HammermanPendingStage },
 				{ "HammermanPendingWins", HammermanPendingWins },
+				{ "DrTStage", DrTStage },
 				{ "Trader", (Trader ?? new TraderVisit()).Save() },
 				{ "RegistrationTime", RegistrationTime },
 				{ "Layout", Layout },
@@ -1003,6 +1051,13 @@ internal class ClientAvatar : Avatar
 			HammermanPendingStage = 0;
 		}
 		HammermanPendingWins = HammermanPendingStage > 0 && (jObject.Value<bool?>("HammermanPendingWins") ?? false);
+		// Saves written before Dr. T progression existed start on stage 1, which
+		// is what the stage node's subtype is otherwise hardcoded to.
+		DrTStage = jObject.Value<int?>("DrTStage") ?? DrTFirstStage;
+		if (DrTStage < DrTFirstStage || DrTStage > DrTMaxStage)
+		{
+			DrTStage = DrTFirstStage;
+		}
 		// The wave is the whole event state a player can see: the fleet panel and
 		// the map badge are both drawn from commodity 17000005, so a save whose
 		// value the server did not pick up is indistinguishable from a client that
@@ -1011,6 +1066,7 @@ internal class ClientAvatar : Avatar
 		{
 			Logger.Write($"[Hammerman] {PPFilePath}: loaded wave {HammermanStage} for player {UserID} " +
 				$"(pending wave {HammermanPendingStage}, declared {(HammermanPendingWins ? "held" : "lost")}).");
+			Logger.Write($"[DrT] {PPFilePath}: loaded stage {DrTStage} for player {UserID}.");
 		}
 		// Saves written before the Trader existed have no visit; EnsureVisit rolls one
 		// on the next login.
