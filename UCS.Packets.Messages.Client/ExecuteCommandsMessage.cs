@@ -76,8 +76,12 @@ internal class ExecuteCommandsMessage : Message
 		}
 		if (Count == 0 && Device.PlayerState == State.IN_BATTLE && SubTick % 60 != 0)
 		{
-			// Client signals battle end here; VP/shields/NPC regen are applied in
-			// AttackResultMessage (14116) which still needs PendingBattleTargetId.
+			// Client signals battle end here (the flush carries the payload-less
+			// EndCombatCommand 603). 30.125 sends no result message — the fight
+			// itself is settled when its battle-end screen sends GoHomeMessage
+			// (14101), which credits the tile's loot bundle and resets the
+			// IN_BATTLE state; AttackResultMessage (14116) does not exist in
+			// this client.
 			new CanProceedMessage(Device).Send();
 		}
 	}

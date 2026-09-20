@@ -11,6 +11,14 @@ using UCS.Packets.Messages.Server;
 
 namespace UCS.Packets.Messages.Client
 {
+    // COMPATIBILITY PATH ONLY: client 30.125 never sends this message. libg.so
+    // has no message type 14116 (LogicMagicMessageFactory::createMessageByType
+    // 0x2f3954 jumps 14101..14123 without it), AttackResultMessage's own
+    // getMessageType returns 14101 there, and its constructors have zero
+    // callers — the class is a vestige of an older protocol. The real
+    // battle-end settle (loot credit, state reset) lives in GoHomeMessage
+    // (14101), the one message the client's battle-end screen actually sends.
+    // This handler stays so a client that does report a result keeps working.
     internal class AttackResultMessage : Message
     {
         internal int Stars = 0;

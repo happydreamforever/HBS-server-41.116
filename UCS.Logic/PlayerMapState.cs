@@ -638,11 +638,23 @@ internal sealed class PlayerMapState
 		list.AddInt(regionIndex);
 		list.AddInt(nodeIndex);
 		list.AddString(nodeName ?? string.Empty);
-		for (int i = 0; i < 5; i++)
-		{
-			list.AddInt(0);
-		}
 		int tileIndex = (regionIndex << 8) | nodeIndex;
+		// The five bundle ints ARE the tile's loot: LogicMapNode::decode
+		// (0x2eea8a) reads them into the node's embedded LogicResourceBundle and
+		// LogicGameMode::setLootForAttacker (0x2f7164) uses that bundle as the
+		// battle's available loot — the pool "Chance to get" draws from. Order
+		// is resources.csv row order: Diamonds, gold, wood, stone, iron. Only
+		// npc_base tiles carry loot; see NpcTileLoot.
+		bool isNpcBase = string.Equals(nodeName, "npc_base", StringComparison.Ordinal);
+		int[] tileLoot = isNpcBase ? NpcTileLoot.ForTile(tileIndex) : null;
+		for (int i = 0; i < ResourceBundleCount; i++)
+		{
+			list.AddInt(tileLoot != null && i < tileLoot.Length ? tileLoot[i] : 0);
+		}
+		if (tileLoot != null && tileLoot[1] + tileLoot[2] + tileLoot[3] + tileLoot[4] > 0)
+		{
+			Logger.WriteDebug($"[NpcTileLoot] tile {tileIndex} loot g/w/s/i = {NpcTileLoot.Describe(tileLoot)}.");
+		}
 		bool isDeepsea = string.Equals(nodeName, "deepsea", StringComparison.Ordinal);
 		MapNodeType nodeType = isDeepsea && IsDeepseaTileExhausted(tileIndex)
 			? MapNodeType.Node0D
