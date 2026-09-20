@@ -487,6 +487,14 @@ internal class NpcDataMessage : Message
 		Data.AddInt(LevelID);
 		Data.AddInt(CoopBaseTileIndex);
 		Data.AddBool(ScoutMode);
+		// The client's decode reads three more ints after the scout flag
+		// (NpcDataMessage::decode stores them at +0x50/+0x54/+0x58; none has an
+		// accessor and the ctor zeroes them). +0x54 is the battle tile the
+		// level-loading code feeds into its node lookup — stopping the buffer at
+		// the bool makes those reads run off the end and the attack crash on load.
+		Data.AddInt(0);
+		Data.AddInt(LevelID);
+		Data.AddInt(0);
 		Data.AddRange(TestValueManager.ReadJToken(jObject["NpcDataMessage_end"]));
 	}
 }
