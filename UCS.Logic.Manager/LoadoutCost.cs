@@ -44,16 +44,26 @@ namespace UCS.Logic.Manager;
 //   getResourceDiamondCost(goldData, net, net) (0x2fb26f) diamonds are spent instead and
 //   the gold is not charged; net ≤ 0 → the displaced surplus is given back. With
 //   needed == have the diamond formula's ratio term is exactly 200/200 = 1, so
-//   diamonds = max(1, base(net)) with
+//   the instant deduction = max(1, base(net)) with
 //
 //     big  = net ≥ 100000                                   (have-based branch)
-//     x    = isqrt(net) / (big ? 4 : 2)                     (DIVISOR_1)
+//     x    = isqrt(have) / (big ? 4 : 2)                    (DIVISOR_1)
 //     q    = x > 1024 ? (x·x/(big ? 30 : 150))·x : x·x·x/(big ? 30 : 150)  (DIVISOR_2)
 //     base = (isqrt(q) + (big ? 35 : 1)) × 50 / 100         (COIN_MULTIPLIER — gold)
 //     diamonds = max(1, base)                               (isqrt helper: 0x3a34fc)
 //
 //     checked against the shipped csv: 1000 gold → 2 diamonds, 10 000 → 14,
 //     100 000 → 81 (big branch).
+//
+//   The POPOVER shows a different diamond number: the QuestionPopUp ctor prices with
+//   calculateResourceDiamondCost (0x2fb39d) = Σ getResourceDiamondCost(getData(i),
+//   getAmount(i), available_i) — the cost bundle against the avatar's CURRENT
+//   resources, i.e. needed = net gold but have = the wallet. The formula is
+//   identical, only the `have` input differs, and with have < needed the ratio term
+//   (200·needed/have)/200 grows above 1 — so the displayed estimate is HIGHER than
+//   what an instant load actually deducts (kkk's 229 600 gold loadout displays 243
+//   with ~34k gold in the wallet; an instant load deducts the 136 of the
+//   have == needed price). The log prints both.
 //
 //   The divisor names are globals.csv rows the client reads at createReferences
 //   (0x2c8e41); they are looked up from the server's own copy of that csv, with the
@@ -101,6 +111,8 @@ internal static class LoadoutCost
 		public int DisplacedGold;
 		public int NetGold;
 		public int RefundGold;
+		public int HaveGold;
+		public int PopupDiamonds;
 		public int InstantDiamonds;
 	}
 
@@ -249,9 +261,16 @@ internal static class LoadoutCost
 		int net = result.CostGold - result.DisplacedGold;
 		result.NetGold = Math.Max(0, net);
 		result.RefundGold = Math.Max(0, -net);
-		result.InstantDiamonds = result.NetGold >= 1
-			? GoldToDiamonds(result.NetGold, result.NetGold)
-			: 0;
+		if (result.NetGold < 1)
+		{
+			return result;
+		}
+		// What the popover displays: the cost bundle priced against the avatar's CURRENT
+		// resources (calculateResourceDiamondCost 0x2fb39d) — only gold is in the bundle.
+		result.HaveGold = Math.Max(0, avatar.Resource_Resource1);
+		result.PopupDiamonds = GoldToDiamonds(result.NetGold, result.HaveGold);
+		// What an instant load actually deducts: execute prices with have = needed = net.
+		result.InstantDiamonds = GoldToDiamonds(result.NetGold, result.NetGold);
 		return result;
 	}
 
@@ -345,32 +364,42 @@ internal static class LoadoutCost
 			Logger.Write($"[PresetCost]   training gold {cost.CostGold} − displaced {cost.DisplacedGold} " +
 				$"→ {cost.NetGold} gold (the client's gold path charges this)");
 		}
-		if (cost.InstantDiamonds > 0)
+		if (cost.NetGold < 1)
 		{
-			Logger.Write($"[PresetCost]   instant (diamonds) for {cost.NetGold} gold: " +
-				$"{DiamondSteps(cost.NetGold)} = {cost.InstantDiamonds} diamonds");
+			Logger.Write("[PresetCost]   diamonds: nothing to buy — the loadout loads free of charge");
+			return;
+		}
+		if (cost.HaveGold < 1)
+		{
+			Logger.Write("[PresetCost]   popover diamonds: 0 (the formula returns 0 for an empty wallet)");
 		}
 		else
 		{
-			Logger.Write("[PresetCost]   instant (diamonds): nothing to buy — the loadout loads free of charge");
+			Logger.Write($"[PresetCost]   popover diamonds (what the UI shows) for {cost.NetGold} gold " +
+				$"with {cost.HaveGold} gold in the wallet: {DiamondSteps(cost.NetGold, cost.HaveGold)} " +
+				$"= {cost.PopupDiamonds}");
 		}
+		Logger.Write($"[PresetCost]   instant-load deduction (execute prices have = needed = " +
+			$"{cost.NetGold}): {DiamondSteps(cost.NetGold, cost.NetGold)} = {cost.InstantDiamonds}");
 	}
 
-	private static string DiamondSteps(int gold)
+	private static string DiamondSteps(int needed, int have)
 	{
-		bool big = gold >= 100000;
+		bool big = have >= 100000;
 		int div1 = big ? _bigDiv1 : _div1;
 		int div2 = big ? _bigDiv2 : _div2;
 		int adder = big ? 35 : 1;
-		int x = Isqrt(gold) / div1;
+		int x = Isqrt(have) / div1;
 		long cube = x > 1024 ? (long)x * x / div2 * x : (long)x * x * x / div2;
 		int q = Isqrt(cube);
 		int baseCost = (q + adder) * _coinMultiplier / 100;
+		int shownNeeded = have > 10000000 ? needed / 200 : needed;
+		int shownHave = have > 10000000 ? have / 200 : have;
 		string cubeText = x > 1024
 			? $"(x·x/{div2})·x = {cube}"
 			: $"x·x·x/{div2} = {cube}";
-		return $"big={big}; x=isqrt({gold})/{div1}={x}; {cubeText}; isqrt={q}; +{adder}; " +
-			$"×{_coinMultiplier}/100={baseCost}; ×(200·need/have)/200=×1; max(1,·)";
+		return $"big={big}; x=isqrt({have})/{div1}={x}; {cubeText}; isqrt={q}; +{adder}; " +
+			$"×{_coinMultiplier}/100={baseCost}; ×(200·{shownNeeded}/{shownHave})/200; max(1,·)";
 	}
 
 	private static void EnsureGlobals()
