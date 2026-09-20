@@ -138,8 +138,8 @@ internal static class LoadoutCost
 				}
 				else
 				{
-					Logger.Write($"[PresetCost] loadout {index}: empty slot (no boat stores a troop in it) — " +
-						"the client shows no cost for it");
+					Logger.Write($"[PresetCost] loadout {index}: client shows diamonds 0, gold 0 " +
+						"(empty slot - no boat stores a troop in it, nothing to load)");
 				}
 			}
 		}
@@ -184,7 +184,7 @@ internal static class LoadoutCost
 			if (troop == null || housing <= 0)
 			{
 				Logger.WriteWarning($"[PresetCost] loadout {index}: troop {troopGid} has no csv row or no " +
-					"housing space — boat skipped");
+					"housing space - boat skipped");
 				continue;
 			}
 			int capacity = BoatCapacity(boat.Value<int?>("lvl") ?? 0);
@@ -231,7 +231,7 @@ internal static class LoadoutCost
 			{
 				Logger.WriteWarning($"[PresetCost] loadout {index}: boat {slot} computes {row.Trainable} " +
 					$"trainable {row.Troop} (capacity {capacity}, housing {housing}, {curCount}+{trainCount} " +
-					"aboard) — clamped to 0");
+					"aboard) - clamped to 0");
 				row.Trainable = 0;
 			}
 			if (row.Trainable == 0)
@@ -330,76 +330,125 @@ internal static class LoadoutCost
 
 	private static void LogPresetCost(PresetCost cost)
 	{
-		Logger.Write($"[PresetCost] loadout {cost.PresetIndex} '{cost.Name}' over {cost.Boats.Count} landing boat(s):");
-		foreach (BoatRow boat in cost.Boats)
+		// Headline: the two numbers the client's popover shows for this slot.
+		int shownDiamonds = cost.NetGold < 1 ? 0 : cost.PopupDiamonds;
+		Logger.Write($"[PresetCost] loadout {cost.PresetIndex} '{cost.Name}': " +
+			$"client shows diamonds {shownDiamonds}, gold {cost.NetGold}");
+		if (cost.Boats.Count > 0)
 		{
-			string trainable;
-			if (boat.CurType == boat.TroopGlobalId)
+			Logger.Write("[PresetCost]   the gold, per boat:");
+			foreach (BoatRow boat in cost.Boats)
 			{
-				trainable = $"({boat.Capacity} − ({boat.CurCount} stored + {boat.TrainCount} training) × " +
-					$"{boat.Housing}) / {boat.Housing}";
-			}
-			else
-			{
-				trainable = $"{boat.Capacity} / {boat.Housing}";
-			}
-			Logger.Write($"[PresetCost]   boat {boat.BoatIndex}: {boat.Troop} x{boat.Trainable} " +
-				$"[{trainable}] level {boat.TroopLevel} @ {boat.UnitCost} gold = " +
-				$"{boat.Trainable * boat.UnitCost} gold; boat holds {boat.Cur} x{boat.CurCount} " +
-				$"+{boat.TrainCount} in training");
-			if (boat.CurUnitCost > 0)
-			{
-				Logger.Write($"[PresetCost]     type switch — displaced {boat.Cur} x" +
-					$"{boat.CurCount + boat.TrainCount} (level {boat.CurLevel} @ {boat.CurUnitCost} gold) = " +
-					$"{(boat.CurCount + boat.TrainCount) * boat.CurUnitCost} gold");
+				Logger.Write($"[PresetCost]     boat {boat.BoatIndex}: load {boat.Troop} x{boat.Trainable} = " +
+					$"{boat.Trainable} * {boat.UnitCost} = {boat.Trainable * boat.UnitCost} gold " +
+					$"({boat.Troop} trains for {boat.UnitCost} gold at level {boat.TroopLevel})");
+				if (boat.CurType == boat.TroopGlobalId)
+				{
+					int used = boat.Housing * (boat.CurCount + boat.TrainCount);
+					Logger.Write($"[PresetCost]       space: capacity {boat.Capacity} - {used} " +
+						$"({boat.CurCount} stored + {boat.TrainCount} in training, {boat.Housing} housing each) " +
+						$"= {boat.Capacity - used} free -> {boat.Trainable} fit");
+				}
+				else
+				{
+					Logger.Write($"[PresetCost]       space: full capacity {boat.Capacity} free " +
+						$"(boat holds {boat.Cur} x{boat.CurCount}, {boat.TrainCount} in training) " +
+						$"-> {boat.Capacity} / {boat.Housing} housing = {boat.Trainable} fit");
+				}
+				if (boat.CurUnitCost > 0)
+				{
+					Logger.Write($"[PresetCost]       switching away from {boat.Cur} x{boat.CurCount + boat.TrainCount} " +
+						$"(level {boat.CurLevel}, {boat.CurUnitCost} gold each) throws out troops worth " +
+						$"{(boat.CurCount + boat.TrainCount) * boat.CurUnitCost} gold");
+				}
 			}
 		}
 		if (cost.RefundGold > 0)
 		{
-			Logger.Write($"[PresetCost]   training gold {cost.CostGold} − displaced {cost.DisplacedGold} " +
-				$"→ the load PAYS BACK {cost.RefundGold} gold (client gives the surplus instead of charging)");
+			Logger.Write($"[PresetCost]   gold total: boats {cost.CostGold} - thrown-out troops {cost.DisplacedGold} " +
+				$"-> the load PAYS BACK {cost.RefundGold} gold");
 		}
 		else
 		{
-			Logger.Write($"[PresetCost]   training gold {cost.CostGold} − displaced {cost.DisplacedGold} " +
-				$"→ {cost.NetGold} gold (the client's gold path charges this)");
+			Logger.Write($"[PresetCost]   gold total: boats {cost.CostGold} - thrown-out troops {cost.DisplacedGold} " +
+				$"= {cost.NetGold} gold  <- the gold the client shows");
 		}
 		if (cost.NetGold < 1)
 		{
-			Logger.Write("[PresetCost]   diamonds: nothing to buy — the loadout loads free of charge");
+			Logger.Write("[PresetCost]   diamonds: 0 - nothing to buy, this loadout loads free of charge");
 			return;
 		}
 		if (cost.HaveGold < 1)
 		{
-			Logger.Write("[PresetCost]   popover diamonds: 0 (the formula returns 0 for an empty wallet)");
+			Logger.Write("[PresetCost]   diamonds the client shows: 0 (the formula returns 0 for an empty wallet)");
+			Logger.Write($"[PresetCost]   an instant load would deduct {cost.InstantDiamonds} diamonds " +
+				$"(it prices with have = needed = {cost.NetGold}):");
+			LogDiamondBreakdown(cost.NetGold, cost.NetGold);
+			return;
 		}
-		else
-		{
-			Logger.Write($"[PresetCost]   popover diamonds (what the UI shows) for {cost.NetGold} gold " +
-				$"with {cost.HaveGold} gold in the wallet: {DiamondSteps(cost.NetGold, cost.HaveGold)} " +
-				$"= {cost.PopupDiamonds}");
-		}
-		Logger.Write($"[PresetCost]   instant-load deduction (execute prices have = needed = " +
-			$"{cost.NetGold}): {DiamondSteps(cost.NetGold, cost.NetGold)} = {cost.InstantDiamonds}");
+		Logger.Write($"[PresetCost]   diamonds the client shows: {cost.PopupDiamonds}, " +
+			$"priced against the wallet ({cost.HaveGold} gold):");
+		LogDiamondBreakdown(cost.NetGold, cost.HaveGold);
+		Logger.Write($"[PresetCost]   an instant load actually deducts {cost.InstantDiamonds} diamonds, " +
+			$"not {cost.PopupDiamonds}: the charge is priced with have = needed = {cost.NetGold}:");
+		LogDiamondBreakdown(cost.NetGold, cost.NetGold);
 	}
 
-	private static string DiamondSteps(int needed, int have)
+	// One numbered line per step of getResourceDiamondCost (0x2fb26f). Plain ASCII and
+	// one operation per line, so the console output can be read against the formula.
+	private static void LogDiamondBreakdown(int needed, int have)
 	{
+		if (have < 1 || have > 100000000)
+		{
+			Logger.Write("[PresetCost]     the wallet is outside 1..100000000 -> the formula returns 0");
+			return;
+		}
+		if (needed >= 100000000)
+		{
+			Logger.Write("[PresetCost]     needed is >= 100000000 -> the formula returns 0");
+			return;
+		}
 		bool big = have >= 100000;
 		int div1 = big ? _bigDiv1 : _div1;
 		int div2 = big ? _bigDiv2 : _div2;
 		int adder = big ? 35 : 1;
-		int x = Isqrt(have) / div1;
+		Logger.Write($"[PresetCost]     wallet {have} gold is {(big ? "at or above" : "under")} 100000, " +
+			$"so the {(big ? "big" : "small")} resource rules apply (divide by {div1} and {div2}, add {adder})");
+		if (needed < 0)
+		{
+			needed = 0;
+		}
+		int sqrtHave = Isqrt(have);
+		int x = sqrtHave / div1;
+		Logger.Write($"[PresetCost]     1) integer sqrt of {have} = {sqrtHave}, / {div1} = {x}");
 		long cube = x > 1024 ? (long)x * x / div2 * x : (long)x * x * x / div2;
-		int q = Isqrt(cube);
-		int baseCost = (q + adder) * _coinMultiplier / 100;
-		int shownNeeded = have > 10000000 ? needed / 200 : needed;
-		int shownHave = have > 10000000 ? have / 200 : have;
 		string cubeText = x > 1024
-			? $"(x·x/{div2})·x = {cube}"
-			: $"x·x·x/{div2} = {cube}";
-		return $"big={big}; x=isqrt({have})/{div1}={x}; {cubeText}; isqrt={q}; +{adder}; " +
-			$"×{_coinMultiplier}/100={baseCost}; ×(200·{shownNeeded}/{shownHave})/200; max(1,·)";
+			? $"({x} * {x} / {div2}) * {x}"
+			: $"{x} * {x} * {x} / {div2}";
+		Logger.Write($"[PresetCost]     2) {cubeText} = {cube}");
+		int q = Isqrt(cube);
+		Logger.Write($"[PresetCost]     3) integer sqrt of {cube} = {q}");
+		int baseCost = (q + adder) * _coinMultiplier / 100;
+		Logger.Write($"[PresetCost]     4) ({q} + {adder}) * {_coinMultiplier} / 100 = {baseCost} " +
+			"(the gold multiplier halves it) <- base price");
+		int scaledNeeded = needed;
+		int scaledHave = have;
+		if (have > 10000000)
+		{
+			scaledNeeded = needed / 200;
+			scaledHave = have / 200;
+			Logger.Write($"[PresetCost]     5) wallet is over 10000000, needed and have are both " +
+				$"divided by 200 -> {scaledNeeded} and {scaledHave}");
+		}
+		else
+		{
+			Logger.Write("[PresetCost]     5) wallet is 10000000 or less, no rescaling");
+		}
+		long ratio = 200L * scaledNeeded / scaledHave;
+		Logger.Write($"[PresetCost]     6) 200 * {scaledNeeded} / {scaledHave} = {ratio}");
+		long fin = (long)baseCost * ratio / 200;
+		Logger.Write($"[PresetCost]     7) {baseCost} * {ratio} / 200 = {fin}, at least 1 " +
+			$"-> {Math.Max(1, fin)} diamonds");
 	}
 
 	private static void EnsureGlobals()
@@ -527,7 +576,7 @@ internal static class LoadoutCost
 		if (level >= costs.Length)
 		{
 			Logger.WriteWarning($"[PresetCost] {troop.Name} has no training cost for level {level} " +
-				$"(csv has {costs.Length}) — using the last one");
+				$"(csv has {costs.Length}) - using the last one");
 			level = costs.Length - 1;
 		}
 		return int.TryParse(costs[level], out int cost) ? cost : 0;
