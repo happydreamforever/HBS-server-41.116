@@ -495,6 +495,8 @@ internal class NpcDataMessage : Message
 		Data.AddInt(0);
 		Data.AddInt(LevelID);
 		Data.AddInt(0);
+		Logger.WriteDebug($"[NpcData] 24133 wire: npc_gid={num8}, tile={LevelID}, coop={CoopBaseTileIndex}, " +
+			$"scout={ScoutMode}, tail=0/{LevelID}/0, level='{text}' ({text2.Length} chars)");
 		Data.AddRange(TestValueManager.ReadJToken(jObject["NpcDataMessage_end"]));
 	}
 }
