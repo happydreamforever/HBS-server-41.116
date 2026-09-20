@@ -55,17 +55,38 @@ namespace UCS.Logic.Manager;
 //     checked against the shipped csv: 1000 gold → 2 diamonds, 10 000 → 14,
 //     100 000 → 81 (big branch).
 //
-//   The POPOVER shows a different diamond number: the QuestionPopUp ctor prices with
-//   calculateResourceDiamondCost (0x2fb39d) = Σ getResourceDiamondCost(getData(i),
-//   getAmount(i), available_i) — the cost bundle against the avatar's CURRENT
-//   resources, i.e. needed = net gold but have = the wallet. The formula is
-//   identical, only the `have` input differs, and with have < needed the ratio term
-//   (200·needed/have)/200 grows above 1 — so the displayed estimate is HIGHER than
-//   what an instant load actually deducts (kkk's 229 600 gold loadout displays 243
-//   with ~34k gold in the wallet; an instant load deducts the 136 of the
-//   have == needed price). The log prints both.
+//   THE DIAMOND NUMBER THE POPOVER SHOWS (QuestionPopUp ctor for a LogicCommand,
+//   0x261938, type-0x2f branch — decoded and verified against kkk's device, where
+//   217800 gold shows 271 and 286900 gold shows 287 regardless of the wallet):
 //
-//   The divisor names are globals.csv rows the client reads at createReferences
+//     shown = getResourceDiamondCost(goldData, net, net)          (the instant gold part)
+//           + Σ per boat with trainable > 0:                      (getTroopsToTrain 0x2b332d —
+//                                                                  one LogicDataSlot{data, trainable}
+//                                                                  per boat, NOT merged per troop)
+//                SpeedUpCost(TrainingTime(level) × trainable)    (getSpeedUpCostTrainTroops
+//                                                                  0x2fae70, data variant)
+//           + Σ per boat whose CURRENT troop already equals the
+//             preset troop (getBoatsWithCorrectTroop 0x2b3408,
+//             curType via 0x2b3233) with a non-empty queue:
+//                SpeedUpCost(queueTotalSeconds) × remaining / total   (0x2faf6c variant:
+//                getTotalSecondsForAllUnits / getTotalRemainingSeconds)
+//
+//     SpeedUpCost(seconds) = LogicGlobals::getSpeedUpCost 0x2cbe96:
+//       m = seconds / 60                       (integer division, floor)
+//       s = isqrt(m × 50)
+//       e = isqrt(s × s × s)
+//       return max(1, e / SPEED_UP_COST_DIVISOR)                  (globals.csv, 16)
+//     then (getSpeedUpCostWithMultiplier 0x2faf0c + the callers):
+//       cost = ceil( floor(SpeedUpCost(T) × DIAMOND_COST_MULTIPLIER_TRAIN_TROOPS / 100)
+//                    × remaining / total )                        (mult global: 100)
+//       diamonds = ceil(cost × discount / 100)                    (calendar discount, 100
+//                                                                  with no events)
+//
+//     Device-verified sums: loadout0 131 (gold) + 140 (training) = 271; loadout1
+//     157 + 130 = 287; the earlier 229600 run 136 + 107 = 243. The wallet plays no
+//     part — kkk's 0/10/1000/100000-gold wallets all showed the same numbers.
+//
+//   The global names are globals.csv rows the client reads at createReferences
 //   (0x2c8e41); they are looked up from the server's own copy of that csv, with the
 //   shipped values kept as fallback.
 internal static class LoadoutCost
@@ -80,6 +101,11 @@ internal static class LoadoutCost
 	private static int _bigDiv1 = 4;
 	private static int _bigDiv2 = 30;
 	private static int _coinMultiplier = 50;
+	private static int _trainMult = 100;
+	private static int _speedUpDivisor = 16;
+	// LogicCalendar::getDiscountMultiplier — the server has no calendar discount events,
+	// so the client always computes 100 here too.
+	private const int CalendarDiscount = 100;
 	private static bool _globalsReady;
 
 	// One boat's slice of a loadout cost. Every field exists so the log can show the
@@ -100,6 +126,14 @@ internal static class LoadoutCost
 		public int TrainCount;
 		public int CurLevel;
 		public int CurUnitCost;
+		// training speed-up (the diamond part of the popover)
+		public int UnitTime;
+		public int TrainSeconds;
+		public int SpeedUpDiamonds;
+		// queue speed-up (second loop — boats already holding the preset troop)
+		public int QueueTotalSeconds;
+		public int QueueRemainingSeconds;
+		public int QueueSpeedUpDiamonds;
 	}
 
 	public sealed class PresetCost
@@ -107,11 +141,13 @@ internal static class LoadoutCost
 		public int PresetIndex;
 		public string Name;
 		public List<BoatRow> Boats = new List<BoatRow>();
+		public List<BoatRow> QueueBoats = new List<BoatRow>();
 		public int CostGold;
 		public int DisplacedGold;
 		public int NetGold;
 		public int RefundGold;
-		public int HaveGold;
+		public int TrainDiamonds;
+		public int QueueDiamonds;
 		public int PopupDiamonds;
 		public int InstantDiamonds;
 	}
@@ -240,6 +276,13 @@ internal static class LoadoutCost
 			}
 			result.CostGold += row.Trainable * row.UnitCost;
 
+			// The diamond part, loop one: every boat with trainable > 0 also prices the
+			// instant training of its new troops (getTroopsToTrain / getSpeedUpCostTrainTroops).
+			row.UnitTime = troop.TrainingTime;
+			row.TrainSeconds = row.UnitTime * row.Trainable;
+			row.SpeedUpDiamonds = SpeedUpDiamonds(row.TrainSeconds, row.TrainSeconds);
+			result.TrainDiamonds += row.SpeedUpDiamonds;
+
 			// A boat that has to switch troop type throws away what it held; the client
 			// subtracts that value from what it charges.
 			if (curType != 0 && curType != troopGid)
@@ -258,19 +301,69 @@ internal static class LoadoutCost
 		{
 			return null;
 		}
+
+		// The diamond part, loop two: boats whose CURRENT troop already equals the preset
+		// troop (getBoatsWithCorrectTroop 0x2b3408, curType via 0x2b3233) speed up their
+		// production queue instead. No trainable gate on this loop — but a queue price
+		// needs a queue (getCurrentlyTrainedUnit != 0, else the call returns 0).
+		foreach (JObject boat in FindLandingBoats(root))
+		{
+			int troopGid = ReadTroop(boat, index);
+			if (troopGid == 0 || !TryGetBoatIndex(boat, avatar, out int slot))
+			{
+				continue;
+			}
+			int trainCount = TrainCount(boat);
+			DataSlot stored = avatar.BoatsInfo[slot];
+			bool hasUnits = stored.Data != 0 && stored.Value > 0;
+			int curType = hasUnits ? stored.Data : CurrentProductionTroop(boat, trainCount);
+			if (curType != troopGid || trainCount < 1)
+			{
+				continue;
+			}
+			Characters queuedTroop = CSVManager.Tables.GetWithGlobalID(curType) as Characters;
+			if (queuedTroop == null || queuedTroop.TrainingTime <= 0)
+			{
+				continue;
+			}
+			BoatRow row = new BoatRow
+			{
+				BoatIndex = slot,
+				TroopGlobalId = troopGid,
+				Troop = TroopName(troopGid, queuedTroop),
+				CurType = curType,
+				Cur = TroopName(curType, queuedTroop),
+				TrainCount = trainCount
+			};
+			// getTotalSecondsForAllUnits is the running total of the queue's training
+			// times; getTotalRemainingSeconds is the current unit's timer plus the
+			// full time of the units behind it. The server's unit_prod entries carry
+			// each queued unit's remaining seconds as t (equal to the full time while
+			// nothing ticks), which is exactly the unticked-queue case.
+			int totalSeconds = 0;
+			int remainingSeconds = 0;
+			foreach (JToken entry in (JArray)boat["unit_prod"])
+			{
+				int id = entry?["id"]?.Value<int>() ?? 0;
+				Characters queued = CSVManager.Tables.GetWithGlobalID(id) as Characters;
+				int seconds = queued != null ? queued.TrainingTime : 0;
+				totalSeconds += seconds;
+				remainingSeconds += entry?["t"]?.Value<int>() ?? seconds;
+			}
+			row.QueueTotalSeconds = totalSeconds;
+			row.QueueRemainingSeconds = remainingSeconds;
+			row.QueueSpeedUpDiamonds = totalSeconds > 0 ? SpeedUpDiamonds(totalSeconds, remainingSeconds) : 0;
+			result.QueueDiamonds += row.QueueSpeedUpDiamonds;
+			result.QueueBoats.Add(row);
+		}
+
 		int net = result.CostGold - result.DisplacedGold;
 		result.NetGold = Math.Max(0, net);
 		result.RefundGold = Math.Max(0, -net);
-		if (result.NetGold < 1)
-		{
-			return result;
-		}
-		// What the popover displays: the cost bundle priced against the avatar's CURRENT
-		// resources (calculateResourceDiamondCost 0x2fb39d) — only gold is in the bundle.
-		result.HaveGold = Math.Max(0, avatar.Resource_Resource1);
-		result.PopupDiamonds = GoldToDiamonds(result.NetGold, result.HaveGold);
-		// What an instant load actually deducts: execute prices with have = needed = net.
-		result.InstantDiamonds = GoldToDiamonds(result.NetGold, result.NetGold);
+		// The gold part of the displayed number: execute prices with have = needed = net
+		// (getResourceDiamondCost(goldData, net, net)); 0 when there is no gold charge.
+		result.InstantDiamonds = result.NetGold < 1 ? 0 : GoldToDiamonds(result.NetGold, result.NetGold);
+		result.PopupDiamonds = result.InstantDiamonds + result.TrainDiamonds + result.QueueDiamonds;
 		return result;
 	}
 
@@ -308,6 +401,44 @@ internal static class LoadoutCost
 		return (int)Math.Max(1, (long)baseCost * ratio / 200);
 	}
 
+	// LogicGamePlayUtil::getSpeedUpCostWithMultiplier (0x2faf0c) wrapped around
+	// LogicGlobals::getSpeedUpCost (0x2cbe96) — the training-TIME diamond table:
+	//
+	//   SpeedUpCost(seconds) = max(1, isqrt(isqrt(seconds / 60 * 50)^3) / SPEED_UP_COST_DIVISOR)
+	//   cost     = floor(SpeedUpCost(total) * DIAMOND_COST_MULTIPLIER_TRAIN_TROOPS / 100)
+	//   scaled   = cost * remaining;  rounded up when total does not divide it evenly
+	//   diamonds = ceil(scaled * calendar discount / 100)   (discount is 100 here)
+	//
+	// The data-variant caller (0x2fae70) passes remaining == total, so the ratio term
+	// is 1; the queue variant (0x2faf6c) passes the queue's remaining seconds.
+	public static int SpeedUpDiamonds(int totalSeconds, int remainingSeconds)
+	{
+		if (totalSeconds <= 0)
+		{
+			return 0;
+		}
+		int tableCost = SpeedUpCost(totalSeconds);
+		long withMult = (long)tableCost * _trainMult / 100;
+		long scaled = withMult * remainingSeconds;
+		int cost = (int)(scaled / totalSeconds);
+		if (scaled % totalSeconds != 0)
+		{
+			cost++;
+		}
+		return (cost * CalendarDiscount + 99) / 100;
+	}
+
+	// LogicGlobals::getSpeedUpCost (0x2cbe96): the client's speed-up table. The tail
+	// max(1, ·) is a real call in the original (the 0x3a32cc std::max helper).
+	public static int SpeedUpCost(int seconds)
+	{
+		long minutes = seconds / 60;
+		long scaled = minutes * 50;
+		int root = Isqrt(scaled);
+		long cube = (long)root * root * root;
+		return (int)Math.Max(1, Isqrt(cube) / _speedUpDivisor);
+	}
+
 	// The 0x3a34fc helper: an exact integer floor square root (the original seeds a
 	// table and runs two Newton steps; any exact isqrt gives the same answers).
 	private static int Isqrt(long value)
@@ -331,9 +462,8 @@ internal static class LoadoutCost
 	private static void LogPresetCost(PresetCost cost)
 	{
 		// Headline: the two numbers the client's popover shows for this slot.
-		int shownDiamonds = cost.NetGold < 1 ? 0 : cost.PopupDiamonds;
 		Logger.Write($"[PresetCost] loadout {cost.PresetIndex} '{cost.Name}': " +
-			$"client shows diamonds {shownDiamonds}, gold {cost.NetGold}");
+			$"client shows diamonds {cost.PopupDiamonds}, gold {cost.NetGold}");
 		if (cost.Boats.Count > 0)
 		{
 			Logger.Write("[PresetCost]   the gold, per boat:");
@@ -373,25 +503,46 @@ internal static class LoadoutCost
 			Logger.Write($"[PresetCost]   gold total: boats {cost.CostGold} - thrown-out troops {cost.DisplacedGold} " +
 				$"= {cost.NetGold} gold  <- the gold the client shows");
 		}
+		// The diamond number is the instant gold price PLUS the training speed-up prices
+		// (the client's QuestionPopUp ctor sums them; the wallet plays no part).
+		Logger.Write($"[PresetCost]   diamonds the client shows: {cost.PopupDiamonds} = " +
+			$"{cost.InstantDiamonds} instant gold + {cost.TrainDiamonds} training speed-up" +
+			(cost.QueueDiamonds > 0 ? $" + {cost.QueueDiamonds} queue speed-up" : ""));
 		if (cost.NetGold < 1)
 		{
-			Logger.Write("[PresetCost]   diamonds: 0 - nothing to buy, this loadout loads free of charge");
-			return;
+			Logger.Write("[PresetCost]     gold part: 0 - nothing to buy, only the training is priced");
 		}
-		if (cost.HaveGold < 1)
+		else
 		{
-			Logger.Write("[PresetCost]   diamonds the client shows: 0 (the formula returns 0 for an empty wallet)");
-			Logger.Write($"[PresetCost]   an instant load would deduct {cost.InstantDiamonds} diamonds " +
-				$"(it prices with have = needed = {cost.NetGold}):");
+			Logger.Write($"[PresetCost]     gold part: instant deduction for {cost.NetGold} gold " +
+				"(priced with have = needed = the gold itself):");
 			LogDiamondBreakdown(cost.NetGold, cost.NetGold);
-			return;
 		}
-		Logger.Write($"[PresetCost]   diamonds the client shows: {cost.PopupDiamonds}, " +
-			$"priced against the wallet ({cost.HaveGold} gold):");
-		LogDiamondBreakdown(cost.NetGold, cost.HaveGold);
-		Logger.Write($"[PresetCost]   an instant load actually deducts {cost.InstantDiamonds} diamonds, " +
-			$"not {cost.PopupDiamonds}: the charge is priced with have = needed = {cost.NetGold}:");
-		LogDiamondBreakdown(cost.NetGold, cost.NetGold);
+		if (cost.TrainDiamonds > 0)
+		{
+			Logger.Write("[PresetCost]     training speed-up, per boat (instantly training the new troops):");
+			foreach (BoatRow boat in cost.Boats)
+			{
+				long minutes = boat.TrainSeconds / 60;
+				int root = Isqrt(minutes * 50);
+				int speed = Isqrt((long)root * root * root);
+				Logger.Write($"[PresetCost]       boat {boat.BoatIndex}: {boat.Troop} x{boat.Trainable}: " +
+					$"{boat.UnitTime} s * {boat.Trainable} = {boat.TrainSeconds} s = {minutes} min; " +
+					$"sqrt({minutes} * 50) = {root}; sqrt({root}^3) = {speed}; " +
+					$"{speed} / {_speedUpDivisor} = {speed / _speedUpDivisor}, at least 1 " +
+					$"-> {boat.SpeedUpDiamonds} diamonds");
+			}
+		}
+		if (cost.QueueBoats.Count > 0)
+		{
+			Logger.Write("[PresetCost]     queue speed-up, per boat (boats already holding their preset troop):");
+			foreach (BoatRow boat in cost.QueueBoats)
+			{
+				Logger.Write($"[PresetCost]       boat {boat.BoatIndex}: {boat.Cur} x{boat.TrainCount} in training: " +
+					$"total {boat.QueueTotalSeconds} s, remaining {boat.QueueRemainingSeconds} s -> " +
+					$"{boat.QueueSpeedUpDiamonds} diamonds");
+			}
+		}
 	}
 
 	// One numbered line per step of getResourceDiamondCost (0x2fb26f). Plain ASCII and
@@ -463,6 +614,8 @@ internal static class LoadoutCost
 		SetGlobal("BIG_RESOURCE_BUYING_COST_DIVISOR_1", ref _bigDiv1);
 		SetGlobal("BIG_RESOURCE_BUYING_COST_DIVISOR_2", ref _bigDiv2);
 		SetGlobal("RESOURCE_BUYING_COIN_MULTIPLIER", ref _coinMultiplier);
+		SetGlobal("DIAMOND_COST_MULTIPLIER_TRAIN_TROOPS", ref _trainMult);
+		SetGlobal("SPEED_UP_COST_DIVISOR", ref _speedUpDivisor);
 	}
 
 	private static void SetGlobal(string name, ref int field)
