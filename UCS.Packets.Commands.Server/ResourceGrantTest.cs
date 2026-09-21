@@ -3,6 +3,8 @@ using System.Threading;
 using UCS.Core;
 using UCS.Helpers.Binary;
 using UCS.Logic;
+// UCS.Logic also defines a Timer; the scaffold means System.Threading's.
+using Timer = System.Threading.Timer;
 
 namespace UCS.Packets.Commands.Server;
 
