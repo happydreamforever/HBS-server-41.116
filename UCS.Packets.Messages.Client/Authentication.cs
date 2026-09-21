@@ -9,6 +9,7 @@ using UCS.Helpers.List;
 using UCS.Logic;
 using UCS.Logic.Enums;
 using UCS.Logic.Manager;
+using UCS.Packets.Commands.Server;
 using UCS.Packets.Messages.Server;
 using UCS.Utilities.Blake2B;
 using UCS.Utilities.Sodium;
@@ -210,6 +211,10 @@ internal class Authentication : Message
 			// kkk only: print what the client's loadout popover would charge for each saved
 			// troop loadout, with the arithmetic (libg.so replica — see LoadoutCost).
 			LoadoutCost.LogLoginPresetCosts(Device.Player.homeBaseManager, Device.Player.Avatar);
+			// TEMPORARY (try_12): push a different resource three times per minute
+			// for five minutes after login, to watch the instant grant land on the
+			// device (kkk/admin only — see ResourceGrantTest).
+			ResourceGrantTest.Start(Device);
 			new AllianceStreamMessage(Device).Send();
 			new MegabaseEventInfoMessage(Device).Send();
 			new IntelMessage(Device)
