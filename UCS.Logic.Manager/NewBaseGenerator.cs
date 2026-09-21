@@ -544,6 +544,14 @@ public class NewBaseGenerator
 			{
 				"decos",
 				new JArray()
+			},
+			{
+				// Every level home the stock client loads carries this key —
+				// tutorial4.json etc. ship it as an empty array. The generated
+				// base was the only home without it, and attacking the base it
+				// produced crashed the client during the level load.
+				"resource_ships",
+				new JArray()
 			}
 		};
 		for (int l = 0; l < GameObjectList.Count; l++)

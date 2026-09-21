@@ -148,6 +148,16 @@ internal class DonateResourceAdminCommand : Command
 			error = "Resource amount must be positive — the client's donate command only adds.";
 			return false;
 		}
+		if (device.PlayerState == UCS.Logic.Enums.State.IN_BATTLE)
+		{
+			// A 24111 arriving while the client is swapping into/out of a
+			// battle level executes against the level mid-load. Hold grants
+			// back until the player is home — the bars they repaint belong
+			// to the home screen anyway.
+			error = "Player is in a battle; the grant is held back until it ends.";
+			Logger.Write($"[Resources] grant for player {device.Player?.Avatar?.UserID} skipped (IN_BATTLE).");
+			return false;
+		}
 
 		ClientAvatar avatar = device.Player.Avatar;
 		int previousBalance = GetCount(avatar, resourceGlobalId);
