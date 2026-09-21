@@ -26,15 +26,17 @@ namespace UCS.Packets.Commands.Server;
 // helper is therefore add-only: it computes max(0, cur + count) and applies it
 // only when the result is greater than the current count (0x2a4e8c guard), so
 // negative or zero-delta commands are silently ignored client-side. After the
-// set, the patched execute branches to the MoneyHUD dirty-flag thunk — block
-// (a) of the BASE GameListener::refreshResources (0x225a08): walk
-// HUD::sm_pInstance, load the MoneyHUD* at [HUD+0x16c], store 1 to its +0x8a
-// byte; MoneyHUD::update polls that flag every frame and repaints the bars.
-// (The level's LogicGameListener override is a `bx lr` no-op, so the vtable
-// route the stock debug tail takes repaints nothing, and an earlier revision
-// that called the base impl directly was BLX-mis-encoded and crashed.) That
-// flag store, not the change listener, is what repaints the resource bars
-// with no OwnHomeData refresh. GrantAndSend mirrors all of it server-side.
+// set, the patched execute calls the BASE GameListener::refreshResources
+// (0x225a08) directly with a correct BL-form encoding — the level's
+// LogicGameListener override is a `bx lr` no-op, so the vtable route the
+// stock debug tail takes repaints nothing. The base impl's block (a) walks
+// HUD::sm_pInstance, loads the MoneyHUD* at [HUD+0x16c] and stores 1 to its
+// +0x8a byte; MoneyHUD::update polls that flag every frame and repaints the
+// bars (an increase alone sets no flag, which is why grants never repainted).
+// (A previous revision had this exact design but BLX-mis-encoded the call —
+// one bit — and crashed.) That flag store, not the change listener, is what
+// repaints the resource bars with no OwnHomeData refresh. GrantAndSend
+// mirrors all of it server-side.
 internal class DonateResourceAdminCommand : Command
 {
 	public DonateResourceAdminCommand(Device Device)
