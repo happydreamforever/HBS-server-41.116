@@ -26,10 +26,11 @@ namespace UCS.Packets.Commands.Server;
 // helper is therefore add-only: it computes max(0, cur + count) and applies it
 // only when the result is greater than the current count (0x2a4e8c guard), so
 // negative or zero-delta commands are silently ignored client-side. After the
-// set, the patched execute fires level->getGameListener()->refreshResources()
-// (the call the stock debug add-resources routine makes) — that, not the
-// change listener, is what repaints the resource bars with no OwnHomeData
-// refresh. GrantAndSend mirrors all of it server-side.
+// set, the patched execute calls the BASE GameListener::refreshResources
+// (0x225a08) directly — the level's LogicGameListener override is a `bx lr`
+// no-op, so the vtable route the stock debug tail takes repaints nothing.
+// That direct call, not the change listener, is what repaints the resource
+// bars with no OwnHomeData refresh. GrantAndSend mirrors all of it server-side.
 internal class DonateResourceAdminCommand : Command
 {
 	public DonateResourceAdminCommand(Device Device)
