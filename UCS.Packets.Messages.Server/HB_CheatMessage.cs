@@ -753,6 +753,34 @@ internal class HB_CheatMessage : Message
 				Device.SendCommandFeedback("/resource <资源类型> <数量>\n/res -> /resource\n示例：/res Diamonds 14000 \n效果：钻石数量设为14000个。");
 			}
 			break;
+		case "resadd":
+		{
+			if (Device.Player.Avatar.UserID != 100026L && !Device.Player.Avatar.IsAdmin)
+			{
+				Device.SendCommandFeedback("Only test player kkk or an administrator can use this command.");
+			}
+			else if (array.Length != 3 || !int.TryParse(array[2], out int resAmount))
+			{
+				Device.SendCommandFeedback("Usage: /resadd <Gold|Wood|Stone|Iron> <amount>\nExample: /resadd Wood 500");
+			}
+			else
+			{
+				int resGlobalId = DonateResourceAdminCommand.GlobalIdForName(array[1]);
+				if (resGlobalId == 0)
+				{
+					Device.SendCommandFeedback("Unknown resource \"" + array[1] + "\". Use Gold, Wood, Stone or Iron.");
+				}
+				else if (DonateResourceAdminCommand.GrantAndSend(Device, resGlobalId, resAmount, out int resBalance, out int resApplied, out string resError))
+				{
+					Device.SendCommandFeedback($"Added {resApplied} (asked {resAmount}). Server balance: {resBalance}.");
+				}
+				else
+				{
+					Device.SendCommandFeedback(resError);
+				}
+			}
+			break;
+		}
 		case "xp":
 		case "experience":
 			if (array.Length == 2 && Convert.ToInt32(array[1]) <= 80 && Convert.ToInt32(array[1]) >= 1)
