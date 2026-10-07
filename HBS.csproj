@@ -44,6 +44,12 @@
     <None Update="Config/**/*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- server.properties is machine tuning (database, port, ip): it is seeded
+         into bin once by SeedConfigServerProperties below and never rewritten
+         by a rebuild, so a tuned copy survives every pull and rebuild. -->
+    <None Update="Config/server.properties">
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
+    </None>
     <!-- The server reads Gamefiles from its working directory (the csv tables,
          the npc and level bases), so the whole tree has to reach bin next to
          the exe. PreserveNewest, so runtime-only files survive; without this
@@ -52,6 +58,14 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
+
+  <!-- Copy the tracked default server.properties into the output Config only
+       when there is none: PreserveNewest would overwrite the machine's copy
+       whenever the repo file is newer (that is what the Never rule above
+       removes from the standard copy pass). -->
+  <Target Name="SeedConfigServerProperties" AfterTargets="Build" Condition="!Exists('$(OutDir)Config\server.properties')">
+    <Copy SourceFiles="Config/server.properties" DestinationFiles="$(OutDir)Config\server.properties" />
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="MongoDB.Driver" Version="2.21.2" />
