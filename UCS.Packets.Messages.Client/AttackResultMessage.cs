@@ -140,41 +140,14 @@ namespace UCS.Packets.Messages.Client
             Logger.Write($"[AttackResult] Attacker {attackerId} vs Defender {defenderId} npc={isNpc} stars={Stars} VP change={scoreChange} new VP={Device.Player.Avatar.m_vScore}");
         }
 
-        // Hammerman Strikes Back: the client just finished playing back the raid on
-        // the player's own base. PendingBattleTargetId is the player, so the normal
-        // branch would award VP to the attacker and immediately take it back from
-        // the "defender", and would write a self-attack entry into the defence log.
-        //
-        // 30.125 does not send this message for a defence -- it decides the
-        // victory/defeat screen locally and reports the fight only through the
-        // GoHomeMessage its battle-end screen sends. So the wave is normally
-        // settled by ClientAvatar.ResolvePendingHammermanDefence from
-        // GoHomeMessage (or, if that never arrives, on login / the next Defend
-        // press). This branch stays as the better path for any client that does
-        // report a result, because the stars are a real signal.
+        // 30.125 uses the marked GoHome extension for defence results. An old
+        // 14116 packet cannot settle this live session or enter self-attack loot.
         private void ProcessHammermanDefence()
         {
-            ClientAvatar avatar = Device.Player.Avatar;
-            int stage = avatar.HammermanStage;
-
-            // Fewer than three stars means the headquarters survived, which is a
-            // held wave (Hammerman only wins by destroying it).
-            avatar.HammermanPendingStage = stage;
-            avatar.HammermanPendingWins = Stars < 3;
-            bool cleared = avatar.ResolvePendingHammermanDefence();
-
-            Device.ClearPendingBattle();
+            HammermanLiveDefence.Finish(Device, 0, 2, 0);
             Device.PlayerState = State.LOGGED;
-
-            VictoryPointManager.PersistAvatar(avatar);
-
             new OwnHomeDataMessage(Device).Send();
-            new AvatarStreamMessage(Device).Send();
             new CanProceedMessage(Device).Send();
-
-            Logger.Write($"[AttackResult] Hammerman defence for player {avatar.UserID}: " +
-                $"stars={Stars} destruction={DestructionPct}% cleared={cleared} " +
-                $"wave {stage} -> {avatar.HammermanStage}");
         }
 
         private static int AddCapped(int current, int amount, int cap)

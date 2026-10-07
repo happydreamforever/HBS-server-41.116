@@ -11,6 +11,9 @@ namespace UCS.Packets.Messages.Client;
 internal class GoHomeMessage : Message
 {
 	internal bool UnknownBool;
+	internal int HammermanResultMarker;
+	internal int HammermanResult = 2;
+	internal int HammermanEndTick;
 
 	public GoHomeMessage(Device device, Reader reader)
 		: base(device, reader)
@@ -20,42 +23,23 @@ internal class GoHomeMessage : Message
 	internal override void Decode()
 	{
 		UnknownBool = Reader.ReadBoolean();
+		if (Reader.BaseStream.Length - Reader.BaseStream.Position == 12)
+		{
+			HammermanResultMarker = Reader.ReadInt32();
+			HammermanResult = Reader.ReadInt32();
+			HammermanEndTick = Reader.ReadInt32();
+		}
 	}
 
-	// "Take me back to my own home": the client sends this when it leaves a base
-	// it was not standing in, and the reply is a fresh OwnHomeDataMessage.
-	//
-	// For a Hammerman defence that is the *end* of the battle. The message is
-	// constructed in exactly five places in libg.so, and four of them are the way
-	// out of a fight -- BattleEndScreen::buttonClicked (0x235bbe: `new(0x34)` ->
-	// GoHomeMessage::GoHomeMessage() -> MessageManager::sendMessage), the replay's
-	// own CombatHUD::replayReturnPressed (0x20d720) and the three go-home buttons
-	// on the map screens; nothing on the battle *entry* path (ModeManager::
-	// setReplayMode -> LogicGameMode::loadReplay) builds one. A replay also puts
-	// no traffic on the wire while it plays, which is why the message looks
-	// adjacent to HomeBattleReplayDataMessage in the server log even though the
-	// battle happened in between.
-	//
-	// Settling here -- before the OwnHomeData below is built -- is what makes the
-	// wave advance on screen. ClientAvatar.ResolvePendingHammermanDefence moves
-	// HammermanStage, and the OwnHomeData that follows carries the new stage in
-	// commodity 17000005 (the value the client generates the whole Defend panel
-	// from) and in the stage field of the type-14 map node. Without this the
-	// client kept drawing the wave it had just played until the next login or the
-	// next Defend press, because a defence reports no result over the wire.
+	// Settle the patched client's native defence outcome before sending fresh
+	// home data, so its event stage and prototype inventory are authoritative.
 	internal override void Process()
 	{
 		Logger.WriteDebug($"GoHomeMessage.UnknownBool -> {UnknownBool}");
 
-		ClientAvatar avatar = Device.Player?.Avatar;
-		if (avatar != null && avatar.HammermanPendingStage > 0)
+		if (Device.PendingBattleIsHammermanDefence)
 		{
-			Logger.WriteDebug($"Hammerman Strikes Back: GoHomeMessage ends wave " +
-				$"{avatar.HammermanPendingStage} for player {avatar.UserID}, settling before the home refresh.");
-			if (avatar.ResolvePendingHammermanDefence())
-			{
-				VictoryPointManager.PersistAvatar(avatar);
-			}
+			HammermanLiveDefence.Finish(Device, HammermanResultMarker, HammermanResult, HammermanEndTick);
 		}
 
 		bool settledAttack = SettleNpcAttackBattle();
@@ -91,19 +75,6 @@ internal class GoHomeMessage : Message
 		if (Device.PlayerState != State.IN_BATTLE)
 		{
 			return false;
-		}
-
-		// A Hammerman defence arms the same IN_BATTLE state (raised in
-		// HomeBattleReplayDataMessage) and its wave was resolved above. The
-		// flags used to stay set until relogin; clear them so the next fight
-		// cannot inherit them. No material reward — defending grants stage
-		// progress only.
-		if (Device.PendingBattleIsHammermanDefence)
-		{
-			Device.ClearPendingBattle();
-			Device.PlayerState = State.LOGGED;
-			Logger.WriteDebug("[GoHome] cleared leftover hammerman-defence battle state.");
-			return true;
 		}
 
 		if (!Device.PendingBattleIsNpc || Device.PendingBattleTargetId == 0L)

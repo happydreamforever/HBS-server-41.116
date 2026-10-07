@@ -693,7 +693,7 @@ internal sealed class PlayerMapState
 			list.AddInt(0);
 		}
 		list.AddInt((int)MapNodeType.Node0E);
-		list.AddInt(HammermanNodeIndex);
+		list.AddInt(hammermanStage); // native defence-node subtype is the stage
 		list.AddBool(false);
 		list.AddInt(-1);
 		list.AddInt(hammermanStage);

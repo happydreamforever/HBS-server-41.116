@@ -63,7 +63,14 @@ internal class ExecuteCommandsMessage : Message
 					Logger.Write($"{CommandFactory.Commands[num].Name.Split('.').Last()} '{num}' is handled");
 					if (Activator.CreateInstance(CommandFactory.Commands[num], reader, Device, num) is Command command)
 					{
+						long payloadStart = reader.BaseStream.Position;
 						command.Decode();
+						long payloadEnd = reader.BaseStream.Position;
+						if (Device.PendingBattleIsHammermanDefence)
+						{
+							reader.BaseStream.Position = payloadStart;
+							HammermanLiveDefence.Capture(Device, num, reader.ReadBytes((int)(payloadEnd - payloadStart)));
+						}
 						command.Process();
 						LCommands.Add(command);
 					}
@@ -71,6 +78,9 @@ internal class ExecuteCommandsMessage : Message
 				else
 				{
 					Logger.Write($"Command {num} has not been handled.");
+					// Commands have no length prefix. Continuing would interpret an
+					// unknown payload as the next command id and corrupt the turn.
+					break;
 				}
 			}
 		}
@@ -109,7 +119,7 @@ internal class ExecuteCommandsMessage : Message
 	private void RestateHammermanEvent()
 	{
 		ClientAvatar avatar = Device.Player?.Avatar;
-		if (avatar == null || avatar.UserID != ClientAvatar.HammermanTestPlayerId)
+		if (avatar == null || avatar.UserID != ClientAvatar.HammermanTestPlayerId || Device.PlayerState == State.IN_BATTLE)
 		{
 			return;
 		}

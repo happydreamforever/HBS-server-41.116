@@ -476,6 +476,7 @@ internal class HB_CheatMessage : Message
 
 				ClientAvatar hmAvatar = Device.Player.Avatar;
 				hmAvatar.HammermanStage = hmStage;
+				hmAvatar.HammermanEventCompleted = false;
 				hmAvatar.HammermanPendingStage = 0;
 				hmAvatar.HammermanPendingWins = false;
 				VictoryPointManager.PersistAvatar(hmAvatar);
