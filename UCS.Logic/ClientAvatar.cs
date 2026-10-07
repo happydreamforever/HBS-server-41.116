@@ -459,7 +459,9 @@ internal class ClientAvatar : Avatar
 			list.AddInt(17000022);
 			list.AddInt(Commodity_SelectedHero);
 			list.AddRange(EnsurePlayerMapState().Encode(this));
-			list.AddRange(TestValueManager.ReadJToken(jObject["ClientAvatar_end"]));
+			// PlayerMapState already encodes the native map trailer. Historical
+			// runtime configs contain the same trailer in ClientAvatar_end; adding
+			// it twice shifts the next avatar and EnemyHomeData's routing fields.
 			return list.ToArray();
 		}
 	}
