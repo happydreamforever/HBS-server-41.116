@@ -472,6 +472,10 @@ internal class ClientAvatar : Avatar
 		snapshot.hammermanBattleSnapshot = true;
 		if (fleet != null)
 		{
+			// Hammerman owns the visitor army. The player's selected hero must
+			// not become an enemy troop or an available attacker control.
+			snapshot.Commodity_SelectedHero = 0;
+			snapshot.HeroSelectedAbilities = new List<DataSlot>();
 			// Supply the fleet before native loadingFinished / replay recording.
 			// The native helper refines this snapshot, but a zero placeholder
 			// fleet must never reach the ordinary attack end check during loading.

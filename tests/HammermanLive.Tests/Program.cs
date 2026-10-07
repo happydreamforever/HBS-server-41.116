@@ -6,6 +6,9 @@ using UCS.Packets;
 using UCS.Packets.Messages.Client;
 using UCS.Packets.Messages.Server;
 
+string trailerDirectory = args.Length == 2 && args[0] == "--export-trailers"
+    ? Path.GetFullPath(args[1]) : null;
+if (trailerDirectory != null) Directory.CreateDirectory(trailerDirectory);
 // Keep audit records away from real player saves.
 string testDirectory = Path.Combine(Path.GetTempPath(), "hammerman-live-tests-" + Guid.NewGuid());
 Directory.CreateDirectory(testDirectory);
@@ -44,6 +47,8 @@ foreach (int stage in Enumerable.Range(1, 7))
         var d = Battle(stage);
         var avatar = d.Player.Avatar;
         var msg = (HammermanDefendHomeDataMessage)d.Sent.Single();
+        if (trailerDirectory != null && result == 0)
+            File.WriteAllBytes(Path.Combine(trailerDirectory, $"stage-{stage}.bin"), msg.Data.TakeLast(32).ToArray());
         Check(msg.Identifier == 24107, "Defend must send a live home load");
         using var wire = new Reader(msg.Data.ToArray());
         Check(wire.ReadInt32() == 0, "seconds since save");
@@ -51,6 +56,14 @@ foreach (int stage in Enumerable.Range(1, 7))
         Check(wire.ReadString().Contains("Home with spaces"), "Home JSON text must survive serialization");
         Check(BitConverter.ToInt32(wire.ReadBytes(4)) == 1000000, "Owner snapshot must be pre-charge");
         Check(BitConverter.ToInt32(wire.ReadBytes(4)) == 1000000, "Visitor snapshot must be pre-charge");
+        Check(wire.ReadInt32() == 1 && wire.ReadInt32() == 0 && wire.ReadInt32() == -1 && wire.ReadInt32() == 0,
+            "Live direct route, no island or avatar stream entry");
+        Check(wire.ReadInt32() == (HammermanLiveDefence.Marker | stage),
+            "24107 +0x50 must carry the marker through native routing to LogicLevel+0x110");
+        Check(wire.ReadInt32() == ClientTimeManager.GetClientUnixTime(avatar.UserID),
+            "24107 +0x54 is the client clock, not the defence marker");
+        Check(wire.ReadInt32() == 0 && wire.ReadInt32() == 0 && wire.EndOfStream,
+            "Native battle trailer consumes exactly eight ints");
         Check(avatar.Resource_Resource1 == 956000, "Server must charge five times attack cost once");
         int length = msg.Data.Count;
         msg.Encode();

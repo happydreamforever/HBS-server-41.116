@@ -31,8 +31,8 @@ internal class HammermanDefendHomeDataMessage : Message
         Data.AddInt(0);
         Data.AddInt(-1); // no attacked island / PvP tile
         Data.AddInt(0);
-        Data.AddInt(HammermanLiveDefence.Marker | avatar.HammermanStage);
-        Data.AddInt(ClientTimeManager.GetClientUnixTime(avatar.UserID));
+        Data.AddInt(HammermanLiveDefence.Marker | avatar.HammermanStage); // message +0x50 -> LogicLevel +0x110
+        Data.AddInt(ClientTimeManager.GetClientUnixTime(avatar.UserID)); // message +0x54 -> LogicGameMode +0x28
         Data.AddInt(0);
         Data.AddInt(0);
         Device.PlayerState = State.IN_BATTLE;
