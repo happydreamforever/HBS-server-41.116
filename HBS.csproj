@@ -36,19 +36,12 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="Config/hammerman_replay.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Config/activity_replay.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Config/activity_replay_pvp.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Config/activity_replay_pvp_weak.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Config/activity_replay_pvp_rifleman.json">
+    <!-- The server reads Config from its working directory, starting with
+         Config/server.properties in Program.Main: a fresh checkout that ran
+         the exe (cwd = bin) died on FileNotFoundException before any log line.
+         The whole tree has to reach bin next to the exe, like Gamefiles
+         below. PreserveNewest, so runtime-only files survive. -->
+    <None Update="Config/**/*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <!-- The server reads Gamefiles from its working directory (the csv tables,
