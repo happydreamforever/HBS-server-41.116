@@ -137,36 +137,69 @@ internal static class TraderService
 		internal int PerHqLevel;
 	}
 
-	// The current visit, rolled if there is none or the stored one has expired.
-	internal static TraderVisit EnsureVisit(ClientAvatar avatar)
+	// The Trader's own clock: the real server time, deliberately not
+	// ClientTimeManager.GetClientUnixTime. The per-player client clock is pinned for
+	// test players (100026 sits at 2026-09-14 forever), and a visit measured with a
+	// pinned clock never expires: the rotation index never moves and, worse, the free
+	// crate is consumed on the visit's first opening and never comes back, so every
+	// crate after the first one costs the flat GachaTicketCost forever. That is the
+	// "the crate always costs 3 Tickets" report. Nothing the client sees depends on the
+	// visit clock (command 18 carries the widened window, and the avatar commodities
+	// carry counters, not times), so the Trader can safely run on the server clock even
+	// for a pinned player. For everyone else the two clocks are the same number.
+	private static long TraderNow()
 	{
+		return ClientTimeManager.GetServerUnixTime();
+	}
+
+	// The current visit, rolled if there is none or the stored one has expired.
+	//
+	// announceFreeRoll says whether the client is about to be TOLD about the visit by
+	// the one channel that can carry its free-crate count, the login avatar blob
+	// (commodity 17000026). The free roll is armed only on those announcements: the
+	// client's own counter (LogicClientAvatar::getTraderFreeRewardCount) is what prices
+	// the crate button, and it only changes when the blob re-arms it or when the
+	// client's LogicTraderManager::checkOfferTime fires - which cannot happen here,
+	// because the wire window is the constant 1..int.MaxValue and the blob's
+	// 17000027 (visit.Start) is always >= 1, so the reset is skipped forever. A visit
+	// rolled mid-session is therefore rolled WITHOUT the free roll (the client still
+	// shows 0 free and prices the crate at 3 Tickets - charging 0 server-side would
+	// silently disagree by 3), and its free crate arrives with the next login instead.
+	internal static TraderVisit EnsureVisit(ClientAvatar avatar, bool announceFreeRoll)
+	{
+		bool rolled;
+		return EnsureVisit(avatar, announceFreeRoll, out rolled);
+	}
+
+	internal static TraderVisit EnsureVisit(ClientAvatar avatar, bool announceFreeRoll, out bool rolled)
+	{
+		rolled = false;
 		if (avatar == null)
 		{
 			return null;
 		}
 
-		// The visit clock, which is the server's notion of the client-visible time and NOT
-		// the client's own clock (that one is 1996, see ClientWindowStart): the window this
-		// produces is server-side only, and command 18 carries the widened one.
-		long now = ClientTimeManager.GetClientUnixTime(avatar.UserID);
+		long now = TraderNow();
 		TraderVisit visit = avatar.Trader;
 		if (visit != null && visit.IsActive(now))
 		{
 			return visit;
 		}
 
-		visit = RollVisit(avatar, now);
+		rolled = true;
+		visit = RollVisit(avatar, now, announceFreeRoll);
 		avatar.Trader = visit;
 
 		TraderOfferSet set = TraderOfferCatalog.GetSet(visit.OfferSet);
 		Logger.Write($"[Trader] rolled a visit for player {avatar.UserID}: set {visit.OfferSet} " +
 			$"({(set == null ? "?" : set.Name)}), HQ snapshot {visit.HqLevel}, " +
-			$"window {visit.Start}..{visit.End}, visit clock {now}.");
+			$"window {visit.Start}..{visit.End}, visit clock {now}, " +
+			$"free roll {(announceFreeRoll ? "armed (announced)" : "held (mid-session, announced at next login)")}.");
 		VictoryPointManager.PersistAvatar(avatar);
 		return visit;
 	}
 
-	private static TraderVisit RollVisit(ClientAvatar avatar, long now)
+	private static TraderVisit RollVisit(ClientAvatar avatar, long now, bool armFreeRoll)
 	{
 		long index = now / VisitLengthSeconds;
 		if (index < 0)
@@ -182,13 +215,16 @@ internal static class TraderService
 			// The client snapshots the HQ when a visit starts and keeps using that
 			// snapshot, so resolution has to use the same number (17000031).
 			HqLevel = avatar.HQLevel,
-			FreeRolls = FreeRollsPerVisit
+			FreeRolls = armFreeRoll ? FreeRollsPerVisit : 0
 		};
 	}
 
 	internal static TraderCommoditySnapshot GetCommoditySnapshot(ClientAvatar avatar)
 	{
-		return TraderCommoditySnapshot.From(EnsureVisit(avatar));
+		// The login blob IS the announcement: 17000026 in it is the free-crate count
+		// the client prices the button with, so a visit rolled for this encode carries
+		// the free roll.
+		return TraderCommoditySnapshot.From(EnsureVisit(avatar, announceFreeRoll: true));
 	}
 
 	// Sends command 18, plus the reward of an opening that was never delivered.
@@ -202,12 +238,34 @@ internal static class TraderService
 		}
 
 		ClientAvatar avatar = device.Player.Avatar;
-		TraderVisit visit = EnsureVisit(avatar);
+		TraderVisit visit = EnsureVisit(avatar, announceFreeRoll: true);
 		if (visit == null)
 		{
 			return;
 		}
 
+		SendVisitCommand(device, avatar, visit);
+
+		LogClientScreen(avatar, visit);
+
+		if (visit.HasPendingReward)
+		{
+			// Finish the opening the client was never told about, then drop it: the
+			// client clears its pending seed when it applies command 17, so a second
+			// delivery of the same seed would be rejected as an unauthorised reward.
+			SendReward(device, visit, visit.PendingGlobalIds, visit.PendingAmounts);
+			visit.ClearPending();
+			Persist(device);
+		}
+	}
+
+	// The command-18 half of SendState, kept separate so a visit that re-rolls
+	// mid-session can push the new offer set to a client that is already sitting on
+	// the Trader screen. Without this push the client would keep displaying the
+	// expired visit's three boxes while the server validates the purchase against
+	// the new set.
+	private static void SendVisitCommand(Device device, ClientAvatar avatar, TraderVisit visit)
+	{
 		device.SendServerCommand(new SetTraderStateCommand(device)
 		{
 			ServerCommandId = NextCommandId(),
@@ -223,18 +281,6 @@ internal static class TraderService
 			$"{ClientWindowStart}..{ClientWindowEnd} (state 2 for any client clock in that range), " +
 			$"offer data id {TraderOfferCatalog.GetOfferDataId(visit.OfferSet)}, " +
 			$"server visit window {visit.Start}..{visit.End}.");
-
-		LogClientScreen(avatar, visit);
-
-		if (visit.HasPendingReward)
-		{
-			// Finish the opening the client was never told about, then drop it: the
-			// client clears its pending seed when it applies command 17, so a second
-			// delivery of the same seed would be rejected as an unauthorised reward.
-			SendReward(device, visit, visit.PendingGlobalIds, visit.PendingAmounts);
-			visit.ClearPending();
-			Persist(device);
-		}
 	}
 
 	// Command 587. The client applies the purchase predictively; this mirrors the
@@ -249,7 +295,14 @@ internal static class TraderService
 		}
 
 		ClientAvatar avatar = device.Player.Avatar;
-		TraderVisit visit = EnsureVisit(avatar);
+		bool rolled;
+		TraderVisit visit = EnsureVisit(avatar, announceFreeRoll: false, out rolled);
+		if (rolled)
+		{
+			// The visit the client is looking at just expired under it; tell it about
+			// the replacement before validating the purchase against the new set.
+			SendVisitCommand(device, avatar, visit);
+		}
 		if (!IsVisitActive(avatar, visit, "buy"))
 		{
 			return false;
@@ -305,7 +358,17 @@ internal static class TraderService
 		}
 
 		ClientAvatar avatar = device.Player.Avatar;
-		TraderVisit visit = EnsureVisit(avatar);
+		bool rolled;
+		TraderVisit visit = EnsureVisit(avatar, announceFreeRoll: false, out rolled);
+		if (rolled)
+		{
+			// Same as in BuyOffer: the client's screen still shows the expired visit,
+			// so push the new offer set before answering the crate. The free roll of
+			// this mid-session visit is deliberately NOT armed (see EnsureVisit): the
+			// client has already priced its own press at 3 Tickets, and the crate
+			// below must charge what the client charged.
+			SendVisitCommand(device, avatar, visit);
+		}
 		if (!IsVisitActive(avatar, visit, "crate"))
 		{
 			return false;
@@ -318,7 +381,7 @@ internal static class TraderService
 			visit.ClearPending();
 		}
 
-		long now = ClientTimeManager.GetClientUnixTime(avatar.UserID);
+		long now = TraderNow();
 		int cost = visit.FreeRolls > 0 ? 0 : GachaTicketCost;
 		if (cost > 0)
 		{
@@ -368,7 +431,7 @@ internal static class TraderService
 
 	private static bool IsVisitActive(ClientAvatar avatar, TraderVisit visit, string action)
 	{
-		long now = ClientTimeManager.GetClientUnixTime(avatar.UserID);
+		long now = TraderNow();
 		if (visit != null && visit.IsActive(now))
 		{
 			return true;
