@@ -1,5 +1,9 @@
 # Hammerman Strikes Back live defence — try 24
 
+The immediate Return screen found in device testing is addressed by the
+[try 24 follow-up](HAMMERMAN_LIVE_DEFENCE_FOLLOWUP_TRY24.md). Use its updated
+validation results and build instructions with the latest branch commits.
+
 Branch in both repositories: `fix/hammerman-live-defence-try24`.
 
 Defend now starts a live battle on the player's own home. Native Hammerman AI

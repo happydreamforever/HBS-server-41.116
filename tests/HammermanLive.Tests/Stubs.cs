@@ -141,5 +141,5 @@ namespace UCS.Packets.Messages.Server
     internal class HomeBattleReplayFailedMessage : Message { internal int Reason; internal HomeBattleReplayFailedMessage(Device d) : base(d) { Identifier = 24116; } }
     internal class OwnHomeDataMessage : Message { internal OwnHomeDataMessage(Device d) : base(d) { Identifier = 24101; } }
     internal class AvatarStreamMessage : Message { internal AvatarStreamMessage(Device d) : base(d) { } }
-    internal class CanProceedMessage : Message { internal CanProceedMessage(Device d) : base(d) { } }
+    internal class CanProceedMessage : Message { internal CanProceedMessage(Device d) : base(d) { Identifier = 24117; } }
 }

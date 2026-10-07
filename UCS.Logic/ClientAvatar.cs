@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
@@ -471,14 +472,22 @@ internal class ClientAvatar : Avatar
 		snapshot.hammermanBattleSnapshot = true;
 		if (fleet != null)
 		{
-			// The native helper writes every boat by index. Allocate all slots,
-			// including empty boats, before it replaces the visitor's fleet.
+			// Supply the fleet before native loadingFinished / replay recording.
+			// The native helper refines this snapshot, but a zero placeholder
+			// fleet must never reach the ordinary attack end check during loading.
 			snapshot.BoatsInfo = new List<DataSlot>();
 			snapshot.BoatLevel = new List<DataSlot>();
+			snapshot.CharacterLevel = new List<DataSlot>();
 			for (int i = 0; i < fleet.BoatCount; i++)
 			{
 				snapshot.BoatsInfo.Add(new DataSlot(4000000, 0));
 				snapshot.BoatLevel.Add(new DataSlot(28000000, 19));
+			}
+			foreach (var boat in fleet.Boats)
+			{
+				snapshot.BoatsInfo[boat.BoatIndex] = new DataSlot(boat.UnitGlobalId, boat.Count);
+				if (!snapshot.CharacterLevel.Any(slot => slot.Data == boat.UnitGlobalId))
+					snapshot.CharacterLevel.Add(new DataSlot(boat.UnitGlobalId, boat.Level));
 			}
 		}
 		return snapshot.Encode;

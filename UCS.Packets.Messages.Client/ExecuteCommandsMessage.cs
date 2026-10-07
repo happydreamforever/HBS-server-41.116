@@ -18,6 +18,7 @@ internal class ExecuteCommandsMessage : Message
 	internal int Checksum;
 
 	internal int Seed;
+	internal bool BattleEnded;
 
 	internal byte[] Commands;
 
@@ -35,7 +36,7 @@ internal class ExecuteCommandsMessage : Message
 		SubTick = Reader.ReadInt32();
 		Checksum = Reader.ReadInt32();
 		Seed = Reader.ReadInt32();
-		Reader.ReadByte();
+		BattleEnded = Reader.ReadBoolean();
 		Count = Reader.ReadInt32();
 		LCommands = new List<Command>(Count);
 		Logger.WriteDebug($"Command Count: {Count}");
@@ -84,14 +85,14 @@ internal class ExecuteCommandsMessage : Message
 				}
 			}
 		}
-		if (Count == 0 && Device.PlayerState == State.IN_BATTLE && SubTick % 60 != 0)
+		if (Device.PlayerState == State.IN_BATTLE &&
+			(Device.PendingBattleIsHammermanDefence ? BattleEnded : Count == 0 && SubTick % 60 != 0))
 		{
-			// Client signals battle end here (the flush carries the payload-less
-			// EndCombatCommand 603). 30.125 sends no result message — the fight
-			// itself is settled when its battle-end screen sends GoHomeMessage
-			// (14101), which credits the tile's loot bundle and resets the
-			// IN_BATTLE state; AttackResultMessage (14116) does not exist in
-			// this client.
+			// EndClientTurnMessage::encode writes sendEndTurn's boolean after
+			// the three header ints. Empty turns also occur during live combat;
+			// acknowledge Hammerman's actual end flush, including queued actions.
+			if (Device.PendingBattleIsHammermanDefence)
+				Logger.Write($"[Hammerman] LIVE end flush: tick {SubTick}, commands {Count}, actions {Device.PendingHammermanActionCount}");
 			new CanProceedMessage(Device).Send();
 		}
 	}

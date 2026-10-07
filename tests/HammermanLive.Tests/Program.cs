@@ -84,6 +84,23 @@ Check(streamed.PendingHammermanActionCount == 2 && streamed.PendingHammermanLast
 Check(streamed.PendingHammermanActions[0].Value<string>("payload").Length == 40 &&
     streamed.PendingHammermanActions[1].Value<string>("payload").Length == 32, "605 and 604 payload boundaries remain intact");
 Check(streamed.Sent.Count == 1, "First 14102 in battle must not resend home data and interrupt defence");
+// The native boolean following Seed is sendEndTurn's battle-end flag. Both
+// empty running turns and a final flush containing actions must be handled.
+void Turn(Device d, bool ended, int count)
+{
+    var bytes = new List<byte>();
+    bytes.AddInt(143); bytes.AddInt(0); bytes.AddInt(0); bytes.Add(ended ? (byte)1 : (byte)0); bytes.AddInt(count);
+    if (count == 1) foreach (int n in new[] { 605, 10, 20, 28000000, 0, 141 }) bytes.AddInt(n);
+    var m = new ExecuteCommandsMessage(d, new Reader(bytes.ToArray()));
+    m.Decode(); m.Process();
+}
+Turn(streamed, false, 0);
+Check(streamed.Sent.Count == 1, "An empty running Hammerman turn must not send CanProceed");
+Turn(streamed, true, 1);
+Check(streamed.Sent.Count == 2 && streamed.Sent.Last().Identifier == 24117,
+    $"A battle-end flush containing an action must enable Return (sent={streamed.Sent.Count}, id={streamed.Sent.Last().Identifier}, state={streamed.PlayerState})");
+Turn(streamed, true, 0);
+Check(streamed.Sent.Count == 3, "A repeated empty end flush must be acknowledged");
 Check(HammermanLiveDefence.Finish(streamed, HammermanLiveDefence.Marker | 3, 1, 4200) &&
     streamed.Player.Avatar.HammermanStage == 4, "Streamed actions allow a confirmed win");
 foreach (var input in new[] { Array.Empty<byte>(), Report(3, 1, 4200), Report(2, 1, 0), Report(2, 1, 99999), Report(2, 1, 10) })

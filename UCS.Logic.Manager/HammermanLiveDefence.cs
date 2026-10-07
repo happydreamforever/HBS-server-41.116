@@ -67,7 +67,9 @@ internal static class HammermanLiveDefence
         }
         avatar.HammermanPendingStage = 0;
         avatar.HammermanPendingWins = false;
-        SaveRecording(device, stage, reported, held, endTick);
+        Logger.Write($"[Hammerman] LIVE native report: marker=0x{marker:X8}, result={result}, " +
+            $"endTick={endTick}, actions={device.PendingHammermanActionCount}, lastActionTick={device.PendingHammermanLastTick}");
+        SaveRecording(device, stage, reported, held, marker, result, endTick);
         device.ClearPendingBattle();
         VictoryPointManager.PersistAvatar(avatar);
         Logger.Write($"[Hammerman] LIVE result: stage {stage}, " +
@@ -96,7 +98,7 @@ internal static class HammermanLiveDefence
         Logger.Write($"[Hammerman] stage {stage} prototype rewards: {string.Join("/", parts)}");
     }
 
-    private static void SaveRecording(Device device, int stage, bool reported, bool held, int tick)
+    private static void SaveRecording(Device device, int stage, bool reported, bool held, int marker, int result, int tick)
     {
         try
         {
@@ -104,6 +106,7 @@ internal static class HammermanLiveDefence
             var audit = new JObject
             {
                 ["stage"] = stage, ["reported"] = reported, ["held"] = held, ["end_tick"] = tick,
+                ["native_marker"] = marker, ["native_result"] = result,
                 ["actions"] = new JArray(device.PendingHammermanActions ?? new List<JObject>())
             };
             File.WriteAllText($"Saves/hammerman/{device.Player.Avatar.UserID}_stage{stage}_{DateTime.UtcNow.Ticks}.json",
