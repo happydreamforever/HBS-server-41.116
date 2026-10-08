@@ -4,6 +4,7 @@ using System.IO;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
 using UCS.Helpers.List;
+using UCS.Logic;
 using UCS.Logic.Enums;
 using UCS.Logic.Manager;
 
@@ -70,7 +71,9 @@ internal class OwnHomeDataMessage : Message
 		Data.AddRange(Device.Player.Avatar.Encode);
 		Data.AddInt(-1);
 		Data.AddInt(0);
-		Data.AddInt(ClientTimeManager.GetClientUnixTime(Device.Player.Avatar.UserID));
+		int clientUnixTime = ClientTimeManager.GetClientUnixTime(Device.Player.Avatar.UserID);
+		PinSculptorClock(clientUnixTime);
+		Data.AddInt(clientUnixTime);
 		Data.AddInt(0);
 		Data.AddInt(0);
 		Data.AddString(null);
@@ -314,6 +317,18 @@ internal class OwnHomeDataMessage : Message
 			File.WriteAllText(Device.Player.Avatar.PPFilePath, Device.Player.Avatar.SaveTOJSONHBVer);
 			Logger.WriteDebug("Hammerman Strikes Back: persisted HQ 15, commander level 37, Weapon Lab level 1, and player map for player 100026.");
 		}
+	}
+
+	// The client reloads its level from this 24101: subticks restart at 0, the
+	// sculptor's timer restarts from the JSON "t" (load @0x301f69 ->
+	// startTimer(t) => end = t * 60), and the level's startTime is the unix
+	// time sent below. Pin both for SculptorRandom / 523.
+	private void PinSculptorClock(int clientUnixTime)
+	{
+		Device.HomeClientUnixTime = clientUnixTime;
+		JObject prod = SculptorRandom.FindProduction(Device.Player.homeBaseManager.jsonObject);
+		int? remaining = prod?.Value<int?>("t");
+		Device.SculptorTimerEndSubtick = remaining.HasValue ? remaining.Value * 60 : -1;
 	}
 
 	private static JObject FindBuilding(JArray buildings, int globalId)
