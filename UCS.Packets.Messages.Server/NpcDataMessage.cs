@@ -121,10 +121,13 @@ internal class NpcDataMessage : Message
 		{
 			Device.PlayerState = State.IN_BATTLE;
 		}
-		// P1: remember the NPC target so the next replay references it
+		// Scouting must not arm a reward settlement.
 		Device.ClearPendingBattle();
-		Device.PendingBattleTargetId = (long)LevelID;
-		Device.PendingBattleIsNpc = true;
+		if (!ScoutMode)
+		{
+			Device.PendingBattleTargetId = LevelID;
+			Device.PendingBattleIsNpc = true;
+		}
 		Device.Player.Avatar.CalculateAvatarExp();
 		Device.Player.Avatar.refreshHQLevel();
 		Device.Player.Avatar.refreshArtifactBoosts();
@@ -512,6 +515,13 @@ internal class NpcDataMessage : Message
 		case 3:
 			LevelID = 2560;
 			break;
+		}
+		if (!ScoutMode)
+		{
+			Device.PendingBattleTargetId = LevelID; // final wire tile, after overrides
+			Device.PendingBattleBonusEligible = LevelID > 0 && CoopBaseTileIndex < 0 &&
+				Device.PendingOutpostLevelId == 0 && WarFactoryArtifactType == 999 &&
+				LevelID != UCS.Logic.ClientAvatar.GearheartTile;
 		}
 		Data.AddInt(num8);
 		Logger.WriteDebug($"最终的npc_global_id数值：{num8}");
