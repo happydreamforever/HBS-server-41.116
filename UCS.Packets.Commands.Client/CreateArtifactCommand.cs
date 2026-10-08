@@ -131,6 +131,10 @@ internal class CreateArtifactCommand : Command
         for (int i = 0; i < 36; i++) prod[$"c{i}"] = c[i];
 
         Logger.WriteDebug($"CreateArtifactCommand: started {def.Name} a={bonusType} b={bonusValue} t={def.BuildTimeS}");
+
+        // Live effect log — the rolled statue's effect as the client will show it.
+        ArtifactEffectLog.Log(Device.Player.homeBaseManager, Device.Player.Avatar,
+            "after CreateArtifact (522)");
     }
 
     // ── Artifact type table (BuildingID → definition) ────────────────────────

@@ -1,6 +1,7 @@
 using Newtonsoft.Json.Linq;
 using UCS.Core;
 using UCS.Helpers.Binary;
+using UCS.Logic.Manager;
 
 namespace UCS.Packets.Commands.Client;
 
@@ -59,5 +60,9 @@ internal class ScrapArtifactCommand : Command
 		}
 		Logger.WriteDebug($"StorageIndex -> {StorageIndex}");
 		Logger.WriteDebug($"CommandEndValue -> {CommandEndValue}");
+
+		// Live effect log — a statue is gone (sculptor slot or storage shelf).
+		ArtifactEffectLog.Log(Device.Player.homeBaseManager, Device.Player.Avatar,
+			"after ScrapArtifactCommand StorageIndex=" + StorageIndex);
 	}
 }

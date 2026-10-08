@@ -6,6 +6,7 @@ using UCS.Files.CSV_Logic;
 using UCS.Helpers.Binary;
 using UCS.Logic;
 using UCS.Packets.Messages.Server;
+using UCS.Logic.Manager;
 
 namespace UCS.Packets.Commands.Client;
 
@@ -161,5 +162,13 @@ internal class BuyBuildingCommand : Command
 
 		// Persist + tick now so the new building's const_t starts ticking immediately.
 		Device.Player.homeBaseManager.ProcessAndSave();
+
+		// Live effect log — statue placements (from the sculptor: StorageIndex -1,
+		// from the storage shelf: StorageIndex >= 0) change the applied boosts.
+		if (is_statue)
+		{
+			ArtifactEffectLog.Log(Device.Player.homeBaseManager, Device.Player.Avatar,
+				"after BuyBuildingCommand (500) StorageIndex=" + StorageIndex);
+		}
 	}
 }

@@ -67,7 +67,11 @@ internal static class ArtifactEffectLog
 	private static string BonusLabel(int a) =>
 		(a >= 0 && a < BonusNames.Length) ? BonusNames[a] : $"bonus#{a}";
 
-	public static void Log(HomeBaseManager home, ClientAvatar avatar)
+	private static bool IsStatueGid(int gid) =>
+		gid == 1000012 || gid == 1000013 || gid == 1000014 ||
+		(gid >= 1000039 && gid <= 1000047);
+
+	public static void Log(HomeBaseManager home, ClientAvatar avatar, string when)
 	{
 		if (avatar == null || home?.jsonObject == null || avatar.UserID != TestPlayerId)
 		{
@@ -83,8 +87,8 @@ internal static class ArtifactEffectLog
 
 			int[] totals = new int[BonusNames.Length];
 			int placed = 0;
-			Logger.Write($"[ArtifactEffect] kkk login: statues and their effects " +
-			             $"(powder-boosted statues count double)");
+			Logger.Write("[ArtifactEffect] kkk (" + when + "): statues and their effects " +
+			             "(powder-boosted statues count double)");
 
 			for (int i = 0; i < buildings.Count; i++)
 			{
@@ -112,10 +116,14 @@ internal static class ArtifactEffectLog
 			}
 
 			// The sculptor: the statue being produced (rolled bonus already fixed).
+			// "id" is only present while a real production runs — after placing/storing,
+			// BuyBuildingCommand leaves a=0/b=0 behind but drops id, so an id-less prod
+			// slot is EMPTY (seen once as "building 0 producing Gold production +0%").
 			for (int i = 0; i < buildings.Count; i++)
 			{
 				if (!(buildings[i] is JObject b) || b.Value<int?>("data") != 1000011 ||
-				    b["artifact_prod"]?["a"] == null)
+				    b["artifact_prod"] == null ||
+				    !IsStatueGid(b["artifact_prod"].Value<int?>("id") ?? 0))
 				{
 					continue;
 				}

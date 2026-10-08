@@ -1,6 +1,7 @@
 using Newtonsoft.Json.Linq;
 using UCS.Core;
 using UCS.Helpers.Binary;
+using UCS.Logic.Manager;
 
 namespace UCS.Packets.Commands.Client;
 
@@ -54,5 +55,9 @@ internal class StoreArtifactCommand : Command
 		((JObject)jArray[index]["artifact_prod"]).Remove("t");
 		((JObject)jArray[index]["artifact_prod"]).Remove("id");
 		Logger.WriteDebug($"CommandEndValue -> {CommandEndValue}");
+
+		// Live effect log — the shelf now holds one more statue.
+		ArtifactEffectLog.Log(Device.Player.homeBaseManager, Device.Player.Avatar,
+			"after StoreArtifactCommand");
 	}
 }
