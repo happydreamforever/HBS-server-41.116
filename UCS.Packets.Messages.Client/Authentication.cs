@@ -213,6 +213,10 @@ internal class Authentication : Message
 			// kkk only: print what the client's loadout popover would charge for each saved
 			// troop loadout, with the arithmetic (libg.so replica — see LoadoutCost).
 			LoadoutCost.LogLoginPresetCosts(Device.Player.homeBaseManager, Device.Player.Avatar);
+			// kkk only: print every statue's effect the way the client displays it
+			// ("Resource Production +4%"), plus the totals the client applies
+			// (libg.so law — see ArtifactEffectLog).
+			ArtifactEffectLog.Log(Device.Player.homeBaseManager, Device.Player.Avatar);
 			// TEMPORARY (try_12): push a different resource three times per minute
 			// for five minutes after login, to watch the instant grant land on the
 			// device (kkk/admin only — see ResourceGrantTest).
