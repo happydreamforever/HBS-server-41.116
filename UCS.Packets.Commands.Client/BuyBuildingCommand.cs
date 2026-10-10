@@ -6,6 +6,7 @@ using UCS.Files.CSV_Logic;
 using UCS.Helpers.Binary;
 using UCS.Logic;
 using UCS.Packets.Messages.Server;
+using UCS.Logic.Manager;
 
 namespace UCS.Packets.Commands.Client;
 
@@ -70,6 +71,9 @@ internal class BuyBuildingCommand : Command
 		int[] array = new int[4] { 1000001, 1000002, 1000003, 1000004 };
 		if (BuildingID == 1000011)
 		{
+			// Empty on purpose: the client's fresh component has no seeds and
+			// appends them at its first 522 (initializeRandomIfNeeded), which
+			// CreateArtifactCommand mirrors with the same clock.
 			jObject.Add("artifact_prod", new JObject());
 		}
 		if (BuildingID == 1000066)
@@ -109,6 +113,14 @@ internal class BuyBuildingCommand : Command
 			{
 				if (jArray2[j].Value<int>("data") == 1000011)
 				{
+					// executeBuild (@0x2ac4d2) -> artifactPlaced -> artifactRemoved(true)
+					// -> iterateRandoms: placing the statue steps its type's seed and
+					// bumps its anti-duplicate counter on the device.
+					string stepped = SculptorRandom.IterateOnRemoval(jArray2[j]["artifact_prod"] as JObject);
+					if (stepped != null)
+					{
+						Logger.Write($"[Sculptor] statue placed: {stepped}");
+					}
 					jObject.Add("artifact", new JObject
 					{
 						{
@@ -125,6 +137,7 @@ internal class BuyBuildingCommand : Command
 					jArray2[j]["artifact_prod"]["b"] = 0;
 					((JObject)jArray2[j]["artifact_prod"]).Remove("t");
 					((JObject)jArray2[j]["artifact_prod"]).Remove("id");
+					Device.SculptorTimerEndSubtick = -1;
 				}
 			}
 		}
@@ -161,5 +174,13 @@ internal class BuyBuildingCommand : Command
 
 		// Persist + tick now so the new building's const_t starts ticking immediately.
 		Device.Player.homeBaseManager.ProcessAndSave();
+
+		// Live effect log — statue placements (from the sculptor: StorageIndex -1,
+		// from the storage shelf: StorageIndex >= 0) change the applied boosts.
+		if (is_statue)
+		{
+			ArtifactEffectLog.Log(Device.Player.homeBaseManager, Device.Player.Avatar,
+				"after BuyBuildingCommand (500) StorageIndex=" + StorageIndex);
+		}
 	}
 }

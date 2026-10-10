@@ -167,6 +167,10 @@ internal class Authentication : Message
 			player_level.Tick();
 			player_level.Avatar.IPAddress = Device.IPAddress;
 			Logger.WriteDebug("Player IPAddress: " + player_level.Avatar.IPAddress);
+			// kkk only: print every statue's effect the way the client displays it
+			// ("Resource Production +4%"), plus the totals the client applies
+			// (libg.so law — see ArtifactEffectLog).
+			ArtifactEffectLog.Log(player_level.homeBaseManager, player_level.Avatar, "login");
 			if (player_level.Avatar.AccountBanned)
 			{
 				if (player_level.Avatar.AccountBanTime == 0)
