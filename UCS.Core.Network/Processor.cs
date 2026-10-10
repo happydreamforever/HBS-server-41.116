@@ -26,8 +26,10 @@ internal static class Processor
 			Message.Process();
 			Message.AfterSend();
 		}
-		catch (Exception)
+		catch (Exception ex)
 		{
+			Logger.Write($"[Processor] failed to send {Message.GetType()} ({Message.Identifier}): {ex.GetType().Name}: {ex.Message}");
+			Logger.Write($"[Processor] stack: {ex.StackTrace}");
 		}
 	}
 

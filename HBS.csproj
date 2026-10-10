@@ -51,6 +51,26 @@
     <None Update="Config/activity_replay_pvp_rifleman.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- Runtime data read by message encoders relative to the working
+         directory: ClientAvatar.Encode (test_values.json), AllianceStream-
+         Message (alliance_stream.json), InboxListMessage (inbox.json) and
+         AvatarRankingListMessage (top_global_players.json). Without these
+         copy rules a rebuild's incremental clean deletes them from bin, the
+         encoders throw FileNotFoundException inside Processor.Send's catch,
+         and the client never receives OwnHomeDataMessage — it stalls on the
+         loading screen until the connection watchdog drops it. -->
+    <None Update="Config/test_values.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Config/alliance_stream.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Config/inbox.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="Config/top_global_players.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
     <!-- The server reads Gamefiles from its working directory (the csv tables,
          the npc and level bases), so the whole tree has to reach bin next to
          the exe. PreserveNewest, so runtime-only files survive; without this
