@@ -50,6 +50,16 @@ internal class GoHomeMessage : Message
 		bool confirmed = BonusLoot?.Matches(Device) == true;
 		if (confirmed) BonusLoot.Credit(Device);
 		bool settledAttack = SettleNpcAttackBattle(confirmed && BonusLoot.Won == 1);
+		if (confirmed && BonusLoot.Won == 1 && !Device.PendingBattleIsNpc && !Device.PendingBattleIsHammermanDefence)
+		{
+			// A confirmed victory over the placed PvP target destroys the base:
+			// the tile keeps its owner but the next login blob encodes node+0x44
+			// as -2, which is what arms the client's "Find new opponent" button.
+			// Runs before ClearPendingBattle below, while the target id is still
+			// on the device. A scout or a loss sends a bool-only/losing 14101
+			// and never confirms, so the base stays attackable.
+			MarkPvpTargetDestroyed();
+		}
 		if (confirmed && !settledAttack)
 		{
 			VictoryPointManager.PersistAvatar(Device.Player.Avatar);
@@ -103,6 +113,21 @@ internal class GoHomeMessage : Message
 		Device.PlayerState = State.LOGGED;
 		VictoryPointManager.PersistAvatar(attacker);
 		return true;
+	}
+
+	// Destroys the placed player base only when the confirmed battle was
+	// actually fought against THIS player's stored target on the stored tile —
+	// any other PvP opponent (leaderboard visit, rematch replacement not yet
+	// re-seeded, …) is untouched.
+	private void MarkPvpTargetDestroyed()
+	{
+		long playerId = Device.Player.Avatar.UserID;
+		long targetId = Device.PendingBattleTargetId;
+		int tile = PvpTargetStore.TileFor(playerId);
+		if (tile >= 0 && targetId > 0 && PvpTargetStore.OpponentFor(playerId, tile) == targetId)
+		{
+			PvpTargetStore.MarkDestroyed(playerId, tile);
+		}
 	}
 
 	private static int AddCapped(int current, int amount, int cap)

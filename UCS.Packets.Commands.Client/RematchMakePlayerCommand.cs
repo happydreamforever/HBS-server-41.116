@@ -83,6 +83,12 @@ internal class RematchMakePlayerCommand : Command
 				VictoryPoint = opponent.m_vScore
 			}
 		}.Send();
+
+		// Persist the replacement so the next login blob encodes the tile alive
+		// under the new owner. The old handler's swap lived only in the client's
+		// session map — the relogin rebuilt the archipelago from regions.csv and
+		// resurrected the destroyed face.
+		PvpTargetStore.ReplaceOpponent(Device.Player.Avatar.UserID, TileIndex, opponent.UserID);
 	}
 
 	// A random REAL saved avatar other than the requester; the requester's own

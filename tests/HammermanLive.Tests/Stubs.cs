@@ -60,6 +60,15 @@ namespace UCS.Logic.Manager
         internal bool Matches(Device device) => false;
         internal void Credit(Device device) { }
     }
+    // Inert stand-in for the placed-PvP store (Saves/pvp_targets.json): the
+    // hammerman suite's GoHome paths are all hammerman-defence battles, which
+    // never reach the destroyed-marking branch.
+    internal static class PvpTargetStore
+    {
+        internal static int TileFor(long playerId) => -1;
+        internal static long OpponentFor(long playerId, int tile) => 0;
+        internal static void MarkDestroyed(long playerId, int tile) { }
+    }
     internal static class CSVManager
     {
         internal static Table Tables = new();

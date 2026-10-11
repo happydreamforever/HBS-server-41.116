@@ -127,6 +127,10 @@ internal sealed class PlayerMapState
 
 	internal static PlayerMapState LoadOrCreate(JObject avatarJson, HomeBaseManager homeBaseManager, long playerId)
 	{
+		// The placed PvP target is per-player state in its own save file, not in
+		// the avatar JSON: first login seeds the nearest attackable island with a
+		// real saved opponent (see PvpTargetStore).
+		PvpTargetStore.EnsurePlayer(playerId);
 		PlayerMapState playerMapState = new PlayerMapState();
 		JObject jObject = avatarJson?["PlayerMap"] as JObject;
 		if (jObject != null)
@@ -269,9 +273,12 @@ internal sealed class PlayerMapState
 			{
 				continue;
 			}
+			// The tile whose regions.csv node is re-encoded as the placed enemy
+			// player base (-1 = no target; fetched once, not per node).
+			int pvpTile = PvpTargetStore.TileFor(avatar?.UserID ?? 0L);
 			for (int j = 0; j < region.Nodes.Length; j++)
 			{
-				EncodeNode(list, i, j, region, avatar?.UserID == HammermanTestPlayerId, avatar?.HammermanStage ?? HammermanEventProgress,
+				EncodeNode(list, i, j, region, avatar?.UserID ?? 0L, pvpTile, avatar?.UserID == HammermanTestPlayerId, avatar?.HammermanStage ?? HammermanEventProgress,
 					avatar?.UserID == HammermanTestPlayerId, avatar?.DrTStage ?? DrTFirstStage,
 					avatar?.UserID == HammermanTestPlayerId, avatar?.GearheartStage ?? GearheartFirstStage);
 			}
@@ -610,10 +617,11 @@ internal sealed class PlayerMapState
 		}
 	}
 
-	private void EncodeNode(List<byte> list, int regionIndex, int nodeIndex, Regions region, bool activateHammerman, int hammermanStage,
+	private void EncodeNode(List<byte> list, int regionIndex, int nodeIndex, Regions region, long playerId, int pvpTile, bool activateHammerman, int hammermanStage,
 		bool activateDrTEvent, int drtStage, bool activateGearheart, int gearheartStage)
 	{
 		string nodeName = region?.Nodes?[nodeIndex] ?? string.Empty;
+		int tileIndex = (regionIndex << 8) | nodeIndex;
 		if (activateHammerman && regionIndex == HammermanRegionIndex && nodeIndex == HammermanNodeIndex &&
 			string.Equals(nodeName, HammermanNodeName, StringComparison.Ordinal))
 		{
@@ -635,10 +643,23 @@ internal sealed class PlayerMapState
 			Logger.Write($"Gearheart: encoded War Factory map node 8 at region {regionIndex}, node {nodeIndex}, stage {gearheartStage}.");
 			return;
 		}
+		// The placed PvP target: an ordinary npc_base tile whose owner is a REAL
+		// saved avatar (PvpTargetStore). Type 1 with the try_23 marker law in
+		// node+0x44 (nodeIndex alive, -2 destroyed) is exactly what the client's
+		// map/replay code expects from a player base; the owner id in node+0x60
+		// is what an attack on the tile targets (AttackPlayerCommand 14106), and
+		// the enemy home itself is served by EnemyHomeDataMessage from the
+		// opponent's pp save.
+		if (tileIndex == pvpTile && string.Equals(nodeName, "npc_base", StringComparison.Ordinal))
+		{
+			long opponentId = PvpTargetStore.OpponentFor(playerId, tileIndex);
+			bool destroyed = PvpTargetStore.IsDestroyed(playerId, tileIndex);
+			EncodePvpTargetNode(list, regionIndex, nodeIndex, opponentId, destroyed);
+			return;
+		}
 		list.AddInt(regionIndex);
 		list.AddInt(nodeIndex);
 		list.AddString(nodeName ?? string.Empty);
-		int tileIndex = (regionIndex << 8) | nodeIndex;
 		// The five bundle ints ARE the tile's loot: LogicMapNode::decode
 		// (0x2eea8a) reads them into the node's embedded LogicResourceBundle and
 		// LogicGameMode::setLootForAttacker (0x2f7164) uses that bundle as the
@@ -776,6 +797,46 @@ internal sealed class PlayerMapState
 		list.AddInt(0);
 		list.AddString(null);
 		list.AddInt(0);
+	}
+
+	// The login-blob face of the placed PvP target. Field order is
+	// LogicMapNode::decode (0x2eea8a), the same list the normal node path
+	// writes, with the type-1 overrides:
+	//   * node type 1 (PlayerBase) — the patched client renders the tile as an
+	//     enemy player base and offers scout/attack;
+	//   * node+0x44 = the try_23 marker law: the node's position inside its
+	//     region while alive, -2 once destroyed. -2 is exactly what arms the
+	//     map popup's "Find new opponent" button (LogicRematchMakePlayerCommand,
+	//     client command 598);
+	//   * node+0x60 = the owner's real user id — the target id the client sends
+	//     in AttackPlayerCommand (14106) when the tile is attacked, served from
+	//     the owner's pp save by EnemyHomeDataMessage;
+	//   * node+0x0c = the owner's display name — the same string the
+	//     rematch's AddMapTileCommand sends as TileName, so the map label and
+	//     the mid-session replacement label agree.
+	// The bundle stays zeroed (PvP loot display is the defender's business, not
+	// the tile's) and the bonus-roll seed +0x58 stays 0 (no npc generation).
+	private static void EncodePvpTargetNode(List<byte> list, int regionIndex, int nodeIndex, long opponentId, bool destroyed)
+	{
+		string ownerName = PvpTargetStore.OpponentName(opponentId);
+		list.AddInt(regionIndex);
+		list.AddInt(nodeIndex);
+		list.AddString(ownerName ?? string.Empty);
+		for (int i = 0; i < ResourceBundleCount; i++)
+		{
+			list.AddInt(0);
+		}
+		list.AddInt((int)MapNodeType.PlayerBase);
+		list.AddInt(destroyed ? -2 : nodeIndex);
+		list.AddBool(false);
+		list.AddInt(0);
+		list.AddInt(regionIndex);
+		list.AddInt(0);
+		list.AddString(null);
+		list.AddInt((int)opponentId);
+		Logger.Write($"[PvpTarget] login blob: tile {(regionIndex << 8) | nodeIndex} encoded as a " +
+			$"{(destroyed ? "DESTROYED (marker -2, Find-new-opponent armed)" : "live")} player base of " +
+			$"{opponentId} '{ownerName}'.");
 	}
 
 	private static int GetNodeSubtype(Regions region, int nodeIndex, string nodeName)
