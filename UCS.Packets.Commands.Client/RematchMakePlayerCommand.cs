@@ -64,6 +64,24 @@ internal class RematchMakePlayerCommand : Command
 			$"{TileIndex} (region {regionIndex}, node {nodeIndex}); picked {opponent.UserID} " +
 			$"'{opponent.AvatarName}' (level {opponent.AvatarLevel}, {opponent.m_vScore} VP).");
 
+		// The same button also sits on the scout screen of the destroyed base.
+		// There the client is still in the VISIT scene of the very node this
+		// command replaces: swapping the occupant under the live scene nulls
+		// the avatar the scene re-reads and it dies on the GL thread (SIGSEGV,
+		// fault 0xb8 - the same null-avatar deref as a failed 24113 visitor
+		// decode), while the identical command lands cleanly on the map screen.
+		// Push the client home first - the same 24101 its own "return home"
+		// button is answered with from a visit (Encode sets the state back to
+		// LOGGED) - and drop the visit's pending-battle arming, so the tile
+		// swap arrives in the proven map-popup context.
+		if (Device.PlayerState == State.VISIT)
+		{
+			Logger.Write("[Rematch] request came from the scout screen (state VISIT); sending the client " +
+				"home before the tile swap so the visit scene is gone when it lands.");
+			Device.ClearPendingBattle();
+			new OwnHomeDataMessage(Device).Send();
+		}
+
 		new AvailableServerCommandMessage(Device)
 		{
 			server_command = new AddMapTileCommand(Device)
@@ -93,10 +111,13 @@ internal class RematchMakePlayerCommand : Command
 
 	// A random REAL saved avatar other than the requester; the requester's own
 	// avatar is the mirror fallback when it is the only account on the server.
+	// Ids below 100000 are system shells ("Commander") - picking one put a
+	// level-1 ghost on the tile (PvpTargetStore.PickOpponent already guards
+	// with id >= 100000; keep the two pickers identical).
 	private ClientAvatar PickOpponent()
 	{
 		List<long> candidates = new List<long>();
-		for (int id = 1; id <= ObjectManager.MaxPlayerID; id++)
+		for (int id = 100000; id <= ObjectManager.MaxPlayerID; id++)
 		{
 			if (id != Device.Player.Avatar.UserID && File.Exists($"Saves/pp/{id}.json"))
 			{

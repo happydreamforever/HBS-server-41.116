@@ -81,19 +81,43 @@ internal class VisitedHomeDataMessage : Message
 		string value = regex.Replace(input, "");
 		Data.AddString(clientAvatar.Layout);
 		Data.AddCompressed(value);
-		Data.AddRange(clientAvatar.Encode);
+		byte[] ownerAvatar = clientAvatar.Encode;
 		// 24113 gate: between the owner and visitor avatars the client reads ONE
-		// bit (VisitedHomeDataMessage::decode @ libg 0x320fa6 ->
-		// ByteStream::readBoolean: a fresh byte, bit 0). 24107 has no gate here,
-		// which is why its two back-to-back avatar encodes work. Without the
-		// byte the gate consumes the first byte of the visitor avatar's
-		// AddLong(UserID) (= 0), the visitor avatar stays null and the client
-		// crashes entering the visit.
-		Data.AddBool(true);
+		// BIT (VisitedHomeDataMessage::decode @ libg 0x320fa6 ->
+		// ByteStream::readBoolean). The owner avatar ends with the map trailer's
+		// DeepseaUpgrading boolean, so the shared bit cursor is still mid-byte
+		// there and the gate consumes BIT 1 of that final byte — never a fresh
+		// gate byte of its own (an AddBool(true) written here is skipped
+		// unread and only shifts the stream by one byte). Setting bit 1 of the
+		// avatar's last byte IS the gate: the visitor avatar then follows
+		// directly, and its first read (AddLong UserID) is a byte read that
+		// resets the cursor — exactly why 24107's back-to-back avatars decode
+		// fine. With the gate bit 0 the visitor decodes as null (no decode
+		// error is logged) and the visit scene crashes reading null+0xb8.
+		SetVisitorGateBit(ownerAvatar);
+		Data.AddRange(ownerAvatar);
 		JObject jObject = JObject.Parse(File.ReadAllText("Config/test_values.json"));
 		Data.AddRange(Device.Player.Avatar.Encode);
 		Data.AddInt((int)TimeManager.getLocalTimeStamp());
 		Data.AddRange(TestValueManager.ReadJToken(jObject["VisitedHomeDataMessage_end"]));
 		Logger.Write("End of VisitedHomeDataMessage");
+	}
+
+	// The visitor gate bit rides the owner avatar's final byte (see Encode):
+	// that byte is the map trailer's DeepseaUpgrading boolean (0x00/0x01).
+	// Anything else means the avatar encode's tail changed and the gate
+	// placement must be re-derived from LogicClientAvatar::decode before a
+	// visit can work again.
+	private static void SetVisitorGateBit(byte[] avatar)
+	{
+		byte last = avatar[avatar.Length - 1];
+		if (last > 1)
+		{
+			Logger.Write("VisitedHomeDataMessage: owner avatar ends with byte 0x" + last.ToString("X2") +
+				", not a boolean - the visitor gate bit cannot be set and the client will crash on the visit. " +
+				"The avatar encode no longer ends with the map's DeepseaUpgrading boolean.");
+			return;
+		}
+		avatar[avatar.Length - 1] = (byte)(last | 2);
 	}
 }
