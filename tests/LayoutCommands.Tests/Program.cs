@@ -227,4 +227,79 @@ Check((int)rejson["buildings"][1]["l2x"]! == 12, "reloaded home still has the sy
     Check(Encoding.UTF8.GetString(inflated) == homeJson, "inflated home JSON round-trips");
 }
 
+// --- WallPlacer: walls on the homebase (gid 1000019, lvl 0, no level rows) ---
+// The Wall row of buildings.csv carries no level rows, so a wall entry is the
+// one-level convention the statues already use: {"data":1000019,"lvl":0}.
+{
+    var placer = Type("UCS.Logic.Manager.WallPlacer");
+    var placeWalls = placer.GetMethod("PlaceWalls", flags)!;
+    var clearWalls = placer.GetMethod("ClearWalls", flags)!;
+    var collectTiles = placer.GetMethod("CollectOccupiedTiles", flags)!;
+    Func<JObject, int[]> hq3x3 = _ => new[] { 3, 3 };
+
+    JObject MakeHome() => new JObject
+    {
+        ["buildings"] = new JArray { new JObject { ["data"] = 1000000, ["lvl"] = 0, ["x"] = 23, ["y"] = 17 } },
+        ["obstacles"] = new JArray(),
+        ["decos"] = new JArray(),
+        ["traps"] = new JArray()
+    };
+
+    // Footprint expansion: a 3x3 HQ at (23,17) covers x 23-25, y 17-19.
+    var homeF = MakeHome();
+    var occF = (HashSet<string>)collectTiles.Invoke(null, new object[] { homeF, hq3x3 })!;
+    Check(occF.Contains("25,19") && occF.Contains("23,17") && !occF.Contains("26,19") && !occF.Contains("25,20"),
+        "CollectOccupiedTiles expands a 3x3 building footprint, nothing beyond it");
+    var occT = (HashSet<string>)collectTiles.Invoke(null, new object[] { homeF, (Func<JObject, int[]>?)(null) })!;
+    Check(occT.Contains("23,17") && !occT.Contains("24,17"),
+        "without a size lookup buildings still occupy their own tile only");
+
+    // 4x3 perimeter = 10 distinct tiles, all placed as walls.
+    var home1 = MakeHome();
+    var occ1 = (HashSet<string>)collectTiles.Invoke(null, new object[] { home1, hq3x3 })!;
+    int placed1 = (int)placeWalls.Invoke(null, new object[] { home1, 10, 10, 13, 12, occ1, 300 })!;
+    var walls1 = ((JArray)home1["buildings"]!).Where(t => (int)t["data"]! == 1000019).ToList();
+    Check(placed1 == 10 && walls1.Count == 10, $"4x3 perimeter places 10 walls (got {placed1})");
+    Check(walls1.All(w => (int)w["lvl"]! == 0), "every wall entry uses lvl 0 (Wall has no level rows)");
+    Check(walls1.All(w => ((JObject)w).Count == 4 && w["x"] != null && w["y"] != null),
+        "wall entries carry exactly data/lvl/x/y");
+    Check(walls1.Select(w => (int)w["x"]! + "," + (int)w["y"]!).Distinct().Count() == 10,
+        "perimeter tiles are distinct (corners not doubled)");
+    Check(((JArray)home1["buildings"]!).Count == 11, "the HQ entry is still there after placement");
+
+    // Occupied tiles are skipped: a wall tile claimed by the occupied set is
+    // not placed, everything else still is.
+    var home2 = MakeHome();
+    var occ2 = new HashSet<string> { "10,10" };
+    int placed2 = (int)placeWalls.Invoke(null, new object[] { home2, 10, 10, 13, 12, occ2, 300 })!;
+    Check(placed2 == 9 && !((JArray)home2["buildings"]!).Any(t => (int)t["x"]! == 10 && (int)t["y"]! == 10),
+        "an occupied tile is skipped without skipping its neighbours");
+
+    // Degenerate rectangles: a line and a single tile.
+    var home3 = MakeHome();
+    int placed3 = (int)placeWalls.Invoke(null, new object[] { home3, 10, 10, 12, 10, null, 300 })!;
+    Check(placed3 == 3, $"flat rectangle draws a 3-tile line (got {placed3})");
+    var home4 = MakeHome();
+    int placed4 = (int)placeWalls.Invoke(null, new object[] { home4, 5, 5, 5, 5, null, 300 })!;
+    Check(placed4 == 1, $"point rectangle draws one wall (got {placed4})");
+
+    // Corner order does not matter and the per-call cap holds.
+    var home5 = MakeHome();
+    int placed5 = (int)placeWalls.Invoke(null, new object[] { home5, 13, 12, 10, 10, null, 300 })!;
+    Check(placed5 == 10, "reversed corners normalize to the same 10-tile perimeter");
+    var home6 = MakeHome();
+    int placed6 = (int)placeWalls.Invoke(null, new object[] { home6, 10, 10, 13, 12, null, 4 })!;
+    Check(placed6 == 4, $"maxWalls caps a placement (got {placed6} of 10)");
+
+    // Clear removes exactly the walls, keeps everything else, and the base can
+    // be re-walled afterwards.
+    int removed1 = (int)clearWalls.Invoke(null, new object[] { home1 })!;
+    Check(removed1 == 10 && ((JArray)home1["buildings"]!).Count == 1,
+        "ClearWalls removes the 10 walls and keeps the HQ");
+    int removed2 = (int)clearWalls.Invoke(null, new object[] { home1 })!;
+    Check(removed2 == 0, "ClearWalls on a wall-free home is a no-op");
+    int placedAgain = (int)placeWalls.Invoke(null, new object[] { home1, 10, 10, 13, 12, null, 300 })!;
+    Check(placedAgain == 10, "walls can be re-placed after clearing");
+}
+
 Console.WriteLine($"LayoutCommands.Tests: {checks} checks passed");

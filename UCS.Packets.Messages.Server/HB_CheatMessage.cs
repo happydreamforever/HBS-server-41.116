@@ -392,6 +392,37 @@ internal class HB_CheatMessage : Message
 				Device.SendCommandFeedback("/place <X坐标> <Y坐标> <全局ID> [<等级>]\n放置建筑(1000000)/陷阱(12000000)/障碍物(8000000)/装饰(18000000)\n【注意：可能会引起闪退并污染存档！！！！】");
 			}
 			break;
+		case "wall":
+		{
+			if (array.Length == 5 && int.TryParse(array[1], out int wallX1) && int.TryParse(array[2], out int wallY1) && int.TryParse(array[3], out int wallX2) && int.TryParse(array[4], out int wallY2))
+			{
+				// Wall = buildings.csv named row 19 -> gid 1000019, no level
+				// rows, so entries use lvl 0 (the statue convention; see
+				// WallPlacer). The client renders it as barbed wire from the
+				// csv ExportName; the shop never offers it because the Wall
+				// class row has CanBuy=false.
+				JObject wallHome = Device.Player.homeBaseManager.jsonObject;
+				HashSet<string> occupiedTiles = WallPlacer.CollectOccupiedTiles(wallHome, BuildingFootprint);
+				int wallsPlaced = WallPlacer.PlaceWalls(wallHome, wallX1, wallY1, wallX2, wallY2, occupiedTiles);
+				Device.Player.homeBaseManager.ProcessAndSave();
+				new OwnHomeDataMessage(Device).Send();
+				Device.SendCommandFeedback($"Placed {wallsPlaced} wall(s) on the perimeter ({wallX1},{wallY1})-({wallX2},{wallY2}).");
+				Logger.Write($"[Wall] placed {wallsPlaced} walls for player {Device.Player.Avatar.UserID}.");
+			}
+			else
+			{
+				Device.SendCommandFeedback("/wall <x1> <y1> <x2> <y2>\nPlace barbed-wire walls along the rectangle perimeter (inclusive corners; a flat rectangle draws a line). Tiles already occupied are skipped.\n/wallclear removes all walls.");
+			}
+			break;
+		}
+		case "wallclear":
+		{
+			int wallsRemoved = WallPlacer.ClearWalls(Device.Player.homeBaseManager.jsonObject);
+			Device.Player.homeBaseManager.ProcessAndSave();
+			new OwnHomeDataMessage(Device).Send();
+			Device.SendCommandFeedback($"Removed {wallsRemoved} wall(s).");
+			break;
+		}
 		case "getstatue":
 			if (array.Length >= 4)
 			{
@@ -1062,5 +1093,30 @@ internal class HB_CheatMessage : Message
 		{
 			Device.Player.Avatar.LastHBCheatCommand = ChatMessage;
 		}
+	}
+
+	// Footprint {width, height} of a home building entry from buildings.csv.
+	// Anything the table does not describe — or a lvl past the arrays, which
+	// stock saves do carry (kkk's HQ is lvl 25 over 24 level rows) — falls
+	// back to 1x1 so wall placement never throws on odd entries.
+	private static int[] BuildingFootprint(JObject entry)
+	{
+		try
+		{
+			int globalID = entry.Value<int>("data");
+			if (globalID >= 1000000 && globalID < 2000000 && CSVManager.Tables?.GetWithGlobalID(globalID) is Buildings building && building.Width != null && building.Width.Length != 0 && building.Height != null && building.Height.Length != 0)
+			{
+				int num = entry.Value<int?>("lvl") ?? 0;
+				return new int[2]
+				{
+					building.Width[Math.Min(num, building.Width.Length - 1)],
+					building.Height[Math.Min(num, building.Height.Length - 1)]
+				};
+			}
+		}
+		catch (Exception)
+		{
+		}
+		return new int[2] { 1, 1 };
 	}
 }

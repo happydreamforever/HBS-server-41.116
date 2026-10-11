@@ -1,0 +1,88 @@
+# Walls on the homebase (branch `fix/homebase-wall`)
+
+Research + `/wall` cheat, 2026-10-11. Question: how can the server/client
+show a wall on the homebase?
+
+## TL;DR
+
+Nothing is broken — walls are simply **dormant content** in this data set.
+The building exists, the art exists, every generic code path accepts it, but
+no stock layout, no save, and no shop ever places it. `/wall x1 y1 x2 y2`
+now places them at runtime; the client renders them as barbed wire with no
+client-side change.
+
+## The data
+
+- `buildings.csv` named row **"Wall"** = `Datas[19]` → **global id 1000019**
+  (gid law: `Data.Id = 1000000 * tableIndex + 0-based named-row index`;
+  anchors: HQ=1000000, Artifact Workshop=1000011 (`artifact_prod` in
+  BuyBuildingCommand), Boat=1000017 (`boat_index`), Wall=1000019,
+  Guard Tower=1000020).
+- Client and server `buildings.csv` are row-order identical and the Wall row
+  is byte-identical: `BuildingClass=Wall`, `TownHallLevel=3`, `Width=Height=1`,
+  `BuildCost=0`, `Hitpoints=0`, `RegenTime=20`, SWF `sc/in-game.sc`,
+  `ExportName=barbwire_lvl1_0` (the art exists), `Passable` unset
+  (impassable → blocks ground troops).
+- **No level rows** (LevelCount 1) → every entry uses `"lvl": 0`, the same
+  one-level convention as the statues (`Common Artifact` etc.), which already
+  sit on kkk's base and render fine.
+- `building_classes.csv` row `Wall`: **`CanBuy=false`** (with
+  `ShopCategoryDefense=true`). That is why the shop never offers walls —
+  retail Boom Beach home bases have no buildable walls; the row exists for
+  scripted bases.
+- Zero usages of gid 1000019 anywhere: no `Gamefiles/level/**` layout, no
+  save, no NPC base. (The `{"data":1000020}` entries in NPC layouts are Guard
+  Towers, not walls — that was an off-by-one in an earlier mapping.)
+
+## Why every server path is safe with lvl-0 wall entries
+
+| Path | Why it holds |
+|---|---|
+| `BuyBuildingCommand` | writes `lvl:0`; `XpGain[0]` = 0 (empty column loads as 0) |
+| `MoveBuildingCommand` | `Width[0]`/`Height[0]` exist (Wall fills both = 1) |
+| `HomeBaseManager.UpgradeToMax` | `lvl = LevelCount-1 = 0` for Wall |
+| `TickTimers` | only touches timer fields walls never carry |
+| `ProcessHomeBase` filter | only special-cases 1000150/1000170-1000180/1000220-29 |
+| `SaveLayoutCommand` | writes `l<idx>x/y` for every entry on layout save, so walls gain layout slots automatically |
+
+The home JSON travels verbatim (`OwnHomeDataMessage` Layout string), so the
+client's generic building renderer handles the rest from the CSV row.
+
+## What this branch adds
+
+- `UCS.Logic.Manager/WallPlacer` — pure home-JSON helper:
+  `PlaceWalls` (inclusive rectangle perimeter; degenerates to a line/dot;
+  skips occupied tiles, caps at 300 per call), `ClearWalls`,
+  `CollectOccupiedTiles` (footprint-aware occupied set).
+- `HB_CheatMessage`:
+  - **`/wall <x1> <y1> <x2> <y2>`** — places walls along the rectangle
+    perimeter, persists, re-sends `OwnHomeDataMessage` (same refresh pattern
+    as `/place`), logs. Occupied tiles (any building footprint via
+    `BuildingFootprint`, obstacles/decos/traps 1x1) are skipped.
+  - **`/wallclear`** — removes every wall entry.
+- Tests: 15 new checks in `tests/LayoutCommands.Tests` (footprint expansion,
+  perimeter counts, distinct corners, occupied-skip, degenerate line/dot,
+  corner normalization, cap, clear/re-place). Suite: 47 checks.
+
+## Alternative paths (documented, not implemented)
+
+- **Offline save edit**: stop the server, append
+  `{"data":1000019,"lvl":0,"x":..,"y":..}` to `Saves/level/<id>.json`
+  `buildings` (l-keys optional — the next layout save adds them).
+- **Shop route** (client-only experiment): flip `CanBuy` to `true` on the
+  `Wall` row of the client `app-assets/csv/building_classes.csv` and give the
+  Wall row a TID; the Defense tab may then offer it. Untested — the Wall row
+  of buildings.csv carries no TID/InfoTID, which is why this is speculative.
+- **`/place <x> <y> 1000019`** already worked before this branch (one wall
+  per call, no occupied-tile check).
+
+## Manual test recipe
+
+1. Start the server, log in, open chat.
+2. `/wall 20 14 30 26` (a perimeter around kkk's HQ at 23,17 — adjust to a
+   free rectangle): feedback should report ~N walls placed, base refreshes
+   with barbed wire on the perimeter.
+3. Move a wall in the editor, save a layout (l-keys appear), relogin — walls
+   persist. `/wallclear` removes them all.
+4. Watch an attack on the walled base (`/visitp`, PvP tile): walls die to a
+   single hit (`Hitpoints=0`) and should block ground pathing before that.
