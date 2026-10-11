@@ -179,7 +179,9 @@ internal static class PvpTargetStore
 		return candidates[new Random().Next(candidates.Count)];
 	}
 
-	// The avatar_name straight out of the pp save, without loading a full avatar.
+	// The display name straight out of the pp save, without loading a full
+	// avatar. The pp saves key the name "PlayerName"; "avatar_name" is the
+	// older spelling some saves may still carry.
 	public static string OpponentName(long opponentId)
 	{
 		string file = $"Saves/pp/{opponentId}.json";
@@ -189,7 +191,10 @@ internal static class PvpTargetStore
 		}
 		try
 		{
-			return JObject.Parse(File.ReadAllText(file)).Value<string>("avatar_name") ?? ("Player " + opponentId);
+			JObject json = JObject.Parse(File.ReadAllText(file));
+			return json.Value<string>("PlayerName")
+				?? json.Value<string>("avatar_name")
+				?? ("Player " + opponentId);
 		}
 		catch
 		{

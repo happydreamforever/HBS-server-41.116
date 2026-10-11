@@ -23,6 +23,27 @@ internal class VisitedHomeDataMessage : Message
 
 	internal override void Encode()
 	{
+		// Archipelago bases are scouted by MAP ADDRESS, not avatar id: the client
+		// sends PlayerID = region<<32|node (8589934592 = region 2 node 0, tile
+		// 512) alongside the TileIndex. A placed PvP target must resolve to its
+		// real saved owner here, before the pending battle is armed below — the
+		// old fallback then served the VISITOR'S OWN home as the scouted base,
+		// and the client crashes visiting itself.
+		if (PlayerID >= 0x100000000L)
+		{
+			long ownerId = PvpTargetStore.OpponentFor(Device.Player.Avatar.UserID, TileIndex);
+			if (ownerId > 0)
+			{
+				Logger.Write($"[PvpTarget] scouting tile {TileIndex} (map address {PlayerID}) -> owner " +
+					$"{ownerId} '{PvpTargetStore.OpponentName(ownerId)}'.");
+				PlayerID = ownerId;
+			}
+			else
+			{
+				Logger.Write($"[PvpTarget] scouting tile {TileIndex} (map address {PlayerID}): no placed owner " +
+					"on this tile, leaving the address unresolved.");
+			}
+		}
 		Device.PlayerState = State.VISIT;
 		Device.Player.Avatar.CalculateAvatarExp();
 		// P1/P2: remember the visited player so the next attack can replay against them
