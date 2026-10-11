@@ -406,19 +406,33 @@ internal class ClientAvatar : Avatar
 			list.AddRange(SpellLevel.EncodeDataSlotList());
 			list.AddRange(HeroAbilityLevel.EncodeDataSlotList());
 			JObject jObject = JObject.Parse(File.ReadAllText("Config/test_values.json"));
+			// The npc-seen slot list (LogicClientAvatar::decode loop into +0x24,
+			// libg 0x2a7926) sits between hero-ability-upgrade and trap-upgrade.
+			// The old non-test-player branch wrote NOTHING here when the runtime
+			// test_values.json array was empty, so every avatar but the hammerman
+			// test player arrived one slot list short and the client decoded the
+			// whole tail shifted: npc-seen ate the trap count, trap ate the
+			// building list ... landing-boat-level #2 ate MissionCompleted's
+			// key-only ids as id/value slots ("readDataReference - global id is
+			// 0 / table index out of range" in logcat) and the visit scene then
+			// crashed on the null slot data. Write the counted list unconditionally.
 			if (isHammermanTestPlayer)
 			{
-				// LogicClientAvatar::decode expects a counted list here. Keep the
-				// Weapon Lab building-level list at its native field offset even if
-				// an old or empty runtime test_values.json is present.
 				list.AddInt(0);
 			}
 			else
 			{
-				foreach (JToken item in (IEnumerable<JToken>)jObject["OwnHomeDataMessage_test1"])
+				JArray npcSeen = jObject["OwnHomeDataMessage_test1"] as JArray;
+				if (npcSeen != null && npcSeen.Count > 0)
 				{
-					int value = (int)item;
-					list.AddInt(value);
+					foreach (JToken item in npcSeen)
+					{
+						list.AddInt((int)item);
+					}
+				}
+				else
+				{
+					list.AddInt(0);
 				}
 			}
 			list.AddRange(TrapLevel.EncodeDataSlotList());
@@ -447,7 +461,21 @@ internal class ClientAvatar : Avatar
 			}
 			else
 			{
-				list.AddRange(TestValueManager.ReadJToken(jObject["OwnHomeDataMessage_test2A"]));
+				// Subscription-expiration and hero-status are separate counted
+				// lists in the 30.125 client (decode loops into +0x58 and +0x5c).
+				// As with the npc-seen list above, the empty runtime config used to
+				// write nothing, leaving every non-test-player avatar two lists
+				// short; write zero counts so the lists always exist.
+				List<byte> configuredAvatarLists = TestValueManager.ReadJToken(jObject["OwnHomeDataMessage_test2A"]);
+				if (configuredAvatarLists.Count > 0)
+				{
+					list.AddRange(configuredAvatarLists);
+				}
+				else
+				{
+					list.AddInt(0);
+					list.AddInt(0);
+				}
 			}
 			list.AddRange(HeroSelectedAbilities.EncodeDataSlotList());
 			// The Trader counters are commodities in this same list (17000024..17000031)
