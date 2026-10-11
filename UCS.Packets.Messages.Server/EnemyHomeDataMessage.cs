@@ -33,6 +33,8 @@ internal class EnemyHomeDataMessage : Message
 			Logger.WriteDebug($"EnemyHomeDataMessage: EnemyPlayerID {EnemyPlayerID} 不存在！");
 			EnemyPlayerID = 0L;
 		}
+		Device.PendingBattleBonusEligible = EnemyPlayerID > 0 &&
+			EnemyPlayerID != Device.Player.Avatar.UserID;
 		ClientAvatar clientAvatar = new ClientAvatar();
 		if (EnemyPlayerID == Device.Player.Avatar.UserID)
 		{

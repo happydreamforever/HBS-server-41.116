@@ -68,13 +68,24 @@ internal class Device
 	// For NPC attacks, this holds the NPC level id (negative to distinguish).
 	internal long   PendingBattleTargetId    = 0L;
 	internal bool   PendingBattleIsNpc       = false;
+	internal bool PendingBattleBonusEligible;
 
-	// Hammerman Strikes Back defence: the replay is an assault on the player's own
-	// base, so the "target" is the player. Raised in HomeBattleReplayDataMessage so
-	// that an AttackResultMessage arriving for the same fight is not treated as a
-	// PvP hit (self VP swap / self attack log entry). The wave itself is settled by
-	// ClientAvatar.ResolvePendingHammermanDefence, not from here.
+	// Live Hammerman defence uses its own action/result tracking and never
+	// enters the normal NPC/PvP loot or attack-history settlement.
 	internal bool   PendingBattleIsHammermanDefence = false;
+	internal int PendingHammermanActionCount;
+	internal int PendingHammermanLastTick;
+	internal System.Collections.Generic.List<Newtonsoft.Json.Linq.JObject> PendingHammermanActions;
+
+	// Sculptor session clock (SculptorRandom). Every 24101 reloads the client's
+	// level: its subtick counter restarts at 0 and its startTime is the unix
+	// time sent in that 24101. HomeClientUnixTime = that sent time (seeds a
+	// sculptor that has no saved r-keys); SculptorTimerEndSubtick = the
+	// production timer's end in the current level's subticks (60 per second),
+	// so 523's speed-up cost uses the client's exact remaining seconds.
+	// -1 = no production timer known.
+	internal int    HomeClientUnixTime       = 0;
+	internal int    SculptorTimerEndSubtick  = -1;
 
 	// Sculptor session clock (SculptorRandom). Every 24101 reloads the client's
 	// level: its subtick counter restarts at 0 and its startTime is the unix
@@ -87,15 +98,16 @@ internal class Device
 	internal int    SculptorTimerEndSubtick  = -1;
 
 	// Clears the battle-scoped pending state. Called whenever a new fight is armed
-	// so a target can never inherit the previous one's flags. Note that
-	// PendingBattleIsHammermanDefence has no other way to be cleared: the client
-	// never sends AttackResultMessage for a defence, so nothing else would reset it
-	// and the next real PvP or NPC hit would be misrouted into the Hammerman branch.
+	// so a target can never inherit the previous one's flags.
 	internal void ClearPendingBattle()
 	{
 		PendingBattleTargetId = 0L;
 		PendingBattleIsNpc = false;
+		PendingBattleBonusEligible = false;
 		PendingBattleIsHammermanDefence = false;
+		PendingHammermanActionCount = 0;
+		PendingHammermanLastTick = 0;
+		PendingHammermanActions = null;
 	}
 
 	// Set true after the first ExecuteCommandsMessage (14102) is processed.

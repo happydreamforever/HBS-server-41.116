@@ -9,6 +9,7 @@ using UCS.Helpers.List;
 using UCS.Logic;
 using UCS.Logic.Enums;
 using UCS.Logic.Manager;
+using UCS.Packets.Commands.Server;
 using UCS.Packets.Messages.Server;
 using UCS.Utilities.Blake2B;
 using UCS.Utilities.Sodium;
@@ -203,21 +204,30 @@ internal class Authentication : Message
 				ContentVersion = ContentVersion
 			}.Send();
 			new AvatarStreamMessage(Device).Send();
-			// A Hammerman Strikes Back defence played before the client was closed
-			// is settled here, so the home data below already shows the cleared
-			// wave on the event base and in the event commodity.
-			if (player_level.Avatar.ResolvePendingHammermanDefence())
+			// Discard an interrupted defence; only a received live result advances it.
+			if (player_level.Avatar.HammermanPendingStage > 0)
 			{
+				// A disconnected battle has no confirmed live result. Retrying must
+				// never convert a crash or an old replay declaration into a win.
+				player_level.Avatar.HammermanPendingStage = 0;
+				player_level.Avatar.HammermanPendingWins = false;
 				VictoryPointManager.PersistAvatar(player_level.Avatar);
 			}
 			new OwnHomeDataMessage(Device).Send();
+			// kkk only: print what the client's loadout popover would charge for each saved
+			// troop loadout, with the arithmetic (libg.so replica — see LoadoutCost).
+			LoadoutCost.LogLoginPresetCosts(Device.Player.homeBaseManager, Device.Player.Avatar);
+			// kkk only: print every statue's effect the way the client displays it
+			// ("Resource Production +4%"), plus the totals the client applies
+			// (libg.so law — see ArtifactEffectLog).
+			ArtifactEffectLog.Log(Device.Player.homeBaseManager, Device.Player.Avatar, "login");
+			// TEMPORARY (try_12): push a different resource three times per minute
+			// for five minutes after login, to watch the instant grant land on the
+			// device (kkk/admin only — see ResourceGrantTest).
+			ResourceGrantTest.Start(Device);
 			new AllianceStreamMessage(Device).Send();
 			new MegabaseEventInfoMessage(Device).Send();
-			new IntelMessage(Device)
-			{
-				IntelCount = 250,
-				IntelCapacity = 1000
-			}.Send();
+			new IntelMessage(Device).Send();
 			new MaintenanceInboundMessage(Device)
 			{
 				SecondsUntilMaintenance = 259200

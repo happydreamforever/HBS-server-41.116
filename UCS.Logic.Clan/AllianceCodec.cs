@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UCS.Helpers.Binary;
 using UCS.Helpers.List;
@@ -21,6 +22,17 @@ public static class AllianceCodec
 		long high = r.ReadInt32();
 		long low = r.ReadInt32() & 0xFFFFFFFFL;
 		return (high << 32) | low;
+	}
+
+	// The write side of ReadLogicLong: HIGH then LOW, 8 bytes total. Several
+	// alliance Ok messages (24306/24307/24309) decode the member id with
+	// readLogicLong (libg 0x39ef92 allocates 8 bytes) — sending a 4-byte id
+	// there shifts the stream so the member is never found and the client UI
+	// never updates live.
+	public static void AddLogicLong(List<byte> d, long value)
+	{
+		AddInt32(d, value >> 32);
+		AddInt32(d, value & 0xFFFFFFFFL);
 	}
 
 	// AllianceHeaderEntry::encode (verified working format from commit b9212b7).
@@ -48,24 +60,25 @@ public static class AllianceCodec
 		d.AddInt(0);                                  // +0x34 list2 count
 	}
 
-	// AllianceMemberEntry::encode (verified against libg.so ARM at 0x31735C).
-	// Wire order from disassembly:
-	//  1: writeLogicLong(stream, struct[0])  — avatarId (LogicLong = 8B)
-	//  2: writeString(stream, struct[2])     — facebookId
-	//  3: writeString(stream, struct[3])     — name
-	//  4: writeInt(stream, struct[4])        — score
-	//  5: writeInt(stream, struct[5])        — level
-	//  6: writeInt(stream, struct[6])        — role
-	//  7: writeInt(stream, struct[9])        — +36
-	//  8: writeInt(stream, struct[10])       — +40
-	//  9: writeBool(stream, struct[12] byte) — +48
-	// 10: writeInt(stream, struct[13])       — +52
-	// 11: writeInt(stream, struct[16])       — +64
-	// 12: writeInt(stream, struct[17])       — +68
-	// 13: conditional: if struct[1]!=0 writeBool(1)+writeLogicLong(struct[1])
-	//     else writeBool(0) (no facebook LogicLong)
-	// 14: writeInt(stream, struct[7])        — +28
-	// 15: writeInt(stream, struct[8])        — +32
+	// AllianceMemberEntry::encode — matches AllianceMemberEntry::decode (libg 30.125,
+	// 0x317410) slot for slot. The struct offsets below are the client's own accessors
+	// (0x3174ce..0x317630), so a wrong order here shows a member with the wrong role,
+	// level or score. Wire order:
+	//   1 : writeLogicLong  avatarId       +0x00  (LogicLong = 8B)
+	//   2 : writeString     facebookId     +0x08
+	//   3 : writeString     name           +0x0c
+	//   4 : writeInt        role           +0x10
+	//   5 : writeInt        expLevel       +0x14
+	//   6 : writeInt        score          +0x18
+	//   7 : writeInt        order          +0x24
+	//   8 : writeInt        previousOrder  +0x28
+	//   9 : writeBool       newMember      +0x30
+	//  10 : writeInt        collectedIntel +0x34
+	//  11 : writeInt        numberOnePosCounter +0x40
+	//  12 : writeInt        coopAttackStatus     +0x44
+	//  13 : conditional: if the bool is 1, writeLogicLong homeId +0x04
+	//  14 : writeInt        megaCrabScore      +0x1c
+	//  15 : writeInt        megaCrabEventIndex +0x20
 	//
 	// CRITICAL: avatarId MUST be 8 bytes (high+low), not 4. The client's
 	// decode reads it as readLogicLong (8B). If we send only 4B, the client
@@ -83,42 +96,90 @@ public static class AllianceCodec
 		AddInt32(d, (int)m.AvatarId);
 		d.AddString("");                   // facebookId (empty)
 		d.AddString(m.Name ?? "");         // name
-		d.AddInt(m.Role);                  // +16 role
-		d.AddInt(level);                   // +20 level
-		d.AddInt(score);                   // +24 score
-		d.AddInt(0);                       // +36
-		d.AddInt(0);                       // +40
-		d.AddBool(false);                  // +48
-		d.AddInt(0);                       // +52
-		d.AddInt(0);                       // +64
-		d.AddInt(0);                       // +68
-		// Conditional facebook LogicLong: ALWAYS send (1) + zero LogicLong.
+		d.AddInt(m.Role);                  // +0x10 role
+		d.AddInt(level);                   // +0x14 expLevel
+		d.AddInt(score);                   // +0x18 score
+		d.AddInt(0);                       // +0x24 order
+		d.AddInt(0);                       // +0x28 previousOrder
+		d.AddBool(false);                  // +0x30 newMember
+		d.AddInt(m.CollectedIntel);        // +0x34 collectedIntel
+		d.AddInt(0);                       // +0x40 numberOnePosCounter
+		d.AddInt(0);                       // +0x44 coopAttackStatus
+		// Conditional homeId LogicLong: ALWAYS send (1) + zero LogicLong.
 		// If we send bool(false), the client's decode skips the LogicLong and
-		// leaves the badge field as a null pointer. When the user clicks the
-		// member, the client tries to access member->badge->... and crashes
-		// at offset +4 (badge pointer + some field). By sending bool(true) +
-		// a zero LogicLong, the client creates a non-null badge object.
-		d.AddBool(true);                   // conditional: facebook LogicLong IS present
-		AddInt32(d, 0);                   // badge HIGH
-		AddInt32(d, 0);                   // badge LOW
-		d.AddInt(0);                       // +28
-		d.AddInt(0);                       // +32
+		// leaves the homeId field as a null pointer. When the user clicks the
+		// member, the client tries to access member->homeId->... and crashes
+		// at offset +4 (homeId pointer + some field). By sending bool(true) +
+		// a zero LogicLong, the client creates a non-null homeId object.
+		d.AddBool(true);                   // conditional: homeId LogicLong IS present
+		AddInt32(d, 0);                    // homeId HIGH
+		AddInt32(d, 0);                    // homeId LOW
+		d.AddInt(0);                       // +0x1c megaCrabScore
+		d.AddInt(0);                       // +0x20 megaCrabEventIndex
 	}
 
 
-	// AllianceFullEntry::encode = header + description + 11 ints + chatFilter + members
+	// The eleven ints of AllianceFullEntry, in the order AllianceFullEntry::decode reads
+	// them (libg 30.125: 0x316484..0x31653a). Each offset below is the client's own
+	// accessor (a 4-byte `ldr r0,[r0,#n]; bx lr` at 0x31675e..), so the order and the
+	// field names are both read out of the client, not assumed. EncodeFullEntry writes
+	// this array as-is and AllianceDataMessage logs it, so the console line is the wire.
+	internal static int[] FullEntrySlots(Alliance a)
+	{
+		CoopMissionState mission = a.CoopMission ?? new CoopMissionState();
+		return new[]
+		{
+			0,                                                 // +0x18 nextAllianceSize
+			a.Intel,                                           // +0x1c intel
+			mission.StartedMissions,                           // +0x20 startedMissions
+			0,                                                 // +0x24 operationSuccessRate
+			mission.LastStartedMissionId,                      // +0x28 lastStartedMissionId
+			Math.Max(1, mission.TotalAmountOfStartedMissions), // +0x2c totalAmountOfStartedMissions
+			0,                                                 // +0x30 totalOperationSuccessRate
+			a.Score,                                           // +0x34 highestAmountOfForcePoints
+			mission.MostStartedMissionId,                      // +0x38 mostStartedMissionId
+			0,                                                 // +0x3c highestRankingPosition
+			0                                                  // +0x40 taskForceAgeInDays
+		};
+	}
+
+	// AllianceFullEntry::encode = header + description + 11 ints + chatFilter + members.
+	//
+	// The eleven ints (FullEntrySlots above) are what the client's Stats view prints and
+	// what decides whether two of the task force screen's four buttons exist at all.
+	//
+	//   wire #  offset  field                        value sent
+	//   1       +0x18   nextAllianceSize             0 — no member-capacity upgrade implemented;
+	//                                                   non-zero makes the client draw that element
+	//   2       +0x1c   intel                        Alliance.Intel — saved battle Intel
+	//   3       +0x20   startedMissions              CoopMission.StartedMissions
+	//   4       +0x24   operationSuccessRate         0
+	//   5       +0x28   lastStartedMissionId         CoopMission.LastStartedMissionId
+	//   6       +0x2c   totalAmountOfStartedMissions CoopMission.TotalAmountOfStartedMissions, min 1
+	//   7       +0x30   totalOperationSuccessRate    0
+	//   8       +0x34   highestAmountOfForcePoints   Alliance.Score (no historical peak is tracked)
+	//   9       +0x38   mostStartedMissionId         CoopMission.MostStartedMissionId
+	//   10      +0x3c   highestRankingPosition       0
+	//   11      +0x40   taskForceAgeInDays           0 — Alliance has no creation date
+	//
+	// A different order — the previous version sent startedMissions, lastStartedMissionId,
+	// mostStartedMissionId, totalAmountOfStartedMissions and then seven zeros — leaves every
+	// field in the wrong slot, and slot 6 was a literal 0. That is what hid two of the screen's
+	// four buttons: AllianceScreen::setAllianceData (0x1b4b6a) and AllianceScreen::update
+	// (0x1b44ee) both set button.visible = false for the Stats (+0x144) and Members (+0x148)
+	// buttons while getTotalAmountOfStartedMissions() < 1, which left a task force showing only
+	// Leave and Edit. Slot 6 is the same number the Stats view prints as
+	// TID_OPERATIONS_STARTED_TOTAL, so it keeps the real count and is only floored at 1: 0 means
+	// "this task force can have no stats and no member list", which is never true of one that
+	// exists. Every setter for these offsets is dead code in 30.125 (no callers), so the client
+	// cannot correct us later — the number on screen is always this one.
 	public static void EncodeFullEntry(List<byte> d, Alliance a)
 	{
 		EncodeHeader(d, a);
 		d.AddString(a.AllianceDescription);
-		CoopMissionState mission = a.CoopMission ?? new CoopMissionState();
-		d.AddInt(mission.StartedMissions);
-		d.AddInt(mission.LastStartedMissionId);
-		d.AddInt(mission.MostStartedMissionId);
-		d.AddInt(mission.TotalAmountOfStartedMissions);
-		for (int i = 0; i < 7; i++)
+		foreach (int slot in FullEntrySlots(a))
 		{
-			d.AddInt(0);
+			d.AddInt(slot);
 		}
 		d.AddBool(a.ChatFilterOn);
 		d.AddInt(a.NumberOfMembers);

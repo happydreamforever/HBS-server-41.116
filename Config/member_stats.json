@@ -1,0 +1,25 @@
+{
+  "_README": [
+    "Fake operation history for the member-stats screen (AllianceMemberStats 24350). Edit by hand; the server reads it on every request.",
+    "Rows = the screen's time dimension: thisWeek, lastWeek, weeklyAverage, grandTotal.",
+    "Columns = [intelCollected, attacksDone, attacksMissed, participationPercent] (participation is 0..100).",
+    "Keys are avatar ids. A member of the force with no entry here gets a generated entry written into this file on first request.",
+    "The screen's four column headers (Intel collected / Attacks done / Attacks missed / Participation) are fixed in the client, so only the numbers come from here."
+  ],
+  "members": {
+    "100026": {
+      "name": "kkk",
+      "thisWeek": [24, 6, 1, 86],
+      "lastWeek": [18, 5, 0, 100],
+      "weeklyAverage": [10, 2, 0, 88],
+      "grandTotal": [372, 89, 7, 93]
+    },
+    "100007": {
+      "name": "eee",
+      "thisWeek": [7, 2, 1, 67],
+      "lastWeek": [12, 3, 0, 100],
+      "weeklyAverage": [4, 1, 0, 75],
+      "grandTotal": [96, 24, 4, 86]
+    }
+  }
+}

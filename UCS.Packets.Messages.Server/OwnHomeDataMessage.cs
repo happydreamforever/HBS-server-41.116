@@ -52,6 +52,12 @@ internal class OwnHomeDataMessage : Message
 		EnsureHammermanTestPlayerEligibility();
 		EnsureTraderEligibility();
 		Device.Player.homeBaseManager.ProcessHomeBase();
+		EnsureCoopRewardShip();
+		// The client addresses resource ships by load-order object id
+		// (509000000 + index, LogicCollectResourceShipCommand::execute 0x2af6c2),
+		// so the session map must be rebuilt from the final ship array whenever a
+		// complete home payload is serialized.
+		CoopRewardShipService.RebuildSessionIndex(Device, Device.Player.homeBaseManager.jsonObject);
 		Data.AddInt(0);
 		Device.Player.Avatar.CalculateAvatarExp();
 		Device.Player.Avatar.refreshBoatUnitDisplay();
@@ -190,6 +196,40 @@ internal class OwnHomeDataMessage : Message
 			{ "x", 73 },
 			{ "y", 42 + 4 * index }
 		};
+	}
+
+	// The cooperation reward ship is a rewardtype=2 resource ship: the client
+	// builds the three-card CoopRewardScreen entirely from the ship's own JSON
+	// fields (LogicResourceShip::collect dispatches on +0xd4 == 2), so seeding
+	// the token is all the server has to do for the ship to appear. Collecting
+	// removes it; the next login seeds a fresh one for the test player.
+	private void EnsureCoopRewardShip()
+	{
+		if (Device.Player.Avatar.UserID != HammermanTestPlayerId)
+		{
+			return;
+		}
+
+		JArray ships = Device.Player.homeBaseManager.jsonObject?["resource_ships"] as JArray;
+		if (ships == null)
+		{
+			return;
+		}
+		foreach (JToken ship in ships)
+		{
+			if ((ship.Value<int?>("rewardtype") ?? 0) == 2)
+			{
+				return;
+			}
+		}
+
+		CoopRewardShipService.AddAndPersist(Device.Player, new CoopRewardShipSpec(
+			Score: 170,
+			Seed: CoopRewardShipService.CreatePersistedSeed(),
+			XpLevel: Device.Player.Avatar.AvatarLevel,
+			CoopMultiplierPercent: 100));
+		Logger.Write($"CoopReward: seeded a cooperation reward ship (score 170, multiplier 100%) " +
+			$"for player {Device.Player.Avatar.UserID}.");
 	}
 
 	private void EnsureHammermanTestPlayerEligibility()

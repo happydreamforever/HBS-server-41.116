@@ -36,19 +36,25 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="Config/hammerman_replay.json">
+    <!-- The server reads Config from its working directory, starting with
+         Config/server.properties in Program.Main: a fresh checkout that ran
+         the exe (cwd = bin) died on FileNotFoundException before any log line.
+         The whole tree has to reach bin next to the exe, like Gamefiles
+         below. PreserveNewest, so runtime-only files survive. -->
+    <None Update="Config/**/*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
-    <None Update="Config/activity_replay.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    <!-- server.properties is machine tuning (database, port, ip): it is seeded
+         into bin once by SeedConfigServerProperties below and never rewritten
+         by a rebuild, so a tuned copy survives every pull and rebuild. -->
+    <None Update="Config/server.properties">
+      <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </None>
-    <None Update="Config/activity_replay_pvp.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Config/activity_replay_pvp_weak.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    <None Update="Config/activity_replay_pvp_rifleman.json">
+    <!-- The server reads Gamefiles from its working directory (the csv tables,
+         the npc and level bases), so the whole tree has to reach bin next to
+         the exe. PreserveNewest, so runtime-only files survive; without this
+         rule a clean build starts and dies at csv/buildings.csv. -->
+    <None Update="Gamefiles/**/*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <!-- Runtime data read by message encoders relative to the working
@@ -81,6 +87,14 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
   </ItemGroup>
+
+  <!-- Copy the tracked default server.properties into the output Config only
+       when there is none: PreserveNewest would overwrite the machine's copy
+       whenever the repo file is newer (that is what the Never rule above
+       removes from the standard copy pass). -->
+  <Target Name="SeedConfigServerProperties" AfterTargets="Build" Condition="!Exists('$(OutDir)Config\server.properties')">
+    <Copy SourceFiles="Config/server.properties" DestinationFiles="$(OutDir)Config\server.properties" />
+  </Target>
 
   <ItemGroup>
     <PackageReference Include="MongoDB.Driver" Version="2.21.2" />

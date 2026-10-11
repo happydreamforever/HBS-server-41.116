@@ -1,3 +1,4 @@
+using UCS.Core;
 using UCS.Core.Network;
 using UCS.Helpers.List;
 using UCS.Logic.Clan;
@@ -20,6 +21,16 @@ internal class AllianceDataMessage : Message
 		Alliance a = Alliance ?? new Alliance { AllianceId = Device.Player.Avatar.AllianceId, AllianceName = Device.Player.Avatar.AllianceName };
 		a.RefreshMemberStats();
 		AllianceCodec.EncodeFullEntry(Data, a);
+		// The task force screen is drawn from this message alone, and two of its four
+		// buttons (Stats, Members) exist only while slot 6 (totalAmountOfStartedMissions)
+		// is >= 1 — see AllianceCodec.FullEntrySlots. Printing the same array that was
+		// encoded is what makes a "only Leave and Edit" report decidable from the console.
+		Logger.Write($"[Alliance] 24301 for alliance {a.AllianceId} '{a.AllianceName}' " +
+			$"(type {a.AllianceType}, {a.NumberOfMembers} member(s)); " +
+			$"nextSize, intel, startedMissions, opSuccessRate, lastStartedMissionId, " +
+			$"totalStartedMissions, totalOpSuccessRate, highestForcePoints, mostStartedMissionId, " +
+			$"highestRankingPosition, ageInDays = " +
+			string.Join(", ", AllianceCodec.FullEntrySlots(a)));
 	}
 }
 

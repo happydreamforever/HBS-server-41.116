@@ -10,11 +10,9 @@ using UCS.Packets.Messages.Server;
 namespace UCS.Packets.Messages.Client;
 
 // 14305 JoinAlliance: sent when the player taps the "Join" button on a force's
-// profile from the Joinable list (after 14302 AskForAllianceData). Payload is
-// an Int allianceId followed by a few trailing fields that vary by client
-// version. We read the id and drain the rest, then defer to AllianceJoinHelper
-// which performs the actual join (open or invite-only routing is handled there
-// the same way as the explicit RequestJoinAllianceMessage path).
+// profile from the Joinable list (after 14302 AskForAllianceData). Payload is a
+// LogicLong allianceId followed by the discovery method (Int). We read the id and
+// drain the rest, then defer to AllianceJoinHelper which performs the actual join.
 internal class JoinAllianceMessage : Message
 {
 	internal long AllianceId;
@@ -26,7 +24,12 @@ internal class JoinAllianceMessage : Message
 
 	internal override void Decode()
 	{
-		AllianceId = Reader.ReadInt32();
+		// The id is a LogicLong on the wire (8 bytes: HIGH then LOW) — the client's
+		// JoinAllianceMessage::encode (libg 0x318b14) calls writeLogicLong for it and then
+		// writeInt for the discovery method. Reading 4 bytes gave us the HIGH half, which
+		// is 0 for every real alliance id, so AllianceManager.Get always returned null and
+		// the join silently did nothing. Same bug class as the AllianceMemberStats crash.
+		AllianceId = AllianceCodec.ReadLogicLong(Reader);
 		// Drain remaining payload bytes so the Reader ends at the message tail.
 		while (Reader.BaseStream.Position < Reader.BaseStream.Length)
 		{
@@ -48,7 +51,10 @@ internal class JoinAllianceMessage : Message
 }
 
 // 14317 RequestJoinAlliance: LogicLong allianceId, String (message), Int.
-// Open (type 0) joins immediately; invite-only/closed queues a join request.
+// Open (AllianceType 1) joins immediately; invite-only (2) and closed (3) queue a join
+// request. The client's own numbering is proven by AllianceScreen::allianceTypeToText
+// (libg 0x1b3914): 1 -> TID_ALLIANCE_TYPE_OPEN, 2 -> TID_ALLIANCE_TYPE_INVITE_ONLY,
+// 3 -> TID_ALLIANCE_TYPE_CLOSED — so 1, not 0, is the open type this server stores.
 internal class RequestJoinAllianceMessage : Message
 {
 	internal long AllianceId;
@@ -60,7 +66,10 @@ internal class RequestJoinAllianceMessage : Message
 
 	internal override void Decode()
 	{
-		AllianceId = Reader.ReadInt32();
+		// LogicLong allianceId + String message + Int — see RequestJoinAllianceMessage::encode
+		// (libg 0x319520): writeLogicLong, writeString, writeInt. The leading id was being read
+		// as a 4-byte int, i.e. as its own high half (0), so no join request was ever queued.
+		AllianceId = AllianceCodec.ReadLogicLong(Reader);
 		Reader.ReadString();
 		Reader.ReadInt32();
 	}
@@ -74,7 +83,7 @@ internal class RequestJoinAllianceMessage : Message
 		{
 			return;
 		}
-		if (a.AllianceType == 0)
+		if (a.AllianceType == 1)
 		{
 			// open: join immediately
 			AllianceJoinHelper.Join(Device, a);
@@ -125,9 +134,15 @@ internal class LeaveAllianceMessage : Message
 		}.Send();
 		if (a != null)
 		{
+			// 24309 AllianceMemberRemoved is dropped by the client just like 24306
+			// (same default case in AllianceManager::receiveMessage) — see
+			// ChangeAllianceMemberRoleMessage.Process for why the refresh is
+			// 24313 (live repaint) + 24301 (menu cache). The leaver no longer matches
+			// AllianceId (cleared above), so this reaches the remaining members only.
 			foreach (Level lvl in ResourcesManager.GetOnlineAllianceMembers(allianceId))
 			{
-				new AllianceMemberRemovedMessage(lvl.Client) { AvatarId = av.UserID }.Send();
+				new ChangeAllianceSettingsOkMessage(lvl.Client) { Alliance = a }.Send();
+				new AllianceDataMessage(lvl.Client) { Alliance = a }.Send();
 			}
 		}
 	}
@@ -145,7 +160,10 @@ internal class KickAllianceMemberMessage : Message
 
 	internal override void Decode()
 	{
-		TargetId = Reader.ReadInt32();
+		// KickAllianceMemberMessage::encode (libg 0x318f40) = writeLogicLong(memberAvatarId)
+		// + writeString(message). The 4-byte read picked up the high half of the id (0), so
+		// the kick removed nobody.
+		TargetId = AllianceCodec.ReadLogicLong(Reader);
 		Reader.ReadString();
 	}
 
@@ -161,11 +179,7 @@ internal class KickAllianceMemberMessage : Message
 		long allianceId = a.AllianceId;
 		AllianceManager.RemoveMember(a, TargetId);
 		new KickAllianceMemberOkMessage(Device) { MemberId = TargetId }.Send();
-		// tell remaining members; clear + notify the kicked player if online
-		foreach (Level lvl in ResourcesManager.GetOnlineAllianceMembers(allianceId))
-		{
-			new AllianceMemberRemovedMessage(lvl.Client) { AvatarId = TargetId }.Send();
-		}
+		// clear + notify the kicked player if online
 		if (ResourcesManager.m_vInMemoryLevels.TryGetValue(TargetId, out Level target))
 		{
 			target.Avatar.AllianceId = 0L;
@@ -178,6 +192,16 @@ internal class KickAllianceMemberMessage : Message
 			{
 				server_command = new LeaveAllianceCommand(target.Client) { AllianceId = allianceId }
 			}.Send();
+		}
+		// 24309 AllianceMemberRemoved is a client-side no-op (default case in
+		// AllianceManager::receiveMessage, like 24306) — see
+		// ChangeAllianceMemberRoleMessage.Process for why the refresh is
+		// 24313 (live repaint) + 24301 (menu cache). This must run after the kicked
+		// player's avatar was cleared so GetOnlineAllianceMembers excludes them.
+		foreach (Level lvl in ResourcesManager.GetOnlineAllianceMembers(allianceId))
+		{
+			new ChangeAllianceSettingsOkMessage(lvl.Client) { Alliance = a }.Send();
+			new AllianceDataMessage(lvl.Client) { Alliance = a }.Send();
 		}
 	}
 }
@@ -196,7 +220,10 @@ internal class ChangeAllianceMemberRoleMessage : Message
 
 	internal override void Decode()
 	{
-		TargetId = Reader.ReadInt32();
+		// ChangeAllianceMemberRoleMessage::encode (libg 0x318164) = writeLogicLong(memberAvatarId
+		// at +0x30) + writeInt(newRole at +0x34); its accessors are setMemberAvatarId(LogicLong*)
+		// and setNewRole(int). Read the id as a LogicLong or it arrives as 0.
+		TargetId = AllianceCodec.ReadLogicLong(Reader);
 		Role = Reader.ReadInt32();
 	}
 
@@ -219,9 +246,26 @@ internal class ChangeAllianceMemberRoleMessage : Message
 				server_command = new ChangeAllianceRoleCommand(target.Client) { AllianceId = a.AllianceId, AllianceRole = Role }
 			}.Send();
 		}
+		// The client decodes 24306 ChangeAllianceMemberRoleOk and then throws it away:
+		// AllianceManager::receiveMessage (libg 0x1ad69c, tbh table at 0x1ad6e2) sends
+		// type 0x5ef2 to its default case 0x1addde, which is a no-op. No encoding of
+		// 24306 can ever update the member list — this client has no in-place role
+		// update (AllianceMemberEntry::setRole at 0x3174eb has no callers either).
+		// 24301 AllianceData (case 0x1ad726) does NOT repaint a screen that already
+		// has data: AllianceMenu::setAllianceData only forwards when
+		// AllianceScreen::listenerForAllianceData (0x1b4ce8) passes, and that requires
+		// the screen's cached entry (+0xec) to be null — i.e. only the FIRST fill of a
+		// freshly constructed screen (the reopen flow). The no-gate live-update path is
+		// 24313 ChangeAllianceSettingsOk (case 0x1ada5a): same AllianceFullEntry body,
+		// but it calls AllianceMenu::setAllianceChangedData -> screens[1]->
+		// AllianceScreen::setAllianceChangedData (0x1b53ec), which swaps the cached
+		// entry and calls addAllianceMembersToScrollArea — the rows rebuild in place.
+		// Send 24313 for the open screen and 24301 to keep the menu's cache (+0x134)
+		// fresh; with the task-force menu closed the client drops both harmlessly.
 		foreach (Level lvl in ResourcesManager.GetOnlineAllianceMembers(a.AllianceId))
 		{
-			new ChangeAllianceMemberRoleOkMessage(lvl.Client) { MemberId = TargetId, Role = Role }.Send();
+			new ChangeAllianceSettingsOkMessage(lvl.Client) { Alliance = a }.Send();
+			new AllianceDataMessage(lvl.Client) { Alliance = a }.Send();
 		}
 	}
 }

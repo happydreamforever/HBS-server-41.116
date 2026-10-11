@@ -46,7 +46,8 @@ internal class AllianceLeaveOkMessage : Message
 	}
 }
 
-// 24306 ChangeAllianceMemberRoleOk -> Int memberId + Int newRole
+// 24306 ChangeAllianceMemberRoleOk -> LogicLong memberId + Int newRole
+// (client ChangeAllianceMemberRoleOkMessage::decode 0x318256: readLogicLong + readInt)
 internal class ChangeAllianceMemberRoleOkMessage : Message
 {
 	internal long MemberId;
@@ -61,12 +62,13 @@ internal class ChangeAllianceMemberRoleOkMessage : Message
 
 	internal override void Encode()
 	{
-		AllianceCodec.AddInt32(Data, MemberId);
+		AllianceCodec.AddLogicLong(Data, MemberId);
 		Data.AddInt(Role);
 	}
 }
 
-// 24307 KickAllianceMemberOk -> Int memberId + Int
+// 24307 KickAllianceMemberOk -> LogicLong memberId + Int
+// (client KickAllianceMemberOkMessage::decode 0x319052: readLogicLong + readInt)
 internal class KickAllianceMemberOkMessage : Message
 {
 	internal long MemberId;
@@ -79,7 +81,7 @@ internal class KickAllianceMemberOkMessage : Message
 
 	internal override void Encode()
 	{
-		AllianceCodec.AddInt32(Data, MemberId);
+		AllianceCodec.AddLogicLong(Data, MemberId);
 		Data.AddInt(0);
 	}
 }
@@ -101,7 +103,8 @@ internal class AllianceMemberMessage : Message
 	}
 }
 
-// 24309 AllianceMemberRemoved -> Int avatarId
+// 24309 AllianceMemberRemoved -> LogicLong avatarId
+// (client AllianceMemberRemovedMessage::decode 0x317754: readLogicLong)
 internal class AllianceMemberRemovedMessage : Message
 {
 	internal long AvatarId;
@@ -114,9 +117,15 @@ internal class AllianceMemberRemovedMessage : Message
 
 	internal override void Encode()
 	{
-		AllianceCodec.AddInt32(Data, AvatarId);
+		AllianceCodec.AddLogicLong(Data, AvatarId);
 	}
 }
+
+// 24313 ChangeAllianceSettingsOk (the live-repaint message, see
+// ChangeAllianceMemberRoleMessage.Process) already exists in
+// AllianceSettingsRankingServerMessages.cs with this same AllianceFullEntry body —
+// its 14316 handler is the proven-working pattern this file's role/kick/leave
+// broadcasts reuse.
 
 // 24310 AllianceList -> String searchTerm + Int count + count*AllianceHeaderEntry
 internal class AllianceListMessage : Message

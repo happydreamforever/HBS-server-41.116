@@ -1,5 +1,6 @@
 using UCS.Core;
 using UCS.Helpers.Binary;
+using UCS.Logic.Manager;
 
 namespace UCS.Packets.Commands.Client;
 
@@ -25,8 +26,7 @@ internal class SavePresetCommand : Command
 
 	internal override void Process()
 	{
-		Logger.WriteDebug($"PresetIndex -> {PresetIndex}");
-		Logger.WriteDebug("PresetName -> " + PresetName);
-		Logger.WriteDebug($"CommandEndValue -> {CommandEndValue}");
+		LoadoutStore.SaveTroopPreset(Device.Player.homeBaseManager, Device.Player.Avatar,
+			PresetIndex, PresetName);
 	}
 }
