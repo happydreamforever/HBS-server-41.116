@@ -36,15 +36,24 @@ internal class LoadLayoutCommand : Command
 		// mirror it into the home JSON so the server keeps seeing the base the
 		// player is actually on, and remember the active slot so a later
 		// MoveBuildingCommand can update the saved positions (see there).
+		// Buildings, traps and decos all carry slot positions; obstacles and
+		// resource ships never do.
 		JObject home = Device.Player.homeBaseManager.jsonObject;
 		string xKey = "l" + LayoutIndex + "x";
 		string yKey = "l" + LayoutIndex + "y";
-		foreach (JObject item in (JArray)home["buildings"])
+		foreach (string section in new[] { "buildings", "traps", "decos" })
 		{
-			if (item[xKey] != null && item[yKey] != null)
+			if (home[section] is not JArray items)
 			{
-				item["x"] = item.Value<int>(xKey);
-				item["y"] = item.Value<int>(yKey);
+				continue;
+			}
+			foreach (JObject item in items)
+			{
+				if (item[xKey] != null && item[yKey] != null)
+				{
+					item["x"] = item.Value<int>(xKey);
+					item["y"] = item.Value<int>(yKey);
+				}
 			}
 		}
 		home["hbActiveLayout"] = LayoutIndex;

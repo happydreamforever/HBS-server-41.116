@@ -63,7 +63,8 @@ byte[] SaveLayout(int slot, string name) => I32(546).Concat(I32(slot)).Concat(St
 byte[] LoadLayout(int slot) => I32(545).Concat(I32(slot)).Concat(I32(0)).ToArray();
 byte[] LoadPreset(int slot, bool instant) => I32(548).Concat(I32(slot)).Concat(new[] { (byte)(instant ? 1 : 0) }).Concat(I32(0)).ToArray();
 byte[] SavePreset(int slot, string name) => I32(549).Concat(I32(slot)).Concat(Str(name)).Concat(I32(0)).ToArray();
-byte[] MoveBuilding(int x, int y, int index) => I32(501).Concat(I32(x)).Concat(I32(y)).Concat(I32(500000000 + index)).Concat(I32(0)).ToArray();
+byte[] MoveWithId(int x, int y, int buildingId) => I32(501).Concat(I32(x)).Concat(I32(y)).Concat(I32(buildingId)).Concat(I32(0)).ToArray();
+byte[] MoveBuilding(int x, int y, int index) => MoveWithId(x, y, 500000000 + index);
 
 // Mirrors the ExecuteCommandsMessage.Process loop over one command batch.
 List<object> Run(byte[] stream, int count, object? dev = null)
@@ -125,7 +126,9 @@ foreach (string csv in Directory.GetFiles(Path.Combine(root, "Gamefiles", "csv")
 Activator.CreateInstance(Type("UCS.Core.CSVManager"));
 File.WriteAllText($"Saves/level/{pid}.json",
     "{\"buildings\":[{\"data\":1000000,\"lvl\":25,\"x\":23,\"y\":17},{\"data\":1000003,\"lvl\":4,\"x\":10,\"y\":10}]," +
-    "\"traps\":[],\"decos\":[],\"obstacles\":[],\"resource_ships\":[]}");
+    "\"traps\":[{\"data\":48,\"lvl\":3,\"x\":30,\"y\":30}]," +
+    "\"decos\":[{\"data\":275000000,\"x\":41,\"y\":41}]," +
+    "\"obstacles\":[{\"data\":285000000,\"x\":50,\"y\":50}],\"resource_ships\":[]}");
 object level = Activator.CreateInstance(Type("UCS.Logic.Level"))!;
 object hbm = Activator.CreateInstance(Type("UCS.Logic.Manager.HomeBaseManager"), pid, "")!;
 level.GetType().GetField("homeBaseManager", flags)!.SetValue(level, hbm);
@@ -147,26 +150,41 @@ Check((int)disk["buildings"][0]["l2x"]! == 23 && (int)disk["buildings"][0]["l2y"
       (int)disk["buildings"][1]["l2x"]! == 10 && (int)disk["buildings"][1]["l2y"]! == 10,
     "SaveLayout snapshots every building into l2x/l2y");
 Check(disk["buildings"][0]["l0x"] == null, "unsaved slots stay absent (client treats them as never saved)");
+Check((int)disk["traps"][0]["l2x"]! == 30 && (int)disk["traps"][0]["l2y"]! == 30, "SaveLayout snapshots traps into l2x/l2y");
+Check((int)disk["decos"][0]["l2x"]! == 41 && (int)disk["decos"][0]["l2y"]! == 41, "SaveLayout snapshots decos into l2x/l2y");
+Check(disk["obstacles"][0]["l2x"] == null, "obstacles stay slot-free (capture contract)");
 
 // A move with no active layout only touches x/y, exactly the old behaviour.
 // (Moves stay in memory here; the live server persists them at logout.)
 Run(MoveBuilding(12, 11, 1), 1, pdevice);
+Run(MoveWithId(31, 32, 504000000), 1, pdevice);   // trap 0
+Run(MoveWithId(42, 43, 506000000), 1, pdevice);   // deco 0
 JObject live = Home();
 Check((int)live["buildings"][1]["x"]! == 12 && (int)live["buildings"][1]["l2x"]! == 10,
     "MoveBuilding without an active layout leaves saved slot positions alone");
+Check((int)live["traps"][0]["x"]! == 31 && (int)live["traps"][0]["l2x"]! == 30,
+    "a moved trap without an active layout leaves its saved slot alone");
 
 // Loading the layout applies the snapshot and remembers the active slot.
 Run(LoadLayout(2), 1, pdevice);
 disk = Reloaded();
 Check((int)disk["buildings"][1]["x"]! == 10 && (int)disk["buildings"][1]["y"]! == 10,
     "LoadLayout restores the slot's positions into x/y");
+Check((int)disk["traps"][0]["x"]! == 30 && (int)disk["traps"][0]["y"]! == 30,
+    "LoadLayout restores the trap's saved position");
+Check((int)disk["decos"][0]["x"]! == 41 && (int)disk["decos"][0]["y"]! == 41,
+    "LoadLayout restores the deco's saved position");
+Check((int)disk["obstacles"][0]["x"]! == 50, "obstacles are untouched by layout loading");
 Check((int)disk["hbActiveLayout"]! == 2, "LoadLayout records hbActiveLayout");
 
 // Now the same move also updates the active slot's saved position.
 Run(MoveBuilding(12, 11, 1), 1, pdevice);
+Run(MoveWithId(33, 34, 504000000), 1, pdevice);   // trap 0, active layout
 live = Home();
 Check((int)live["buildings"][1]["l2x"]! == 12 && (int)live["buildings"][1]["l2y"]! == 11,
     "MoveBuilding while the slot is active keeps l2x/l2y in sync");
+Check((int)live["traps"][0]["l2x"]! == 33 && (int)live["traps"][0]["l2y"]! == 34,
+    "a trap move while the slot is active keeps its l2x/l2y in sync");
 
 // A relogin is a fresh HomeBaseManager over the same file — but only after the
 // logout save (ResourcesManager.LogPlayerOut -> ProcessAndSave) flushes the
