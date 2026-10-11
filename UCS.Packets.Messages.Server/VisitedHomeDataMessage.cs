@@ -82,6 +82,14 @@ internal class VisitedHomeDataMessage : Message
 		Data.AddString(clientAvatar.Layout);
 		Data.AddCompressed(value);
 		Data.AddRange(clientAvatar.Encode);
+		// 24113 gate: between the owner and visitor avatars the client reads ONE
+		// bit (VisitedHomeDataMessage::decode @ libg 0x320fa6 ->
+		// ByteStream::readBoolean: a fresh byte, bit 0). 24107 has no gate here,
+		// which is why its two back-to-back avatar encodes work. Without the
+		// byte the gate consumes the first byte of the visitor avatar's
+		// AddLong(UserID) (= 0), the visitor avatar stays null and the client
+		// crashes entering the visit.
+		Data.AddBool(true);
 		JObject jObject = JObject.Parse(File.ReadAllText("Config/test_values.json"));
 		Data.AddRange(Device.Player.Avatar.Encode);
 		Data.AddInt((int)TimeManager.getLocalTimeStamp());
