@@ -99,12 +99,6 @@ Check((string)Get(commands[0], "LayoutName") == chinese, $"SaveLayout name round
 Check((int)Get(commands[0], "CommandEndValue") == 0, "SaveLayout base-tail int decoded");
 Check((int)Get(commands[1], "LayoutIndex") == 2, "LoadLayout decodes after the Chinese command (no desync)");
 
-// --- the preset pair, including the byte-sized flag ---------------------------
-var preset = SavePreset(1, emoji).Concat(LoadPreset(1, true)).ToArray();
-commands = Run(preset, 2);
-Check((string)Get(commands[0], "PresetName") == emoji, $"SavePreset name round-trips UTF-8 ({emoji})");
-Check((bool)Get(commands[1], "IsInstant"), "LoadPreset reads its byte flag, not an int");
-
 // --- a mixed batch: three commands, exact consumption ------------------------
 var mixed = LoadLayout(0).Concat(SaveLayout(0, "ascii")).Concat(SaveLayout(5, chinese)).ToArray();
 commands = Run(mixed, 3);
@@ -134,6 +128,15 @@ object hbm = Activator.CreateInstance(Type("UCS.Logic.Manager.HomeBaseManager"),
 level.GetType().GetField("homeBaseManager", flags)!.SetValue(level, hbm);
 object pdevice = RuntimeHelpers.GetUninitializedObject(Type("UCS.Packets.Device"));
 pdevice.GetType().GetField("Player", flags)!.SetValue(pdevice, level);
+
+// The preset pair, including the byte-sized flag. Runs here because the real
+// SavePresetCommand dereferences Device.Player (it persists the boats), so it
+// needs a device that actually has one — the earlier decode-only batches run
+// against the bare device on purpose.
+var preset = SavePreset(1, emoji).Concat(LoadPreset(1, true)).ToArray();
+commands = Run(preset, 2, pdevice);
+Check((string)Get(commands[0], "PresetName") == emoji, $"SavePreset name round-trips UTF-8 ({emoji})");
+Check((bool)Get(commands[1], "IsInstant"), "LoadPreset reads its byte flag, not an int");
 JObject Home() => (JObject)hbm.GetType().GetField("jsonObject", flags)!.GetValue(hbm)!;
 JObject Reloaded()
 {
