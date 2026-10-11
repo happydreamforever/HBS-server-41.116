@@ -177,4 +177,33 @@ var rejson = (JObject)relogin.GetType().GetField("jsonObject", flags)!.GetValue(
 Check((string)((JArray)rejson["layout_names"]!)[2] == chinese, $"reloaded home still names slot 2 {chinese}");
 Check((int)rejson["buildings"][1]["l2x"]! == 12, "reloaded home still has the synced slot position");
 
+// --- the wire bug that made exactly this home crash the client ----------------
+// Writer.AddCompressed declared the uncompressed size as string.Length (UTF-16
+// chars) while compressing UTF-8 bytes. The client sizes its inflate buffer
+// from that prefix, so any non-ASCII home JSON (a Chinese layout name) overflowed
+// it and crashed the client during loading, while ASCII homes loaded fine.
+// Round-trip the exact wire shape the client reads: bool, outer length,
+// declared uncompressed length, zlib blob.
+{
+    string homeJson = rejson.ToString();
+    var addCompressed = Type("UCS.Helpers.List.Writer").GetMethod("AddCompressed",
+        new[] { typeof(List<byte>), typeof(string), typeof(bool) })!;
+    var wire = new List<byte>();
+    addCompressed.Invoke(null, new object[] { wire, homeJson, true });
+    using var ms = new MemoryStream(wire.ToArray());
+    using var br = new BinaryReader(ms);
+    br.ReadByte();                                     // presence bool
+    byte[] be = br.ReadBytes(4); Array.Reverse(be);    // AddInt writes big-endian
+    int outer = BitConverter.ToInt32(be, 0);           // compressed length + 4
+    int declared = BitConverter.ToInt32(br.ReadBytes(4), 0); // raw prefix under test
+    byte[] blob = br.ReadBytes(outer - 4);
+    byte[] inflated = (byte[])Type("UCS.Utilities.ZLib.ZlibStream").GetMethod("UncompressBuffer")!
+        .Invoke(null, new object[] { blob })!;
+    Check(declared == inflated.Length,
+        $"AddCompressed declares the inflated byte count ({declared} == {inflated.Length} bytes)");
+    Check(declared == Encoding.UTF8.GetByteCount(homeJson),
+        "declared length is the UTF-8 byte count, not the shorter UTF-16 char count");
+    Check(Encoding.UTF8.GetString(inflated) == homeJson, "inflated home JSON round-trips");
+}
+
 Console.WriteLine($"LayoutCommands.Tests: {checks} checks passed");

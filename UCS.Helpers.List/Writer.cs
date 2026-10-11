@@ -172,7 +172,11 @@ internal static class Writer
 		}
 		byte[] array = ZlibStream.CompressString(_Value);
 		_Packet.AddInt(array.Length + 4);
-		_Packet.AddRange(BitConverter.GetBytes(_Value.Length));
+		// The client sizes its inflate buffer from this prefix, so it has to be
+		// the UTF-8 byte count (what CompressString actually compresses), not
+		// string.Length (UTF-16 chars). For non-ASCII text those differ, and the
+		// shorter prefix made the client overflow its buffer while inflating.
+		_Packet.AddRange(BitConverter.GetBytes(Encoding.UTF8.GetByteCount(_Value)));
 		_Packet.AddRange(array);
 	}
 
@@ -206,7 +210,8 @@ internal static class Writer
 		}
 		byte[] array = ZlibStream.CompressString(_Value);
 		list.AddInt(array.Length + 4);
-		list.AddRange(BitConverter.GetBytes(_Value.Length));
+		// Byte count, matching AddCompressed above.
+		list.AddRange(BitConverter.GetBytes(Encoding.UTF8.GetByteCount(_Value)));
 		list.AddRange(array);
 		return list;
 	}
