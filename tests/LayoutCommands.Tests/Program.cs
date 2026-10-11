@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
+using Newtonsoft.Json.Linq;
 
 // Run from the server repository after building HBS.csproj in Release.
 // Decodes real 14102 command sub-streams through CommandFactory and the four
@@ -62,9 +63,10 @@ byte[] SaveLayout(int slot, string name) => I32(546).Concat(I32(slot)).Concat(St
 byte[] LoadLayout(int slot) => I32(545).Concat(I32(slot)).Concat(I32(0)).ToArray();
 byte[] LoadPreset(int slot, bool instant) => I32(548).Concat(I32(slot)).Concat(new[] { (byte)(instant ? 1 : 0) }).Concat(I32(0)).ToArray();
 byte[] SavePreset(int slot, string name) => I32(549).Concat(I32(slot)).Concat(Str(name)).Concat(I32(0)).ToArray();
+byte[] MoveBuilding(int x, int y, int index) => I32(501).Concat(I32(x)).Concat(I32(y)).Concat(I32(500000000 + index)).Concat(I32(0)).ToArray();
 
 // Mirrors the ExecuteCommandsMessage.Process loop over one command batch.
-List<object> Run(byte[] stream, int count)
+List<object> Run(byte[] stream, int count, object? dev = null)
 {
     var reader = Activator.CreateInstance(Type("UCS.Helpers.Binary.Reader"), stream)!;
     var decoded = new List<object>();
@@ -73,7 +75,7 @@ List<object> Run(byte[] stream, int count)
         int id = (int)Call0(reader, "ReadInt32")!;
         if (!factory.ContainsKey(id))
             throw new Exception($"Command {id} has not been handled");
-        var command = Activator.CreateInstance(factory[id], reader, device, id)!;
+        var command = Activator.CreateInstance(factory[id], reader, dev ?? device, id)!;
         Call(command, "Decode");
         Call(command, "Process"); // Logger.WriteDebug -> temp Logs/
         decoded.Add(command);
@@ -107,5 +109,72 @@ var mixed = LoadLayout(0).Concat(SaveLayout(0, "ascii")).Concat(SaveLayout(5, ch
 commands = Run(mixed, 3);
 Check((string)Get(commands[1], "LayoutName") == "ascii", "ASCII name still decodes");
 Check((string)Get(commands[2], "LayoutName") == chinese, "Chinese name decodes in the same batch as ASCII");
+
+// --- persistence: the saved layout must survive a relogin ---------------------
+// The home JSON is the wire format: OwnHomeDataMessage compresses
+// homeBaseManager.jsonObject, and the client's LogicLevel::setHome reads the
+// root "layout_names" array while each building's LogicLayoutComponent::load
+// reads "l<idx>x"/"l<idx>y". Build the graph the way the live server does:
+// a Level whose HomeBaseManager owns a real save file, plus the CSV tables
+// MoveBuildingCommand needs for building sizes.
+const long pid = 410026;
+Directory.CreateDirectory("Saves/level");
+Directory.CreateDirectory("Gamefiles/csv");
+foreach (string csv in Directory.GetFiles(Path.Combine(root, "Gamefiles", "csv"), "*.csv"))
+    File.Copy(csv, Path.Combine("Gamefiles", "csv", Path.GetFileName(csv)));
+Activator.CreateInstance(Type("UCS.Core.CSVManager"));
+File.WriteAllText($"Saves/level/{pid}.json",
+    "{\"buildings\":[{\"data\":1000000,\"lvl\":25,\"x\":23,\"y\":17},{\"data\":1000003,\"lvl\":4,\"x\":10,\"y\":10}]," +
+    "\"traps\":[],\"decos\":[],\"obstacles\":[],\"resource_ships\":[]}");
+object level = Activator.CreateInstance(Type("UCS.Logic.Level"))!;
+object hbm = Activator.CreateInstance(Type("UCS.Logic.Manager.HomeBaseManager"), pid, "")!;
+level.GetType().GetField("homeBaseManager", flags)!.SetValue(level, hbm);
+object pdevice = RuntimeHelpers.GetUninitializedObject(Type("UCS.Packets.Device"));
+pdevice.GetType().GetField("Player", flags)!.SetValue(pdevice, level);
+JObject Home() => (JObject)hbm.GetType().GetField("jsonObject", flags)!.GetValue(hbm)!;
+JObject Reloaded()
+{
+    using var sr = new StreamReader($"Saves/level/{pid}.json", System.Text.Encoding.UTF8);
+    return (JObject)JObject.Parse(sr.ReadToEnd());
+}
+
+Run(SaveLayout(2, chinese), 1, pdevice);
+JObject disk = Reloaded();
+JArray names2 = (JArray)disk["layout_names"]!;
+Check(names2.Count == 3 && (string)names2[0] == "" && (string)names2[1] == "" && (string)names2[2] == chinese,
+    $"SaveLayout persists layout_names with empty grow holes ({chinese})");
+Check((int)disk["buildings"][0]["l2x"]! == 23 && (int)disk["buildings"][0]["l2y"]! == 17 &&
+      (int)disk["buildings"][1]["l2x"]! == 10 && (int)disk["buildings"][1]["l2y"]! == 10,
+    "SaveLayout snapshots every building into l2x/l2y");
+Check(disk["buildings"][0]["l0x"] == null, "unsaved slots stay absent (client treats them as never saved)");
+
+// A move with no active layout only touches x/y, exactly the old behaviour.
+// (Moves stay in memory here; the live server persists them at logout.)
+Run(MoveBuilding(12, 11, 1), 1, pdevice);
+JObject live = Home();
+Check((int)live["buildings"][1]["x"]! == 12 && (int)live["buildings"][1]["l2x"]! == 10,
+    "MoveBuilding without an active layout leaves saved slot positions alone");
+
+// Loading the layout applies the snapshot and remembers the active slot.
+Run(LoadLayout(2), 1, pdevice);
+disk = Reloaded();
+Check((int)disk["buildings"][1]["x"]! == 10 && (int)disk["buildings"][1]["y"]! == 10,
+    "LoadLayout restores the slot's positions into x/y");
+Check((int)disk["hbActiveLayout"]! == 2, "LoadLayout records hbActiveLayout");
+
+// Now the same move also updates the active slot's saved position.
+Run(MoveBuilding(12, 11, 1), 1, pdevice);
+live = Home();
+Check((int)live["buildings"][1]["l2x"]! == 12 && (int)live["buildings"][1]["l2y"]! == 11,
+    "MoveBuilding while the slot is active keeps l2x/l2y in sync");
+
+// A relogin is a fresh HomeBaseManager over the same file — but only after the
+// logout save (ResourcesManager.LogPlayerOut -> ProcessAndSave) flushes the
+// in-memory move, exactly like the live server.
+Call(hbm, "ProcessAndSave");
+object relogin = Activator.CreateInstance(Type("UCS.Logic.Manager.HomeBaseManager"), pid, "")!;
+var rejson = (JObject)relogin.GetType().GetField("jsonObject", flags)!.GetValue(relogin)!;
+Check((string)((JArray)rejson["layout_names"]!)[2] == chinese, $"reloaded home still names slot 2 {chinese}");
+Check((int)rejson["buildings"][1]["l2x"]! == 12, "reloaded home still has the synced slot position");
 
 Console.WriteLine($"LayoutCommands.Tests: {checks} checks passed");

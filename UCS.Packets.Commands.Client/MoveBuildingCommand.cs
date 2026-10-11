@@ -73,10 +73,12 @@ internal class MoveBuildingCommand : Command
 				{
 					item["x"] = num2;
 					item["y"] = num3;
+					SyncSavedLayoutPosition(jsonObject, item, num2, num3);
 				}
 			}
 			jsonObject["buildings"][num]["x"] = X;
 			jsonObject["buildings"][num]["y"] = Y;
+			SyncSavedLayoutPosition(jsonObject, jsonObject["buildings"][num], X, Y);
 		}
 		else if (BuildingID >= 504000000 && BuildingID < 505000000)
 		{
@@ -95,10 +97,12 @@ internal class MoveBuildingCommand : Command
 				{
 					item2["x"] = num2;
 					item2["y"] = num3;
+					SyncSavedLayoutPosition(jsonObject, item2, num2, num3);
 				}
 			}
 			jsonObject["traps"][num]["x"] = X;
 			jsonObject["traps"][num]["y"] = Y;
+			SyncSavedLayoutPosition(jsonObject, jsonObject["traps"][num], X, Y);
 		}
 		else if (BuildingID >= 506000000 && BuildingID < 507000000)
 		{
@@ -117,14 +121,38 @@ internal class MoveBuildingCommand : Command
 				{
 					item3["x"] = num2;
 					item3["y"] = num3;
+					SyncSavedLayoutPosition(jsonObject, item3, num2, num3);
 				}
 			}
 			jsonObject["decos"][num]["x"] = X;
 			jsonObject["decos"][num]["y"] = Y;
+			SyncSavedLayoutPosition(jsonObject, jsonObject["decos"][num], X, Y);
 		}
 		Console.WriteLine($"From (X,Y) -> ({num2}, {num3})");
 		Console.WriteLine($"To   (X,Y) -> ({X}, {Y})");
 		Console.WriteLine($"ID -> {BuildingID}");
 		Console.WriteLine($"Index -> {num}");
+	}
+
+	// Saved base layouts keep their per-slot positions in "l<idx>x"/"l<idx>y"
+	// (written by SaveLayoutCommand). A move made while such a layout is active
+	// (LoadLayoutCommand stores "hbActiveLayout") has to update the slot too,
+	// or switching away and back would resurrect the pre-move position. Objects
+	// without a saved position for the active slot are left alone, so homes
+	// that never used layouts keep their old single-position behaviour.
+	private static void SyncSavedLayoutPosition(JObject home, JToken item, int newX, int newY)
+	{
+		int active = home.Value<int?>("hbActiveLayout") ?? -1;
+		if (active < 0)
+		{
+			return;
+		}
+		string xKey = "l" + active + "x";
+		string yKey = "l" + active + "y";
+		if (item[xKey] != null && item[yKey] != null)
+		{
+			item[xKey] = newX;
+			item[yKey] = newY;
+		}
 	}
 }

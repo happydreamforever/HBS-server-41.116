@@ -1,3 +1,4 @@
+using Newtonsoft.Json.Linq;
 using UCS.Core;
 using UCS.Helpers.Binary;
 
@@ -24,5 +25,29 @@ internal class LoadLayoutCommand : Command
 	{
 		Logger.WriteDebug($"LayoutIndex -> {LayoutIndex}");
 		Logger.WriteDebug($"CommandEndValue -> {CommandEndValue}");
+
+		if (LayoutIndex < 0 || LayoutIndex > 5 || Device.Player?.homeBaseManager == null)
+		{
+			return;
+		}
+
+		// The client applied the slot's positions locally
+		// (LogicLoadLayoutCommand::calculatePositions -> setObjectPosition);
+		// mirror it into the home JSON so the server keeps seeing the base the
+		// player is actually on, and remember the active slot so a later
+		// MoveBuildingCommand can update the saved positions (see there).
+		JObject home = Device.Player.homeBaseManager.jsonObject;
+		string xKey = "l" + LayoutIndex + "x";
+		string yKey = "l" + LayoutIndex + "y";
+		foreach (JObject item in (JArray)home["buildings"])
+		{
+			if (item[xKey] != null && item[yKey] != null)
+			{
+				item["x"] = item.Value<int>(xKey);
+				item["y"] = item.Value<int>(yKey);
+			}
+		}
+		home["hbActiveLayout"] = LayoutIndex;
+		Device.Player.homeBaseManager.SaveHomeBase();
 	}
 }

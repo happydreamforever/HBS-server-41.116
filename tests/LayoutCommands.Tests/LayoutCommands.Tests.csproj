@@ -7,5 +7,8 @@
   <ItemGroup>
     <!-- Load the built production server; the layout stubs are exercised for real. -->
     <Reference Include="HBS"><HintPath>../../bin/Release/net48/HBS.exe</HintPath></Reference>
+    <!-- Same Newtonsoft build the server binds to, so JObject values loaded
+         through HBS's HomeBaseManager keep their type identity here. -->
+    <Reference Include="Newtonsoft.Json"><HintPath>../../bin/Release/net48/Newtonsoft.Json.dll</HintPath></Reference>
   </ItemGroup>
 </Project>
