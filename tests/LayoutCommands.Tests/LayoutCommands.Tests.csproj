@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Load the built production server; the layout stubs are exercised for real. -->
+    <Reference Include="HBS"><HintPath>../../bin/Release/net48/HBS.exe</HintPath></Reference>
+  </ItemGroup>
+</Project>

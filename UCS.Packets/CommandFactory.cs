@@ -167,13 +167,33 @@ internal class CommandFactory
 				543,
 				typeof(DebugCommand)
 			},
+			// 545-549 are the HQ base-layout (loadout) commands, verified against
+			// the 30.125 client's LogicCommand vtables: LoadLayout 545 (0x221),
+			// SaveLayout 546 (0x222), LoadPreset 548 (0x224), SavePreset 549
+			// (0x225). They used to fall through to DebugCommand, whose
+			// ReadBytes()-shaped Decode consumed the wrong bytes and desynced the
+			// 14102 command sub-stream; with a UTF-8 (e.g. Chinese) layout name
+			// the misread bytes reliably decode into garbage that throws, which
+			// aborts the rest of the batch. The matching stub classes decode the
+			// exact shapes the client encodes (int/string/bool fields + the
+			// one-int LogicCommand base tail), so ReadString's byte-length UTF-8
+			// framing handles any name. 547 (ScrambleLayout) has no server stub
+			// and stays unregistered.
 			{
 				545,
-				typeof(DebugCommand)
+				typeof(LoadLayoutCommand)
 			},
 			{
 				546,
-				typeof(DebugCommand)
+				typeof(SaveLayoutCommand)
+			},
+			{
+				548,
+				typeof(LoadPresetCommand)
+			},
+			{
+				549,
+				typeof(SavePresetCommand)
 			},
 			{
 				522,
