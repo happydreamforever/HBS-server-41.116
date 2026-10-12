@@ -314,7 +314,7 @@ internal sealed class PlayerMapState
 		return list.ToArray();
 	}
 
-	internal bool TryExploreRegion(int regionId, HomeBaseManager homeBaseManager)
+	internal bool TryExploreRegion(int regionId, HomeBaseManager homeBaseManager, long playerId = 0L)
 	{
 		Normalize(homeBaseManager);
 		int[] validIndices = GetOrBuildValidRegionRowIndices();
@@ -357,7 +357,85 @@ internal sealed class PlayerMapState
 		ExplorationInProgress = false;
 		MutationCounter = NextMutationCounter(MutationCounter);
 		Logger.WriteDebug($"TryExploreRegion: SUCCESS - region {regionName} explored, exploredRegions=[{string.Join(",", exploredRegions)}]");
+		LogExploredRegionTiles(region, csvRow, playerId);
 		return true;
+	}
+
+	// Logs every tile of a freshly explored region with the base that sits on
+	// it, resolved the same way the rest of the server resolves tiles: the
+	// node's regions.csv LevelFile matched against npcs.csv (the gid pick
+	// NpcDataMessage performs), the placed PvP target's owner for a player
+	// base, and NpcDataMessage's four hardcoded event-tile overrides noted
+	// where they apply. Read-only — TryExploreRegion has already committed the
+	// explore when this runs.
+	private static void LogExploredRegionTiles(Regions region, int csvRow, long playerId)
+	{
+		int nodeCount = region.Nodes?.Length ?? 0;
+		Logger.Write($"[Explore] region {region.Name} (csv row {csvRow}) explored: {nodeCount} tile(s):");
+		int pvpTile = playerId > 0 ? PvpTargetStore.TileFor(playerId) : -1;
+		for (int j = 0; j < nodeCount; j++)
+		{
+			string nodeName = region.Nodes[j] ?? string.Empty;
+			int tileIndex = (csvRow << 8) | j;
+			string levelFile = region.LevelFile != null && j < region.LevelFile.Length ? region.LevelFile[j] : null;
+			if (tileIndex == pvpTile && string.Equals(nodeName, "npc_base", StringComparison.Ordinal))
+			{
+				long opponentId = PvpTargetStore.OpponentFor(playerId, tileIndex);
+				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> placed PvP base of {opponentId} '{PvpTargetStore.OpponentName(opponentId)}'");
+				continue;
+			}
+			if (string.IsNullOrEmpty(levelFile))
+			{
+				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} (no base)");
+				continue;
+			}
+			int npcRow = NpcRowForLevelFile(levelFile, out Npcs npc);
+			if (npc != null)
+			{
+				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> '{npc.Name}' " +
+					$"(npcs row {npcRow}, gid {17000000 + npcRow}){EventOverrideNote(tileIndex)}");
+			}
+			else
+			{
+				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> {levelFile} (no npcs.csv row)");
+			}
+		}
+	}
+
+	// The npcs.csv row whose LevelFile equals the node's — the same match
+	// NpcDataMessage uses to pick the NpcData row a battle on the tile loads.
+	private static int NpcRowForLevelFile(string levelFile, out Npcs npc)
+	{
+		DataTable npcs = CSVManager.Tables.DataTables[17];
+		for (int i = 0; i < npcs.Datas.Count; i++)
+		{
+			if (((Npcs)npcs.Datas[i]).LevelFile == levelFile)
+			{
+				npc = (Npcs)npcs.Datas[i];
+				return i;
+			}
+		}
+		npc = null;
+		return -1;
+	}
+
+	// NpcDataMessage's hardcoded event-tile overrides: four boss tiles load an
+	// event NpcData row instead of the one their LevelFile points at.
+	private static string EventOverrideNote(int tileIndex)
+	{
+		int gid = tileIndex == ClientAvatar.DrTTropicalTile ? 17000336
+			: tileIndex == ClientAvatar.DrTVolcanoTile ? 17000387
+			: tileIndex == 14848 ? 17000693
+			: tileIndex == 28416 ? 17000594
+			: 0;
+		if (gid == 0)
+		{
+			return string.Empty;
+		}
+		DataTable npcs = CSVManager.Tables.DataTables[17];
+		int row = gid - 17000000;
+		string name = row >= 0 && row < npcs.Datas.Count ? ((Npcs)npcs.Datas[row]).Name : "?";
+		return $" [battle override -> gid {gid} '{name}']";
 	}
 
 	internal int GetExploredRegionCount()

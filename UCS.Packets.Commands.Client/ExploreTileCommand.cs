@@ -28,7 +28,9 @@ internal class ExploreTileCommand : Command
 		Console.WriteLine($"RegionId -> {RegionId}");
 		Console.WriteLine($"EndCommandValue -> {EndCommandValue}");
 		PlayerMapState playerMapState = Device.Player.Avatar.EnsurePlayerMapState();
-		if (!playerMapState.TryExploreRegion(RegionId, Device.Player.homeBaseManager))
+		// playerId lets the explore log name the placed PvP base when the
+		// region contains the player's target tile.
+		if (!playerMapState.TryExploreRegion(RegionId, Device.Player.homeBaseManager, Device.Player.Avatar.UserID))
 		{
 			Console.WriteLine($"ExploreTileCommand: region {RegionId} rejected by server map state");
 			return;
