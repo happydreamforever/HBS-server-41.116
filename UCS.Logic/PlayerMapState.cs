@@ -423,7 +423,7 @@ internal sealed class PlayerMapState
 					// (LogicMapNode+0x44 subtype: 1 wood, 2 stone, 3 metal).
 					string resource = isNpcOutpost ? OutpostResourceLabel(GetNodeSubtype(region, j, nodeName)) + "; " : string.Empty;
 					string pickNote = familyPick
-						? "; server-assigned family pick - the explore-reveal name is the client's own RNG until relogin"
+						? "; server pick from the family's lowest-ExpLevel band - the reveal flash may show the client's own RNG pick, the home refresh after the explore snaps the label to this row"
 						: string.Empty;
 					Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> client_ui_name: '{ClientNameFor(tileNpc)}' " +
 						$"({resource}{TidSourceNote(tileNpc)}, npcs row {assignedRow} '{tileNpc.Name}', gid {17000000 + assignedRow}{pickNote})");
@@ -457,10 +457,15 @@ internal sealed class PlayerMapState
 	// RequiredBaseLevelFile family whose LevelFile also matches the node's
 	// LevelFile column. Where it is not (the node's LevelFile column is empty
 	// and only the csv loader's fill-down value is visible, so no row matches
-	// both files — e.g. r17 nodes 1/3), the client rolls per-player RNG; the
-	// server instead makes ONE deterministic family pick (hash of the tile) so
-	// the name never churns between sessions. familyPick reports whether the
-	// second rule fired. Returns -1 when nothing binds.
+	// both files — e.g. r17 nodes 1/3), the client rolls per-player RNG inside
+	// its ExpLevel band; the server instead makes ONE deterministic family pick
+	// (hash of the tile, restricted to the family's lowest-ExpLevel non-
+	// placeholder rows — the same band every live-observed client pick came
+	// from) so the name never churns between sessions and can never land on a
+	// "None" placeholder. The reveal flash may still show the client's own RNG
+	// row; ExploreTileCommand follows the reveal with a home-data refresh so
+	// the on-map label snaps to this row in the same session. familyPick
+	// reports whether the second rule fired. Returns -1 when nothing binds.
 	internal static int NpcRowForTile(Regions region, int csvRow, int nodeIndex, string nodeName, out Npcs npc, out bool familyPick)
 	{
 		npc = null;
@@ -489,14 +494,32 @@ internal sealed class PlayerMapState
 					}
 				}
 			}
+			// Live-observed client band: every reveal pick so far was an
+			// ExpLevel-1 row (row 315, mainland_a_01, small_a_61, mainland_b_34)
+			// — the ~300 TID_PLACEHOLDER rows ("PlaceholderNNN", label "None")
+			// are all ExpLevel-60 filler the client's band can never reach.
+			// Restrict the server pick to the rows the client itself can draw
+			// from: the family's lowest-ExpLevel group, placeholders excluded.
+			// For single-row groups (the playerbase family -> row 315) this
+			// matches the client exactly even at reveal.
 			List<int> familyRows = new List<int>();
+			int lowestExpLevel = int.MaxValue;
 			for (int i = 0; i < npcs.Datas.Count; i++)
 			{
 				Npcs candidate = (Npcs)npcs.Datas[i];
-				if (candidate.BaseLevelFile == familyFile && candidate.IsOutpost == expectOutpost)
+				if (candidate.BaseLevelFile == familyFile && candidate.IsOutpost == expectOutpost &&
+					!string.Equals(candidate.TID, "TID_PLACEHOLDER", StringComparison.Ordinal))
 				{
 					familyRows.Add(i);
+					if (candidate.ExpLevel < lowestExpLevel)
+					{
+						lowestExpLevel = candidate.ExpLevel;
+					}
 				}
+			}
+			if (lowestExpLevel != int.MaxValue)
+			{
+				familyRows.RemoveAll(row => ((Npcs)npcs.Datas[row]).ExpLevel > lowestExpLevel);
 			}
 			if (familyRows.Count > 0)
 			{
