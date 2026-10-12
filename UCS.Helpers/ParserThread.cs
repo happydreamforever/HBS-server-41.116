@@ -485,6 +485,75 @@ internal class ParserThread
 						}
 					}
 					break;
+				case "wall":
+					{
+						// Console twin of the in-game /wall cheat (HB_CheatMessage).
+						// The only in-game route is message 14315 (Task-Force chat),
+						// which this client has never sent — so the server console is
+						// the reliable entry point. Online players get a live
+						// OwnHomeData refresh; offline ones a save-file edit that
+						// shows up on their next login.
+						if (array.Length == 6)
+						{
+							long player_id6 = Convert.ToInt64(array[1]);
+							int wallX1 = Convert.ToInt32(array[2]);
+							int wallY1 = Convert.ToInt32(array[3]);
+							int wallX2 = Convert.ToInt32(array[4]);
+							int wallY2 = Convert.ToInt32(array[5]);
+							Level level6 = ResourcesManager.FindOnlinePlayer(player_id6);
+							if (level6 != null)
+							{
+								JObject wallHome = level6.homeBaseManager.jsonObject;
+								HashSet<string> occupiedTiles = WallPlacer.CollectOccupiedTiles(wallHome, HB_CheatMessage.BuildingFootprint);
+								int wallsPlaced = WallPlacer.PlaceWalls(wallHome, wallX1, wallY1, wallX2, wallY2, occupiedTiles);
+								level6.homeBaseManager.ProcessAndSave();
+								new OwnHomeDataMessage(level6.Client).Send();
+								level6.Client.SendCommandFeedback($"Placed {wallsPlaced} wall(s) on the perimeter ({wallX1},{wallY1})-({wallX2},{wallY2}).");
+								Logger.Say($"已为在线玩家 {player_id6} 放置 {wallsPlaced} 面墙。");
+							}
+							else
+							{
+								HomeBaseManager offlineHome = new HomeBaseManager(player_id6, "testtesttoken");
+								HashSet<string> occupiedTiles = WallPlacer.CollectOccupiedTiles(offlineHome.jsonObject, HB_CheatMessage.BuildingFootprint);
+								int wallsPlaced = WallPlacer.PlaceWalls(offlineHome.jsonObject, wallX1, wallY1, wallX2, wallY2, occupiedTiles);
+								offlineHome.ProcessAndSave();
+								Logger.Say($"已为离线玩家 {player_id6} 放置 {wallsPlaced} 面墙（下次登录生效）。");
+							}
+						}
+						else
+						{
+							Logger.Say("/wall <playerId> <x1> <y1> <x2> <y2>");
+						}
+						break;
+					}
+				case "wallclear":
+					{
+						if (array.Length == 2)
+						{
+							long player_id5 = Convert.ToInt64(array[1]);
+							Level level5 = ResourcesManager.FindOnlinePlayer(player_id5);
+							if (level5 != null)
+							{
+								int wallsRemoved = WallPlacer.ClearWalls(level5.homeBaseManager.jsonObject);
+								level5.homeBaseManager.ProcessAndSave();
+								new OwnHomeDataMessage(level5.Client).Send();
+								level5.Client.SendCommandFeedback($"Removed {wallsRemoved} wall(s).");
+								Logger.Say($"已为在线玩家 {player_id5} 移除 {wallsRemoved} 面墙。");
+							}
+							else
+							{
+								HomeBaseManager offlineHome = new HomeBaseManager(player_id5, "testtesttoken");
+								int wallsRemoved = WallPlacer.ClearWalls(offlineHome.jsonObject);
+								offlineHome.ProcessAndSave();
+								Logger.Say($"已为离线玩家 {player_id5} 移除 {wallsRemoved} 面墙（下次登录生效）。");
+							}
+						}
+						else
+						{
+							Logger.Say("/wallclear <playerId>");
+						}
+						break;
+					}
 				default:
 					Logger.Say("Unknown command, type \"/help\" for a list containing all available commands.");
 					break;

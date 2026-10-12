@@ -64,6 +64,26 @@ client's generic building renderer handles the rest from the CSV row.
   perimeter counts, distinct corners, occupied-skip, degenerate line/dot,
   corner normalization, cap, clear/re-place). Suite: 47 checks.
 
+## How to invoke
+
+The `/wall` cheat rides message **14315 ChatToAllianceStream** — any Task-Force
+chat text starting with `/` is forwarded to `HB_CheatMessage` (24315). No
+14315 has ever arrived from this modded client (checked every server log), so
+the branch also adds **server-console** twins that work regardless of client
+UI (ParserThread console cases, like `/op`):
+
+- `/wall <playerId> <x1> <y1> <x2> <y2>` — online players get a live
+  `OwnHomeDataMessage` refresh + feedback; offline players get a direct
+  save-file edit (visible on next login).
+- `/wallclear <playerId>` — same two paths, removes every wall.
+
+Diagnostic notes from the first live test (2026-10-11): `Command 19 has not
+been handled.` in the log is **not** chat — it is the client echoing the
+server's own 24111/type-19 resource-grant command (the automated
+ResourceGrantTest on login) back inside its next ExecuteCommandsMessage; the
+server skips it harmlessly. And `Unknown command, type "/help"...` is the
+console admin loop (ParserThread) — before this branch it knew no `wall`.
+
 ## Alternative paths (documented, not implemented)
 
 - **Offline save edit**: stop the server, append
@@ -78,11 +98,12 @@ client's generic building renderer handles the rest from the CSV row.
 
 ## Manual test recipe
 
-1. Start the server, log in, open chat.
-2. `/wall 20 14 30 26` (a perimeter around kkk's HQ at 23,17 — adjust to a
-   free rectangle): feedback should report ~N walls placed, base refreshes
-   with barbed wire on the perimeter.
-3. Move a wall in the editor, save a layout (l-keys appear), relogin — walls
-   persist. `/wallclear` removes them all.
-4. Watch an attack on the walled base (`/visitp`, PvP tile): walls die to a
+1. Start the server, log in, then in the **server console** type
+   `/wall 100026 20 14 30 26` (a perimeter around kkk's HQ at 23,17 —
+   adjust to a free rectangle): the console should report `已为在线玩家
+   100026 放置 N 面墙`, the base refreshes with barbed wire on the perimeter.
+   (Or `/wall 20 14 30 26` in Task-Force chat, if that chat is reachable.)
+2. Move a wall in the editor, save a layout (l-keys appear), relogin — walls
+   persist. `/wallclear 100026` removes them all.
+3. Watch an attack on the walled base (`/visitp`, PvP tile): walls die to a
    single hit (`Hitpoints=0`) and should block ground pathing before that.

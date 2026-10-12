@@ -1099,7 +1099,7 @@ internal class HB_CheatMessage : Message
 	// Anything the table does not describe — or a lvl past the arrays, which
 	// stock saves do carry (kkk's HQ is lvl 25 over 24 level rows) — falls
 	// back to 1x1 so wall placement never throws on odd entries.
-	private static int[] BuildingFootprint(JObject entry)
+	internal static int[] BuildingFootprint(JObject entry)
 	{
 		try
 		{
