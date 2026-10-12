@@ -362,18 +362,20 @@ internal sealed class PlayerMapState
 	}
 
 	// Logs every tile of a freshly explored region with the name the client UI
-	// shows for it, resolved the way the client resolves it:
-	//   * the map island label (PlayerMapItem::setName, libg 0x256490) for
-	//     npc_base (type 3) and npc_outpost (type 4) nodes is the WIRE node
-	//     string passed through StringTable::getString — this server sends the
-	//     regions.csv node name ("npc_base"/"npc_outpost"), which is not a TID,
-	//     so getString returns the key and the map literally labels the island
-	//     "npc_base"/"npc_outpost" (that string is in the log line already);
-	//   * every other surface (scout popup, battle header) shows the TID of the
-	//     npcs.csv row the tile's battle loads — NpcDataMessage's LevelFile
-	//     match plus its four hardcoded event-tile gid overrides — localized
-	//     through texts.csv: TID_MED_A_63 "Unsustainable", TID_RESOURCE_BASE
-	//     "Resource base". That localized string is the leading name here.
+	// shows for it, in a "client_ui_name:" field so it can be compared with
+	// the screen at a glance. The client draws an island's name with
+	// StringTable::getString(TID of the npcs.csv row the tile loads):
+	//   * TID is a texts.csv key -> the localized English string
+	//     (TID_RESOURCE_BASE "Resource base", TID_MED_A_63 "Unsustainable",
+	//     TID_TREASURE_AREA "Treasure found!");
+	//   * TID is not a texts.csv key -> getString returns the key unchanged, so
+	//     the screen shows the RAW TID — live-tested: tutorial16's TID
+	//     'ArtifactType_3' and tutorial17's TID 'playerbase' render literally;
+	//   * no npcs.csv row for the tile (or a player base) -> the wire node
+	//     string / owner name is what the map label shows ("npc_base").
+	// Row resolution is the server's own (NpcDataMessage's LevelFile match plus
+	// its four hardcoded event-tile gid overrides) — the client's own per-tile
+	// pick can differ where several rows share the tile's level file.
 	// Read-only — TryExploreRegion has already committed the explore when this
 	// runs.
 	private static void LogExploredRegionTiles(Regions region, int csvRow, long playerId)
@@ -389,18 +391,19 @@ internal sealed class PlayerMapState
 			if (tileIndex == pvpTile && string.Equals(nodeName, "npc_base", StringComparison.Ordinal))
 			{
 				long opponentId = PvpTargetStore.OpponentFor(playerId, tileIndex);
-				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> '{PvpTargetStore.OpponentName(opponentId)}' " +
+				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> client_ui_name: '{PvpTargetStore.OpponentName(opponentId)}' " +
 					$"(placed PvP base of {opponentId}; map label and battle name are both the owner name)");
 				continue;
 			}
 			if (string.Equals(nodeName, "treasure", StringComparison.Ordinal))
 			{
-				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> '{ClientTexts.Get("TID_TREASURE_AREA")}' (TID_TREASURE_AREA)");
+				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> client_ui_name: '{ClientTexts.Get("TID_TREASURE_AREA")}' (TID_TREASURE_AREA)");
 				continue;
 			}
 			if (string.IsNullOrEmpty(levelFile))
 			{
-				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} (no base)");
+				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> client_ui_name: '{nodeName}' " +
+					$"(no npcs.csv row - the client labels the tile with the node name it was sent)");
 				continue;
 			}
 			int npcRow = NpcRowForLevelFile(levelFile, out Npcs npc);
@@ -411,23 +414,38 @@ internal sealed class PlayerMapState
 				string resource = string.Equals(nodeName, "npc_outpost", StringComparison.Ordinal)
 					? OutpostResourceLabel(GetNodeSubtype(region, j, nodeName)) + "; "
 					: string.Empty;
-				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> '{ClientNameFor(npc)}' " +
-					$"({resource}{npc.TID}, npcs row {npcRow} '{npc.Name}', gid {17000000 + npcRow}){EventOverrideNote(tileIndex)}");
+				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> client_ui_name: '{ClientNameFor(npc)}' " +
+					$"({resource}{TidSourceNote(npc)}, npcs row {npcRow} '{npc.Name}', gid {17000000 + npcRow}){EventOverrideNote(tileIndex)}");
 			}
 			else
 			{
-				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> {levelFile} (no npcs.csv row)");
+				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> client_ui_name: '{nodeName}' ({levelFile}: no npcs.csv row)");
 			}
 		}
 	}
 
-	// The texts.csv English of the npcs row's TID — exactly what the client
-	// renders for that island. Rows whose TID is a literal non-TID (the
-	// tutorial 'factory'/'harbor' rows) fall back to the csv name.
+	// Exactly what the client renders for the row: the texts.csv English of
+	// its TID, or — live-verified — the RAW TID when the key is not in
+	// texts.csv (getString returns the key). Only a missing TID column falls
+	// back to the csv name.
 	private static string ClientNameFor(Npcs npc)
 	{
-		string text = ClientTexts.Get(npc?.TID);
-		return text.Length > 0 ? text : (npc?.Name ?? "?");
+		if (!string.IsNullOrEmpty(npc?.TID))
+		{
+			string text = ClientTexts.Get(npc.TID);
+			return text.Length > 0 ? text : npc.TID;
+		}
+		return npc?.Name ?? "?";
+	}
+
+	// Whether client_ui_name came from a real texts.csv row or is the raw TID.
+	private static string TidSourceNote(Npcs npc)
+	{
+		if (string.IsNullOrEmpty(npc?.TID))
+		{
+			return "no TID";
+		}
+		return ClientTexts.Get(npc.TID).Length > 0 ? npc.TID : $"raw TID {npc.TID} (no texts.csv row)";
 	}
 
 	private static string OutpostResourceLabel(int subtype)
