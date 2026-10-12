@@ -373,22 +373,22 @@ internal sealed class PlayerMapState
 	//     'ArtifactType_3' and tutorial17's TID 'playerbase' render literally;
 	//   * no npcs.csv row for the tile (or a player base) -> the wire node
 	//     string / owner name is what the map label shows ("npc_base").
-	// WHICH row an npc tile loads is the client's own per-tile pick:
-	// LogicPlayerMap::getNpcForPlayer (libg 0x2f03b9) filters the npcs rows to
-	// the tile's RequiredBaseLevelFile FAMILY — that regions.csv column is
-	// per-node, so one region can hold several families (live-tested r17:
-	// playerbase/mainland_a/playerbase/small_a over its four npc_base nodes ->
-	// "Empire Base / Empire Base / Gatling / Village Ruin" on screen) — then by
-	// isOutpost matching the node type, no 'AI Units' unit drop, no artifact
-	// fragments, an ExpLevel band, the not-yet-seen set, and a per-player
-	// LogicRandom pick. The family + structural filters are mirrored here; the
-	// band, seen-set and RNG are client state the server cannot know, so one
-	// candidate (or a single-name family) logs an exact name, anything else
-	// logs that the island name varies per player. The battle row a tile
-	// actually loads (NpcDataMessage's LevelFile match) can belong to a
-	// DIFFERENT family when the node's LevelFile column is empty (filled down
-	// from an earlier node, e.g. r17 nodes 1/3) — logged alongside so
-	// label/battle mismatches stay visible.
+	// WHICH row an npc tile is bound to: the client binds it itself while the
+	// explore reveal plays (LogicPlayerMap::getNpcForPlayer, libg 0x2f03b9) —
+	// the FIRST npcs row of the tile's RequiredBaseLevelFile family whose
+	// LevelFile also matches the node's LevelFile column (regions.csv pairs
+	// e.g. r10's tutorial nodes this way, and the client assigns exactly those
+	// rows live: 'ArtifactType_3' / 'playerbase'), else a family row chosen by
+	// an ExpLevel band + not-yet-seen set + per-player LogicRandom (r17's
+	// "Gatling" / "Village Ruin"). That binding lives only in the session:
+	// live-tested, after logout+login every npc tile reads back as the RAW
+	// "npc_base" — the login label comes from the WIRE NODE STRING via
+	// getString. EncodeNode therefore sends the server-assigned row's TID as
+	// the node string, and NpcDataMessage resolves battles through the same
+	// binding (NpcRowForTile below), so label and battle always agree and
+	// survive relogin. The row is DERIVED, never stored: family∧LevelFile
+	// first-match where regions.csv pins it, else one deterministic family
+	// pick (tile hash) — stable across restarts by construction.
 	// Read-only — TryExploreRegion has already committed the explore when this
 	// runs.
 	private static void LogExploredRegionTiles(Regions region, int csvRow, long playerId)
@@ -414,10 +414,21 @@ internal sealed class PlayerMapState
 				continue;
 			}
 			bool isNpcOutpost = string.Equals(nodeName, "npc_outpost", StringComparison.Ordinal);
-			if ((string.Equals(nodeName, "npc_base", StringComparison.Ordinal) || isNpcOutpost) &&
-				TryLogFamilyTile(region, j, nodeName, isNpcOutpost, levelFile, tileIndex))
+			if ((string.Equals(nodeName, "npc_base", StringComparison.Ordinal) || isNpcOutpost) && !IsEventOverriddenTile(tileIndex))
 			{
-				continue;
+				int assignedRow = NpcRowForTile(region, csvRow, j, nodeName, out Npcs tileNpc, out bool familyPick);
+				if (tileNpc != null)
+				{
+					// The outpost's resource is drawn as the tile's icon
+					// (LogicMapNode+0x44 subtype: 1 wood, 2 stone, 3 metal).
+					string resource = isNpcOutpost ? OutpostResourceLabel(GetNodeSubtype(region, j, nodeName)) + "; " : string.Empty;
+					string pickNote = familyPick
+						? "; server-assigned family pick - the explore-reveal name is the client's own RNG until relogin"
+						: string.Empty;
+					Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> client_ui_name: '{ClientNameFor(tileNpc)}' " +
+						$"({resource}{TidSourceNote(tileNpc)}, npcs row {assignedRow} '{tileNpc.Name}', gid {17000000 + assignedRow}{pickNote})");
+					continue;
+				}
 			}
 			if (string.IsNullOrEmpty(levelFile))
 			{
@@ -438,102 +449,73 @@ internal sealed class PlayerMapState
 		}
 	}
 
-	// npc_base/npc_outpost tiles: name the island from the RequiredBaseLevelFile
-	// family the client picks its own row out of (getNpcForPlayer). Returns false
-	// when no family rows survive the client's structural filters — the caller
-	// then falls back to the LevelFile match.
-	private static bool TryLogFamilyTile(Regions region, int nodeIndex, string nodeName, bool isNpcOutpost, string levelFile, int tileIndex)
+	// The npcs.csv row an npc tile is bound to — the server-authoritative
+	// binding EncodeNode puts on the wire (node string = row TID) and
+	// NpcDataMessage resolves battles through, so map label and battle always
+	// name the same row. Mirrors the client's own getNpcForPlayer binding
+	// where it is deterministic: the first row of the tile's
+	// RequiredBaseLevelFile family whose LevelFile also matches the node's
+	// LevelFile column. Where it is not (the node's LevelFile column is empty
+	// and only the csv loader's fill-down value is visible, so no row matches
+	// both files — e.g. r17 nodes 1/3), the client rolls per-player RNG; the
+	// server instead makes ONE deterministic family pick (hash of the tile) so
+	// the name never churns between sessions. familyPick reports whether the
+	// second rule fired. Returns -1 when nothing binds.
+	internal static int NpcRowForTile(Regions region, int csvRow, int nodeIndex, string nodeName, out Npcs npc, out bool familyPick)
 	{
+		npc = null;
+		familyPick = false;
+		if (region?.Nodes == null || nodeIndex < 0 || nodeIndex >= region.Nodes.Length)
+		{
+			return -1;
+		}
+		bool expectOutpost = string.Equals(nodeName, "npc_outpost", StringComparison.Ordinal);
 		string familyFile = region.RequiredBaseLevelFile != null && nodeIndex < region.RequiredBaseLevelFile.Length
 			? region.RequiredBaseLevelFile[nodeIndex]
 			: null;
-		List<int> candidates = FamilyCandidatesFor(familyFile, isNpcOutpost);
-		if (candidates.Count == 0)
-		{
-			return false;
-		}
+		string levelFile = region.LevelFile != null && nodeIndex < region.LevelFile.Length ? region.LevelFile[nodeIndex] : null;
 		DataTable npcs = CSVManager.Tables.DataTables[17];
-		// The outpost's resource is drawn as the tile's icon
-		// (LogicMapNode+0x44 subtype: 1 wood, 2 stone, 3 metal).
-		string resource = isNpcOutpost ? OutpostResourceLabel(GetNodeSubtype(region, nodeIndex, nodeName)) + "; " : string.Empty;
-		int battleRow = NpcRowForLevelFile(levelFile, out Npcs battleNpc);
-		string battleNote = battleNpc == null
-			? string.Empty
-			: $"; battle: npcs row {battleRow} '{ClientNameFor(battleNpc)}' ({levelFile})";
-		string[] names = new string[candidates.Count];
-		for (int i = 0; i < candidates.Count; i++)
+		if (!string.IsNullOrEmpty(familyFile))
 		{
-			names[i] = ClientNameFor((Npcs)npcs.Datas[candidates[i]]);
-		}
-		if (candidates.Count == 1)
-		{
-			int row = candidates[0];
-			Npcs npc = (Npcs)npcs.Datas[row];
-			bool battleDiffers = battleNpc != null && battleRow != row;
-			Logger.Write($"[Explore]   tile {tileIndex} (node {nodeIndex}): {nodeName} -> client_ui_name: '{ClientNameFor(npc)}' " +
-				$"({resource}{TidSourceNote(npc)}, npcs row {row} '{npc.Name}', gid {17000000 + row})" +
-				$"{(battleDiffers ? battleNote + " - battle row differs from the client's island row" : string.Empty)}{EventOverrideNote(tileIndex)}");
-			return true;
-		}
-		bool sameName = true;
-		for (int i = 1; i < names.Length; i++)
-		{
-			if (names[i] != names[0])
+			if (!string.IsNullOrEmpty(levelFile))
 			{
-				sameName = false;
-				break;
+				for (int i = 0; i < npcs.Datas.Count; i++)
+				{
+					Npcs candidate = (Npcs)npcs.Datas[i];
+					if (candidate.BaseLevelFile == familyFile && candidate.LevelFile == levelFile && candidate.IsOutpost == expectOutpost)
+					{
+						npc = candidate;
+						return i;
+					}
+				}
+			}
+			List<int> familyRows = new List<int>();
+			for (int i = 0; i < npcs.Datas.Count; i++)
+			{
+				Npcs candidate = (Npcs)npcs.Datas[i];
+				if (candidate.BaseLevelFile == familyFile && candidate.IsOutpost == expectOutpost)
+				{
+					familyRows.Add(i);
+				}
+			}
+			if (familyRows.Count > 0)
+			{
+				int tileIndex = (csvRow << 8) | nodeIndex;
+				int pick = familyRows[(int)((uint)tileIndex * 2654435761u % (uint)familyRows.Count)];
+				npc = (Npcs)npcs.Datas[pick];
+				familyPick = true;
+				return pick;
 			}
 		}
-		if (sameName)
-		{
-			// The npc_outpost families are all TID_RESOURCE_BASE rows: the name is
-			// exact, only which row the client picks varies.
-			int first = candidates[0];
-			Npcs firstNpc = (Npcs)npcs.Datas[first];
-			Logger.Write($"[Explore]   tile {tileIndex} (node {nodeIndex}): {nodeName} -> client_ui_name: '{names[0]}' " +
-				$"({resource}name fixed, row is the client's pick: {candidates.Count} '{familyFile}' rows all {TidSourceNote(firstNpc)}, " +
-				$"e.g. npcs row {first} '{firstNpc.Name}', gid {17000000 + first}){battleNote}{EventOverrideNote(tileIndex)}");
-			return true;
-		}
-		// Multiple distinct names: which row the client assigns is per-player RNG
-		// state (LogicRandom at avatar+0xd4) — say so instead of guessing.
-		string examples = string.Empty;
-		for (int i = 0; i < candidates.Count && i < 3; i++)
-		{
-			examples += (i > 0 ? ", " : string.Empty) + "'" + names[i] + "'";
-		}
-		Logger.Write($"[Explore]   tile {tileIndex} (node {nodeIndex}): {nodeName} -> client_ui_name: client's own pick among " +
-			$"{candidates.Count} '{familyFile}' rows, e.g. {examples} (island name varies per player){battleNote}{EventOverrideNote(tileIndex)}");
-		return true;
+		return string.IsNullOrEmpty(levelFile) ? -1 : NpcRowForLevelFile(levelFile, out npc);
 	}
 
-	// The npcs.csv rows getNpcForPlayer can assign to a tile of this family:
-	// same BaseLevelFile, isOutpost matching the node type, no 'AI Units' unit
-	// drop and no artifact fragments (the tutorial and boss rows drop out
-	// here), and not the mercenary camp row (the client's remaining structural
-	// filter, its guaranteed-drops byte). The ExpLevel band, the not-yet-seen
-	// set and the final LogicRandom pick are client state and deliberately not
-	// mirrored.
-	private static List<int> FamilyCandidatesFor(string familyFile, bool expectOutpost)
+	// NpcDataMessage's four hardcoded event tiles keep their event battles and
+	// boss labels — never rebind them to a family row.
+	private static bool IsEventOverriddenTile(int tileIndex)
 	{
-		List<int> rows = new List<int>();
-		if (string.IsNullOrEmpty(familyFile))
-		{
-			return rows;
-		}
-		DataTable npcs = CSVManager.Tables.DataTables[17];
-		for (int i = 0; i < npcs.Datas.Count; i++)
-		{
-			Npcs npc = (Npcs)npcs.Datas[i];
-			if (npc.BaseLevelFile == familyFile && npc.IsOutpost == expectOutpost && !npc.IsMercenaryCamp &&
-				string.IsNullOrEmpty(npc.UnitType) && npc.UnitCount == 0 &&
-				npc.CommonArtifactPiecesFromTownHall == 0 && npc.RareArtifactPiecesFromTownHall == 0 &&
-				npc.EpicArtifactPiecesFromTownHall == 0)
-			{
-				rows.Add(i);
-			}
-		}
-		return rows;
+		return tileIndex == ClientAvatar.DrTTropicalTile || tileIndex == ClientAvatar.DrTVolcanoTile ||
+			tileIndex == 14848 || tileIndex == ClientAvatar.GearheartTile;
 	}
 
 	// Exactly what the client renders for the row: the texts.csv English of
@@ -910,9 +892,21 @@ internal sealed class PlayerMapState
 			EncodePvpTargetNode(list, regionIndex, nodeIndex, opponentId, destroyed);
 			return;
 		}
+		// npc tiles carry their bound npcs row's TID as the node string:
+		// PlayerMapItem::setName (type 3/4) labels the island with
+		// getString(node string), so after relogin — when the client's own
+		// explore-reveal binding is gone — this string IS the island name
+		// ('TID_NPC_BASE' -> "Empire Base", raw TIDs like 'playerbase'
+		// verbatim). Live-tested with the csv name sent instead: every npc
+		// tile read back as "npc_base" after logout+login. The event-overridden
+		// boss tiles keep their csv node name.
+		bool isNpcTile = (string.Equals(nodeName, "npc_base", StringComparison.Ordinal) ||
+			string.Equals(nodeName, "npc_outpost", StringComparison.Ordinal)) && !IsEventOverriddenTile(tileIndex);
+		Npcs boundNpc = null;
+		int boundRow = isNpcTile ? NpcRowForTile(region, regionIndex, nodeIndex, nodeName, out boundNpc, out _) : -1;
 		list.AddInt(regionIndex);
 		list.AddInt(nodeIndex);
-		list.AddString(nodeName ?? string.Empty);
+		list.AddString(boundRow >= 0 && !string.IsNullOrEmpty(boundNpc.TID) ? boundNpc.TID : nodeName ?? string.Empty);
 		// The five bundle ints ARE the tile's loot: LogicMapNode::decode
 		// (0x2eea8a) reads them into the node's embedded LogicResourceBundle and
 		// LogicGameMode::setLootForAttacker (0x2f7164) uses that bundle as the

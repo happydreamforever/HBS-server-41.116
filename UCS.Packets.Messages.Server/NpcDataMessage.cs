@@ -142,6 +142,7 @@ internal class NpcDataMessage : Message
 		int globalID = num2 + 38000000;
 		Logger.WriteDebug($"RegionIndex: {num2}, RegionNodeIndex: {num3}");
 		string text = "";
+		int boundNpcRow = -1;
 		if (NpcGlobalIdOverride > 0)
 		{
 			for (int gi = 0; gi < CSVManager.Tables.DataTables[17].Datas.Count; gi++)
@@ -165,11 +166,33 @@ internal class NpcDataMessage : Message
 			else
 			{
 				Regions regions = CSVManager.Tables.GetWithGlobalID(globalID) as Regions;
-				if (regions != null && regions.LevelFile != null && num3 >= 0 && num3 < regions.LevelFile.Length && !string.IsNullOrEmpty(regions.LevelFile[num3]))
+				string nodeName = regions?.Nodes != null && num3 >= 0 && num3 < regions.Nodes.Length ? regions.Nodes[num3] : null;
+				// The server's per-tile npc binding (PlayerMapState.NpcRowForTile):
+				// the map label names this row, so the battle must load it too. For
+				// tiles whose regions.csv LevelFile column is empty the fill-down
+				// value belongs to another family (r17 nodes 1/3 carried
+				// level/reference/hq1.json while labeled Village Ruin/Gatling) — the
+				// binding hands back the labeled family's own level instead. The
+				// event-overridden boss tiles below keep their hardcoded levels.
+				if (regions != null && nodeName != null &&
+					(string.Equals(nodeName, "npc_base", StringComparison.Ordinal) || string.Equals(nodeName, "npc_outpost", StringComparison.Ordinal)) &&
+					LevelID != UCS.Logic.ClientAvatar.DrTTropicalTile && LevelID != UCS.Logic.ClientAvatar.DrTVolcanoTile &&
+					LevelID != 14848 && LevelID != UCS.Logic.ClientAvatar.GearheartTile)
+				{
+					int boundRow = UCS.Logic.PlayerMapState.NpcRowForTile(regions, num2, num3, nodeName, out Npcs boundNpc, out _);
+					if (boundRow >= 0 && boundNpc != null && !string.IsNullOrEmpty(boundNpc.LevelFile))
+					{
+						boundNpcRow = boundRow;
+						text = boundNpc.LevelFile;
+						Logger.WriteDebug($"[NpcData] tile {LevelID} bound to npcs row {boundRow} '{boundNpc.Name}' -> {text}");
+					}
+				}
+				if (string.IsNullOrEmpty(text) &&
+					regions != null && regions.LevelFile != null && num3 >= 0 && num3 < regions.LevelFile.Length && !string.IsNullOrEmpty(regions.LevelFile[num3]))
 				{
 					text = regions.LevelFile[num3];
 				}
-				else
+				if (string.IsNullOrEmpty(text))
 				{
 					Logger.WriteDebug($"[NpcData] Invalid region lookup for globalID={globalID}, tile={LevelID}, using fallback harbor_empty.json");
 					text = "level/generate/harbor_empty.json";
@@ -298,6 +321,12 @@ internal class NpcDataMessage : Message
 			// which no npcs row's LevelFile matches — pin the gid to that row instead
 			// of letting every tutorial base fall back to 17000000.
 			num8 = bareNpcRow + 17000000;
+		}
+		else if (boundNpcRow >= 0 && NpcGlobalIdOverride <= 0)
+		{
+			// The per-tile binding chose this row — pin the gid to it instead of
+			// letting the LevelFile-only loop below resolve a different one.
+			num8 = boundNpcRow + 17000000;
 		}
 		else if (NpcGlobalIdOverride <= 0)
 		{
