@@ -77,8 +77,14 @@ public class CoopBase
 	{
 		get
 		{
-			// Matches libg CoopBase::encode: 6 int32, attacker name, optional LogicLong,
-			// display name, then CoopBaseNote (string, string, int32).
+			// Matches libg CoopBase::decode: 6 int32, attacker name, optional
+			// attacker reference, display name, then CoopBaseNote (string,
+			// string, int32).
+			// The attacker name doubles as the "under attack" flag:
+			// CoopBase::getUnderAttackBy returns the decoded string POINTER,
+			// and an empty string still allocates, which made every tile
+			// toast "Base under attack!" on tap. Null (wire length -1)
+			// decodes to a null pointer = no attacker.
 			List<byte> list = new List<byte>();
 			list.AddInt(BaseId);
 			list.AddInt(TileIndex);
@@ -86,7 +92,7 @@ public class CoopBase
 			list.AddInt(RemainingHpPercent);
 			list.AddInt(SabotageCount);
 			list.AddInt(AttackCount);
-			list.AddString("");
+			list.AddString(null);
 			list.AddBool(false);
 			list.AddString(Name ?? "");
 			list.AddRange(new CoopBaseNote(Note ?? "", NoteEditorName ?? "", 0).Encode);
@@ -201,20 +207,20 @@ internal static class CoopMissionCatalog
 	// "a<mission>" cluster on the client's combined operation map. The
 	// client's CoopMapScreen enumerates areas 1..23 only (NUM_OPERATIONS =
 	// 23), so the table holds 23 entries even though texts.csv carries 24
-	// operation names. a5 (Pencilneck) has 3 tiles - proven by the crash the
-	// old table caused - and the live map's 2/3/4/5 ladder pins ops 1..16.
+	// operation names. a5 (Pencilneck) has 3 tiles (proven by the crash the
+	// old table caused) and a22 (Massive Attack) has 7 (counted on the
+	// rendered operation); the live map's 2/3/4/5 ladder pins ops 1..16.
 	// Over-counting CRASHES the client (each wire base resolves tile
 	// "a<area+1>_<n>" and a miss dereferences null), under-counting only
-	// leaves a decorative tile unrendered, so the tail stays at the safe
-	// floor of 6 per operation until the real per-cluster counts are
-	// confirmed.
+	// leaves a decorative tile unrendered, so unverified tail operations
+	// stay at the safe floor of 6.
 	private static readonly int[] BaseCountByMission =
 	{
 		2, 2, 2, 2,
 		3, 3, 3, 3,
 		4, 4, 4, 4,
 		5, 5, 5, 5,
-		6, 6, 6, 6, 6, 6, 6
+		6, 6, 6, 6, 6, 7, 6
 	};
 
 	// 5-player Task Force intel costs from the live operation table (the

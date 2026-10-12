@@ -313,19 +313,20 @@ Check((int)rejson["buildings"][1]["l2x"]! == 12, "reloaded home still has the sy
     Check(missionCount == 23, $"catalog covers the client's 23 map clusters (got {missionCount})");
     Check((int)getCount.Invoke(null, new object[] { 5 })! == 3,
         "operation 5 (Pencilneck, cluster a5) serves 3 tiles - the crash-verified anchor");
+    Check((int)getCount.Invoke(null, new object[] { 22 })! == 7,
+        "operation 22 (Massive Attack, cluster a22) serves 7 tiles - counted on the rendered operation");
     Check((int)getCount.Invoke(null, new object[] { 0 })! == 0 && (int)getCount.Invoke(null, new object[] { 24 })! == 0,
         "out-of-range operations report 0 bases instead of indexing past the table");
-    int total = 0, prev = 0;
-    bool ladder = true;
+    int total = 0;
+    bool bounded = true;
     for (int m = 1; m <= missionCount; m++)
     {
         int n = (int)getCount.Invoke(null, new object[] { m })!;
         total += n;
-        ladder &= n >= prev && n >= 2 && n <= 6;
-        prev = n;
+        bounded &= n >= 2 && n <= 7;
     }
-    Check(total == 98, $"tile counts total 98 across 23 operations (got {total})");
-    Check(ladder, "tile counts climb the 2..6 ladder monotonically");
+    Check(total == 99, $"tile counts total 99 across 23 operations (got {total})");
+    Check(bounded, "every operation serves 2..7 tiles (over-count = missing-tile crash)");
 
     var stateType = Type("UCS.Logic.Clan.CoopMissionState");
     var state = Activator.CreateInstance(stateType);
@@ -335,6 +336,11 @@ Check((int)rejson["buildings"][1]["l2x"]! == 12, "reloaded home still has the sy
     stateType.GetField("MissionId", flags).SetValue(state, -1);
     Check((int)stateType.GetProperty("AreaIndex", flags)!.GetValue(state)! == 0,
         "area index stays 0 for the no-mission sentinel");
+
+    var baseType = Type("UCS.Logic.Clan.CoopBase");
+    var wire = (byte[])baseType.GetProperty("Encode", flags)!.GetValue(Activator.CreateInstance(baseType))!;
+    Check(wire.Length >= 28 && wire[24] == 0xff && wire[25] == 0xff && wire[26] == 0xff && wire[27] == 0xff,
+        "wire attacker name is a null string (length -1), not an empty one - the 'Base under attack!' tap lock");
 }
 
 Console.WriteLine($"LayoutCommands.Tests: {checks} checks passed");
