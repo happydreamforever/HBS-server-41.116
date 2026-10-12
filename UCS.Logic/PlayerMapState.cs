@@ -361,13 +361,21 @@ internal sealed class PlayerMapState
 		return true;
 	}
 
-	// Logs every tile of a freshly explored region with the base that sits on
-	// it, resolved the same way the rest of the server resolves tiles: the
-	// node's regions.csv LevelFile matched against npcs.csv (the gid pick
-	// NpcDataMessage performs), the placed PvP target's owner for a player
-	// base, and NpcDataMessage's four hardcoded event-tile overrides noted
-	// where they apply. Read-only — TryExploreRegion has already committed the
-	// explore when this runs.
+	// Logs every tile of a freshly explored region with the name the client UI
+	// shows for it, resolved the way the client resolves it:
+	//   * the map island label (PlayerMapItem::setName, libg 0x256490) for
+	//     npc_base (type 3) and npc_outpost (type 4) nodes is the WIRE node
+	//     string passed through StringTable::getString — this server sends the
+	//     regions.csv node name ("npc_base"/"npc_outpost"), which is not a TID,
+	//     so getString returns the key and the map literally labels the island
+	//     "npc_base"/"npc_outpost" (that string is in the log line already);
+	//   * every other surface (scout popup, battle header) shows the TID of the
+	//     npcs.csv row the tile's battle loads — NpcDataMessage's LevelFile
+	//     match plus its four hardcoded event-tile gid overrides — localized
+	//     through texts.csv: TID_MED_A_63 "Unsustainable", TID_RESOURCE_BASE
+	//     "Resource base". That localized string is the leading name here.
+	// Read-only — TryExploreRegion has already committed the explore when this
+	// runs.
 	private static void LogExploredRegionTiles(Regions region, int csvRow, long playerId)
 	{
 		int nodeCount = region.Nodes?.Length ?? 0;
@@ -381,7 +389,13 @@ internal sealed class PlayerMapState
 			if (tileIndex == pvpTile && string.Equals(nodeName, "npc_base", StringComparison.Ordinal))
 			{
 				long opponentId = PvpTargetStore.OpponentFor(playerId, tileIndex);
-				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> placed PvP base of {opponentId} '{PvpTargetStore.OpponentName(opponentId)}'");
+				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> '{PvpTargetStore.OpponentName(opponentId)}' " +
+					$"(placed PvP base of {opponentId}; map label and battle name are both the owner name)");
+				continue;
+			}
+			if (string.Equals(nodeName, "treasure", StringComparison.Ordinal))
+			{
+				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> '{ClientTexts.Get("TID_TREASURE_AREA")}' (TID_TREASURE_AREA)");
 				continue;
 			}
 			if (string.IsNullOrEmpty(levelFile))
@@ -392,13 +406,40 @@ internal sealed class PlayerMapState
 			int npcRow = NpcRowForLevelFile(levelFile, out Npcs npc);
 			if (npc != null)
 			{
-				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> '{npc.Name}' " +
-					$"(npcs row {npcRow}, gid {17000000 + npcRow}){EventOverrideNote(tileIndex)}");
+				// The outpost's resource is drawn as the tile's icon
+				// (LogicMapNode+0x44 subtype: 1 wood, 2 stone, 3 metal).
+				string resource = string.Equals(nodeName, "npc_outpost", StringComparison.Ordinal)
+					? OutpostResourceLabel(GetNodeSubtype(region, j, nodeName)) + "; "
+					: string.Empty;
+				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> '{ClientNameFor(npc)}' " +
+					$"({resource}{npc.TID}, npcs row {npcRow} '{npc.Name}', gid {17000000 + npcRow}){EventOverrideNote(tileIndex)}");
 			}
 			else
 			{
 				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> {levelFile} (no npcs.csv row)");
 			}
+		}
+	}
+
+	// The texts.csv English of the npcs row's TID — exactly what the client
+	// renders for that island. Rows whose TID is a literal non-TID (the
+	// tutorial 'factory'/'harbor' rows) fall back to the csv name.
+	private static string ClientNameFor(Npcs npc)
+	{
+		string text = ClientTexts.Get(npc?.TID);
+		return text.Length > 0 ? text : (npc?.Name ?? "?");
+	}
+
+	private static string OutpostResourceLabel(int subtype)
+	{
+		switch (subtype)
+		{
+			case 2:
+				return "stone";
+			case 3:
+				return "metal";
+			default:
+				return "wood";
 		}
 	}
 
@@ -434,8 +475,12 @@ internal sealed class PlayerMapState
 		}
 		DataTable npcs = CSVManager.Tables.DataTables[17];
 		int row = gid - 17000000;
-		string name = row >= 0 && row < npcs.Datas.Count ? ((Npcs)npcs.Datas[row]).Name : "?";
-		return $" [battle override -> gid {gid} '{name}']";
+		if (row >= 0 && row < npcs.Datas.Count)
+		{
+			Npcs npc = (Npcs)npcs.Datas[row];
+			return $" [battle override -> gid {gid} '{ClientNameFor(npc)}' ({npc.TID})]";
+		}
+		return $" [battle override -> gid {gid}]";
 	}
 
 	internal int GetExploredRegionCount()
