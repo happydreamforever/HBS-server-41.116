@@ -391,7 +391,21 @@ internal static class CoopMissionCatalog
 				int requiredBuildings = Math.Max(1, BaseCountByMission[missionId - 1] * 10);
 				configs.Add(new CoopMissionConfiguration(missionId, difficulty, requiredBuildings));
 			}
-			Logger.Write($"[Alliance] coop catalog: {configs.Count} operations, {coopNpcs.Count} unique power bases, {TotalTileCount} map tiles");
+			// Name the bases whose layout file is absent so a short gamefiles
+			// set is visible at startup instead of as blank tiles in-game.
+			List<string> missing = new List<string>();
+			foreach (Npcs npc in coopNpcs)
+			{
+				string levelFile = npc.LevelFile ?? "";
+				if (levelFile.Length > 0 && !File.Exists(Path.Combine("Gamefiles", levelFile)))
+				{
+					missing.Add(Path.GetFileName(levelFile));
+				}
+			}
+			string missingNote = missing.Count > 0
+				? $"; {missing.Count} layout file(s) absent, same-theme fallbacks serve them: {string.Join(", ", missing)}"
+				: "";
+			Logger.Write($"[Alliance] coop catalog: {configs.Count} operations, {coopNpcs.Count} unique power bases, {TotalTileCount} map tiles{missingNote}");
 		}
 		catch (Exception ex)
 		{
@@ -411,11 +425,74 @@ internal static class CoopMissionCatalog
 		try
 		{
 			string path = Path.Combine("Gamefiles", levelFile);
-			return File.Exists(path) ? File.ReadAllText(path) : "";
+			if (File.Exists(path))
+			{
+				return File.ReadAllText(path);
+			}
+			// The gamefiles set has no harbor_23..harbor_37, so the coop bases
+			// of operations 15-20 used to reach the client with an EMPTY level
+			// (invisible/unattackable tile on the operation map). Serve an
+			// existing layout of the same theme instead; when the real file is
+			// added later it wins automatically because the existence check
+			// above runs first.
+			string fallback = SameThemeFallback(levelFile);
+			if (string.IsNullOrEmpty(fallback))
+			{
+				Logger.Write("[Alliance] coop base has no level file and no same-theme fallback: " + levelFile);
+				return "";
+			}
+			Logger.WriteDebug("[Alliance] coop level file missing, serving same-theme fallback: " + levelFile + " -> " + fallback);
+			return File.ReadAllText(fallback);
 		}
 		catch (Exception ex)
 		{
 			Logger.WriteDebug("[Alliance] failed to read coop level file " + levelFile + ": " + ex.Message);
+			return "";
+		}
+	}
+
+	// Deterministic stand-in for a missing coop layout: an existing
+	// harbor_*.json / factory_*.json from the same folder, hashed from the
+	// requested name so the same base always serves the same stand-in (stable
+	// across restarts, like the rest of the catalog). Placeholder files
+	// (*_empty, *_dummy) are never picked.
+	private static string SameThemeFallback(string levelFile)
+	{
+		try
+		{
+			string dir = Path.Combine("Gamefiles", Path.GetDirectoryName(levelFile)?.Replace('\\', '/') ?? "");
+			if (!Directory.Exists(dir))
+			{
+				return "";
+			}
+			List<string> candidates = Directory.GetFiles(dir, "*.json").OrderBy((string f) => f, StringComparer.Ordinal).ToList();
+			string name = Path.GetFileName(levelFile);
+			int cut = name.IndexOf('_');
+			if (cut > 0)
+			{
+				string theme = name.Substring(0, cut + 1);
+				candidates.RemoveAll((string f) =>
+				{
+					string candidate = Path.GetFileName(f);
+					return !candidate.StartsWith(theme, StringComparison.Ordinal) ||
+						candidate.EndsWith("empty.json", StringComparison.Ordinal) ||
+						candidate.EndsWith("dummy.json", StringComparison.Ordinal);
+				});
+			}
+			if (candidates.Count == 0)
+			{
+				return "";
+			}
+			int hash = 0;
+			foreach (char c in name)
+			{
+				hash = hash * 31 + c;
+			}
+			return candidates[(int)((uint)hash % (uint)candidates.Count)];
+		}
+		catch (Exception ex)
+		{
+			Logger.WriteDebug("[Alliance] coop fallback lookup failed for " + levelFile + ": " + ex.Message);
 			return "";
 		}
 	}
