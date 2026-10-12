@@ -47,6 +47,8 @@ internal class AttackCoopBaseMessage : Message
 		}.Send();
 		CoopAttackStreamEntry entry = new CoopAttackStreamEntry
 		{
+			BaseId = coopBase.BaseId,
+			TileIndex = coopBase.TileIndex,
 			MissionId = alliance.CoopMission?.MissionId ?? -1,
 			AttackerAvatarID = avatar.UserID,
 			AttackerName = avatar.AvatarName ?? "",
@@ -54,8 +56,7 @@ internal class AttackCoopBaseMessage : Message
 			AttackerScore = avatar.m_vScore,
 			AttackerNumberOnePosCounter = avatar.NumberOnePosCounter
 		};
-		entry.SetSender(Device.Player);
-		ResourcesManager.SendAllianceStreamEntryToAllianceMembers(alliance.AllianceId, entry);
+		ResourcesManager.SendAvatarStreamEntryToAllianceMembers(alliance.AllianceId, entry);
 		new CoopBaseRealTimeStatusMessage(Device)
 		{
 			CoopBase = coopBase.ToRealTime()
@@ -80,8 +81,7 @@ internal class AttackCoopBaseMessage : Message
 				ReportCount = attackCount + sabotageCount,
 				NewItemsCount = 0
 			};
-			summaryEntry.SetSender(Device.Player);
-			ResourcesManager.SendAllianceStreamEntryToAllianceMembers(completedAlliance.AllianceId, summaryEntry);
+			ResourcesManager.SendAvatarStreamEntryToAllianceMembers(completedAlliance.AllianceId, summaryEntry);
 		}
 	}
 }

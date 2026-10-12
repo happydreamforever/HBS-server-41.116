@@ -53,8 +53,7 @@ internal class SabotageMessage : Message
 					ReportCount = attackCount + sabotageCount,
 					NewItemsCount = 0
 				};
-				summaryEntry.SetSender(Device.Player);
-				ResourcesManager.SendAllianceStreamEntryToAllianceMembers(completedAlliance.AllianceId, summaryEntry);
+				ResourcesManager.SendAvatarStreamEntryToAllianceMembers(completedAlliance.AllianceId, summaryEntry);
 			}
 		}
 		new SabotageCostMessage(Device).Send();

@@ -1,11 +1,22 @@
 using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using UCS.Helpers.List;
-using UCS.Logic.Clan.StreamEntry;
+using UCS.Logic.StreamEntry;
 
 namespace UCS.Logic.Clan.StreamEntry.Entries;
 
-public class CoopMissionSummaryStreamEntry : AllianceStreamEntry
+// Coop stream entries belong to the AvatarStreamEntry family and must ride
+// message 24412 (AvatarStreamEntryMessage), never 24312. libg
+// AllianceStreamEntryMessage::decode (24312, 0x323398) feeds the wire type to
+// StreamEntryFactory::createStreamEntryByType, which only constructs types
+// 2..6 and returns null for everything else - the decode then loads the
+// vtable from that null without a check, so a coop type in 24312 is an
+// instant SIGSEGV (the coop attack crash). AvatarStreamEntryMessage::decode
+// (24412, 0x324b74) reads [int entry type][int stream type], builds the entry
+// through AvatarStreamEntryFactory (which covers types 3..30, 60 and 99 -
+// type 30 allocates the 0x44-byte CoopAttackStreamEntry, type 99 the summary)
+// and skips unknown types instead of dereferencing them.
+internal class CoopMissionSummaryStreamEntry : AvatarStreamEntry
 {
 	public int MissionId;
 
@@ -23,20 +34,28 @@ public class CoopMissionSummaryStreamEntry : AllianceStreamEntry
 
 	public int NewItemsCount;
 
+	public CoopMissionSummaryStreamEntry()
+	{
+		StreamEntryType = 99;
+	}
+
+	// libg CoopMissionSummaryStreamEntry::decode (0x325501) reads the
+	// AvatarStreamEntry base and then EXACTLY six int32s - MissionId,
+	// Difficulty, VpsGained, TotalVps, AttackCount, SabotageCount (getters
+	// 0x32554b..0x325577). ReportCount/NewItemsCount are alliance-log state
+	// only; the client never reads a seventh int.
 	public override byte[] Encode
 	{
 		get
 		{
 			List<byte> list = new List<byte>();
-			list.AddRange(base.Encode);
+			EncodeBase(list);
 			list.AddInt(MissionId);
 			list.AddInt(Difficulty);
 			list.AddInt(VpsGained);
 			list.AddInt(TotalVps);
 			list.AddInt(AttackCount);
 			list.AddInt(SabotageCount);
-			list.AddInt(ReportCount);
-			list.AddInt(NewItemsCount);
 			return list.ToArray();
 		}
 	}
@@ -58,11 +77,6 @@ public class CoopMissionSummaryStreamEntry : AllianceStreamEntry
 		}
 	}
 
-	public CoopMissionSummaryStreamEntry()
-	{
-		StreamEntryType = 99;
-	}
-
 	public override void LoadFromJObject(JObject jobj)
 	{
 		base.LoadFromJObject(jobj);
@@ -77,8 +91,10 @@ public class CoopMissionSummaryStreamEntry : AllianceStreamEntry
 	}
 }
 
-public class CoopAttackStreamEntry : AllianceStreamEntry
+internal class CoopAttackStreamEntry : AvatarStreamEntry
 {
+	public int BaseId;
+
 	public int MissionId;
 
 	public long AttackerAvatarID;
@@ -91,18 +107,53 @@ public class CoopAttackStreamEntry : AllianceStreamEntry
 
 	public int AttackerNumberOnePosCounter;
 
+	public BattleReportData BattleReport = new BattleReportData();
+
+	public CoopAttackStreamEntry()
+	{
+		StreamEntryType = 30;
+		// Coop battles store no replay: the gate stays false so the client's
+		// optional AttackReplayId long is never expected on the wire.
+		BattleReport.HasReplay = false;
+	}
+
+	// BattleLogSideBarItem::getTileIndexForStreamEntry reads the battle
+	// report's first int for type 30 to group the attack under its base
+	// tile, so the report key IS the coop tile number.
+	public int TileIndex
+	{
+		get
+		{
+			return BattleReport.ReportKey;
+		}
+		set
+		{
+			BattleReport.ReportKey = value;
+		}
+	}
+
+	// libg CoopAttackStreamEntry::decode (0x3253ad) reads the
+	// BattleReportStreamEntry fields first - int tile index (+0x24), battle
+	// log JSON string (+0x10), major/build/content version ints
+	// (+0x18/+0x1c/+0x20), replay gate (+0x14) - and then the coop tail:
+	// int (+0x28, consumed by the battle-log popover alongside MissionId),
+	// int MissionId (+0x2c), int AttackerLevel (+0x30), int AttackerScore
+	// (+0x34), int NumberOnePosCounter (+0x38), string AttackerName (+0x3c),
+	// long AttackerAvatarID (+0x40, ungated).
 	public override byte[] Encode
 	{
 		get
 		{
 			List<byte> list = new List<byte>();
-			list.AddRange(base.Encode);
+			EncodeBase(list);
+			list.AddRange(BattleReport.Encode);
+			list.AddInt(BaseId);
 			list.AddInt(MissionId);
-			list.AddLong(AttackerAvatarID);
-			list.AddString(AttackerName ?? "");
 			list.AddInt(AttackerLevel);
 			list.AddInt(AttackerScore);
 			list.AddInt(AttackerNumberOnePosCounter);
+			list.AddString(AttackerName ?? "");
+			list.AddLong(AttackerAvatarID);
 			return list.ToArray();
 		}
 	}
@@ -112,29 +163,32 @@ public class CoopAttackStreamEntry : AllianceStreamEntry
 		get
 		{
 			JObject saveToJObject = base.SaveToJObject;
+			saveToJObject["BaseId"] = BaseId;
+			saveToJObject["TileIndex"] = TileIndex;
 			saveToJObject["MissionId"] = MissionId;
 			saveToJObject["AttackerAvatarID"] = AttackerAvatarID;
 			saveToJObject["AttackerName"] = AttackerName;
 			saveToJObject["AttackerLevel"] = AttackerLevel;
 			saveToJObject["AttackerScore"] = AttackerScore;
 			saveToJObject["AttackerNumberOnePosCounter"] = AttackerNumberOnePosCounter;
+			saveToJObject["BattleReport"] = BattleReport.SaveToJObject;
 			return saveToJObject;
 		}
-	}
-
-	public CoopAttackStreamEntry()
-	{
-		StreamEntryType = 30;
 	}
 
 	public override void LoadFromJObject(JObject jobj)
 	{
 		base.LoadFromJObject(jobj);
+		BaseId = jobj.Value<int>("BaseId");
+		TileIndex = jobj.Value<int>("TileIndex");
 		MissionId = jobj.Value<int>("MissionId");
 		AttackerAvatarID = jobj.Value<long>("AttackerAvatarID");
 		AttackerName = jobj.Value<string>("AttackerName") ?? "";
 		AttackerLevel = jobj.Value<int>("AttackerLevel");
 		AttackerScore = jobj.Value<int>("AttackerScore");
 		AttackerNumberOnePosCounter = jobj.Value<int>("AttackerNumberOnePosCounter");
+		BattleReport = new BattleReportData();
+		BattleReport.LoadFromJObject(jobj.Value<JObject>("BattleReport") ?? new JObject());
+		BattleReport.HasReplay = false;
 	}
 }

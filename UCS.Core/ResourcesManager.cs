@@ -258,6 +258,17 @@ internal class ResourcesManager : IDisposable
 		}
 	}
 
+	// AvatarStreamEntry-family entries (battle log, coop attacks/summaries)
+	// must ride 24412: the 24312 client decode only constructs entry types
+	// 2..6 and null-derefs anything else. Stream 0 is the battle log.
+	internal static void SendAvatarStreamEntryToAllianceMembers(long allianceId, UCS.Logic.StreamEntry.AvatarStreamEntry entry, int streamType = 0)
+	{
+		foreach (Level item in GetOnlineAllianceMembers(allianceId))
+		{
+			item.Client.SendAvatarStreamEntry(entry, streamType);
+		}
+	}
+
 	public static void SetGameObject(Level level, string json)
 	{
 		lock (GetPlayerLock(level.Avatar.UserID))
