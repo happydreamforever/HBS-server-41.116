@@ -179,25 +179,46 @@ public class CoopMissionState
 
 	[JsonIgnore]
 	public int RemainingSecs => Math.Max(0, EndTime - (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+
+	// The client does NOT read the 24166 "difficulty" field as a difficulty:
+	// libg CoopMapScreen::createMission stores it at MessageManager+0x8c and
+	// uses it as the 0-BASED OPERATION INDEX selecting cluster "a<index+1>"
+	// on the combined operation map (sc/map.sc export "coopbackground").
+	// Sending the old 0..4 tier pointed an active mission at the wrong
+	// cluster - mission 22 (6 bases) landed on a5 "Pencilneck" (3 tiles) and
+	// the 4th tile lookup "a5_4" dereferenced null (the coop-button SIGSEGV).
+	// Derived from MissionId so alliance saves written before the fix heal
+	// on the wire without a migration.
+	[JsonIgnore]
+	public int AreaIndex => MissionId > 0 ? MissionId - 1 : 0;
 }
 
 internal static class CoopMissionCatalog
 {
 	private static readonly object _lock = new object();
 
-	// Per-operation attackable tile counts. Groups follow the live map (2/3/4/5/6)
-	// and the last four ops are 6 each so all 24 operations total 104 tiles.
+	// Per-operation attackable tile counts = the tile count of the matching
+	// "a<mission>" cluster on the client's combined operation map. The
+	// client's CoopMapScreen enumerates areas 1..23 only (NUM_OPERATIONS =
+	// 23), so the table holds 23 entries even though texts.csv carries 24
+	// operation names. a5 (Pencilneck) has 3 tiles - proven by the crash the
+	// old table caused - and the live map's 2/3/4/5 ladder pins ops 1..16.
+	// Over-counting CRASHES the client (each wire base resolves tile
+	// "a<area+1>_<n>" and a miss dereferences null), under-counting only
+	// leaves a decorative tile unrendered, so the tail stays at the safe
+	// floor of 6 per operation until the real per-cluster counts are
+	// confirmed.
 	private static readonly int[] BaseCountByMission =
 	{
 		2, 2, 2, 2,
 		3, 3, 3, 3,
 		4, 4, 4, 4,
 		5, 5, 5, 5,
-		6, 6, 6, 6,
-		6, 6, 6, 6
+		6, 6, 6, 6, 6, 6, 6
 	};
 
-	// 5-player Task Force intel costs from the live operation table.
+	// 5-player Task Force intel costs from the live operation table (the
+	// 24th entry is unreachable: the client map has 23 clusters).
 	private static readonly int[] IntelCostByMission =
 	{
 		8, 11, 14, 18,
@@ -254,6 +275,18 @@ internal static class CoopMissionCatalog
 			return 0;
 		}
 		return IntelCostByMission[missionId - 1];
+	}
+
+	// Tile count of the operation's map cluster; 0 = unknown operation. A
+	// pure table lookup on purpose: the 24166 encoder calls it to cap the
+	// wire base list without touching the CSV-backed catalog state.
+	public static int GetBaseCount(int missionId)
+	{
+		if (missionId < 1 || missionId > BaseCountByMission.Length)
+		{
+			return 0;
+		}
+		return BaseCountByMission[missionId - 1];
 	}
 
 	public static List<CoopBase> CreateBases()
@@ -387,6 +420,10 @@ internal static class CoopMissionCatalog
 			}
 			for (int missionId = 1; missionId <= BaseCountByMission.Length; missionId++)
 			{
+				// 24165 config difficulty is a different field from the 24166
+				// one: the operation-select screen attaches it to each button
+				// as a plain UI value (libg reads config+4 separately from the
+				// map area index), so it keeps the 0..4 tier ladder.
 				int difficulty = Math.Min(4, (missionId - 1) / 4);
 				int requiredBuildings = Math.Max(1, BaseCountByMission[missionId - 1] * 10);
 				configs.Add(new CoopMissionConfiguration(missionId, difficulty, requiredBuildings));

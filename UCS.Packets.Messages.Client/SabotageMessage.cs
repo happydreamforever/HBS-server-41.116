@@ -45,7 +45,7 @@ internal class SabotageMessage : Message
 				CoopMissionSummaryStreamEntry summaryEntry = new CoopMissionSummaryStreamEntry
 				{
 					MissionId = completedAlliance.CoopMission.MissionId,
-					Difficulty = completedAlliance.CoopMission.Difficulty,
+					Difficulty = completedAlliance.CoopMission.AreaIndex,
 					VpsGained = attackCount * 10 + sabotageCount * 5,
 					TotalVps = completedAlliance.Score + attackCount * 10 + sabotageCount * 5,
 					AttackCount = attackCount,

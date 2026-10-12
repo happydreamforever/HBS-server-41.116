@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using UCS.Helpers.List;
 using UCS.Logic.Clan;
@@ -33,13 +34,26 @@ internal class CoopMissionDataMessage : Message
 		Data.AddInt(mission.StartTime);
 		Data.AddInt(mission.State);
 		Data.AddInt(mission.EndTime);
-		Data.AddInt(mission.Difficulty);
+		// The client uses this field as the 0-based operation/cluster index
+		// on its map (AreaIndex heals alliance saves that still hold the old
+		// 0..4 tier value and crashed the coop screen).
+		Data.AddInt(mission.AreaIndex);
 		Data.AddInt(mission.IntelCost);
-		Data.AddInt(mission.Bases?.Count ?? 0);
+		// One CoopMapItem is created per wire base, named a<area+1>_<n>:
+		// more bases than the operation's cluster has tiles makes the client
+		// dereference the missing clip, so the wire list is capped at the
+		// catalog count (this also heals alliances saved with a longer list).
+		int baseCount = Math.Min(mission.Bases?.Count ?? 0, CoopMissionCatalog.GetBaseCount(mission.MissionId));
+		Data.AddInt(baseCount);
 		if (mission.Bases != null)
 		{
+			int sent = 0;
 			foreach (CoopBase coopBase in mission.Bases)
 			{
+				if (sent >= baseCount)
+				{
+					break;
+				}
 				if (coopBase == null)
 				{
 					continue;
@@ -49,6 +63,7 @@ internal class CoopMissionDataMessage : Message
 					coopBase.LevelJson = CoopMissionCatalog.GetLevelJson(coopBase);
 				}
 				Data.AddRange(coopBase.Encode);
+				sent++;
 			}
 		}
 		Data.AddInt(mission.RemainingSecs);

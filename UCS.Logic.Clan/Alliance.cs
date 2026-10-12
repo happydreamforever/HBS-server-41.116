@@ -402,7 +402,10 @@ public static class AllianceManager
 			alliance.CoopMission.StartTime = now;
 			alliance.CoopMission.State = 1;
 			alliance.CoopMission.EndTime = now + 86400;
-			alliance.CoopMission.Difficulty = config.Difficulty;
+			// Stored so the summary stream entry matches the wire; the client
+			// reads this as the 0-based operation/cluster index, not as a
+			// tier - see CoopMissionState.AreaIndex.
+			alliance.CoopMission.Difficulty = config.MissionId - 1;
 			alliance.CoopMission.IntelCost = CoopMissionCatalog.GetIntelCost(config.MissionId);
 			alliance.CoopMission.StartedMissions = 1;
 			alliance.CoopMission.LastStartedMissionId = config.MissionId;

@@ -302,4 +302,39 @@ Check((int)rejson["buildings"][1]["l2x"]! == 12, "reloaded home still has the sy
     Check(placedAgain == 10, "walls can be re-placed after clearing");
 }
 
+// Coop operation catalog: the client renders cluster a<area+1> of its 23-cluster
+// operation map and creates one map item per wire base named a<area+1>_<n>, so
+// the catalog must cover exactly the 23 clusters and never over-count a
+// cluster's tiles (over-count = missing-clip null deref = the coop crash).
+{
+    var catalog = Type("UCS.Logic.Clan.CoopMissionCatalog");
+    var getCount = catalog.GetMethod("GetBaseCount", flags)!;
+    int missionCount = (int)catalog.GetProperty("MissionCount", flags)!.GetValue(null)!;
+    Check(missionCount == 23, $"catalog covers the client's 23 map clusters (got {missionCount})");
+    Check((int)getCount.Invoke(null, new object[] { 5 })! == 3,
+        "operation 5 (Pencilneck, cluster a5) serves 3 tiles - the crash-verified anchor");
+    Check((int)getCount.Invoke(null, new object[] { 0 })! == 0 && (int)getCount.Invoke(null, new object[] { 24 })! == 0,
+        "out-of-range operations report 0 bases instead of indexing past the table");
+    int total = 0, prev = 0;
+    bool ladder = true;
+    for (int m = 1; m <= missionCount; m++)
+    {
+        int n = (int)getCount.Invoke(null, new object[] { m })!;
+        total += n;
+        ladder &= n >= prev && n >= 2 && n <= 6;
+        prev = n;
+    }
+    Check(total == 98, $"tile counts total 98 across 23 operations (got {total})");
+    Check(ladder, "tile counts climb the 2..6 ladder monotonically");
+
+    var stateType = Type("UCS.Logic.Clan.CoopMissionState");
+    var state = Activator.CreateInstance(stateType);
+    stateType.GetField("MissionId", flags).SetValue(state, 22);
+    Check((int)stateType.GetProperty("AreaIndex", flags)!.GetValue(state)! == 21,
+        "24166 difficulty field = missionId-1 (cluster a22 for Massive Attack, not the old tier 4)");
+    stateType.GetField("MissionId", flags).SetValue(state, -1);
+    Check((int)stateType.GetProperty("AreaIndex", flags)!.GetValue(state)! == 0,
+        "area index stays 0 for the no-mission sentinel");
+}
+
 Console.WriteLine($"LayoutCommands.Tests: {checks} checks passed");
