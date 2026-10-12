@@ -84,15 +84,27 @@ ResourceGrantTest on login) back inside its next ExecuteCommandsMessage; the
 server skips it harmlessly. And `Unknown command, type "/help"...` is the
 console admin loop (ParserThread) — before this branch it knew no `wall`.
 
-## Alternative paths (documented, not implemented)
+## Alternative paths
 
+- **Shop route — IMPLEMENTED on the client branch** (`fix/homebase-wall` @
+  52fc864): three client-CSV edits make the shop offer the wall, no libg
+  change. (1) `building_classes.csv` Wall row `CanBuy` false→true (the same
+  flip the parked `building_classes(all_buildings).csv` ships); (2) the
+  buildings.csv Wall row gets its retail strings, which already sit in
+  texts.csv — `TID_BUILDING_WALL` ("Barbed Wire"/铁丝网, texts.csv:5065),
+  `TID_WALL_INFO` (full description, texts.csv:2931), `TID_WALL` (texts.csv
+  :2930); (3) `townhall_levels.csv` gains a `Wall` build-count column
+  (0,0,99,… — unlock HQ3 to match the row's TownHallLevel=3, cap 99 as in the
+  all_buildings variant). The shop reads the count column for per-HQ
+  availability, which is why the Wall had to be absent from every shop: no
+  class CanBuy, no TID, no count column. Server side needs nothing —
+  `BuyBuildingCommand` does no limit validation and already writes lvl-0
+  wall entries, and `useCustomPatch=false` so the fingerprint mismatch from
+  editing client CSVs is never checked. The wall builds instantly
+  (BuildTime 0 → clamped to 1s) and is free (BuildCost 0).
 - **Offline save edit**: stop the server, append
   `{"data":1000019,"lvl":0,"x":..,"y":..}` to `Saves/level/<id>.json`
   `buildings` (l-keys optional — the next layout save adds them).
-- **Shop route** (client-only experiment): flip `CanBuy` to `true` on the
-  `Wall` row of the client `app-assets/csv/building_classes.csv` and give the
-  Wall row a TID; the Defense tab may then offer it. Untested — the Wall row
-  of buildings.csv carries no TID/InfoTID, which is why this is speculative.
 - **`/place <x> <y> 1000019`** already worked before this branch (one wall
   per call, no occupied-tile check).
 
