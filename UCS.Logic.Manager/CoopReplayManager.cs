@@ -24,10 +24,12 @@ namespace UCS.Logic.Manager;
 //     the same way HammermanLiveDefence.Capture does for the defence waves;
 //   - broadcast: the type-30 CoopAttackStreamEntry itself (24412, Battle Log
 //     stream 0) with the replay id attached to its BattleReport tail - the
-//     exact gate the View battle button reads. The watch request the enabled
-//     button sends is 14366 CoopBattleReplayMessage; the 24114 reply is the
-//     same generic-viewer replay data message the ActivityReplay harness
-//     live-proved end-to-end for 14114;
+//     exact gate the View battle button reads. Live taps of the enabled
+//     button send 14114 HomeBattleReplayMessage (the generic battle-log
+//     watch flow, TryLoadReplay below); the 14366 CoopBattleReplayMessage
+//     handler stays for the coop-map watch path. Both are answered with the
+//     same 24114 replay-data message the ActivityReplay harness live-proved
+//     end-to-end;
 //   - payload: the replay JSON shape of Config/activity_replay*.json
 //     ({level, attacker, defender, cmd[], base_level, end_tick, seed, ...}),
 //     where cmd entries are {ct, c:{base:{t}, d, i?, x, y}} for exactly the
@@ -44,6 +46,16 @@ internal static class CoopReplayManager
 	private const int MaxPendingEntriesPerMember = 10;
 	private const int ExtraSpellDefault = 26000016;
 
+	// The replay's base_level must name an island asset, never the coop
+	// generator json ("level/generate/harbor_*.json"): the client's replay
+	// loader (GameMode::updateLoading after 24114) reads base_level into a
+	// fresh LogicClientHome, and a generate-base path there hard-crashed the
+	// client on replay entry - live-bisected by swapping ONLY this string
+	// into the known-good fixture json. The attacker is always a player on
+	// the standard island, whose buildings the replay's attacker/level
+	// blocks already carry, so the fixture's own asset is the right value.
+	private const string PlayerBaseLevelFile = "layout/playerbase.level";
+
 	private static readonly object Lock = new object();
 
 	private static string StorePath => "Saves/coop_replays.json";
@@ -55,7 +67,6 @@ internal static class CoopReplayManager
 		public int BaseId;
 		public int TileIndex;
 		public string BaseName = "";
-		public string LevelFile = "";
 		public string LevelJson = "";
 		public JObject AttackerJson;
 		public int AttackerScore;
@@ -84,7 +95,6 @@ internal static class CoopReplayManager
 			BaseId = coopBase.BaseId,
 			TileIndex = coopBase.TileIndex,
 			BaseName = coopBase.Name ?? "",
-			LevelFile = string.IsNullOrEmpty(coopBase.LevelFile) ? "level/generate/harbor_empty.json" : coopBase.LevelFile,
 			LevelJson = levelJson ?? "",
 			AttackerJson = BuildAttackerJson(avatar, device.Player.homeBaseManager?.jsonObject?["buildings"] as JArray),
 			AttackerScore = avatar.m_vScore,
@@ -235,7 +245,7 @@ internal static class CoopReplayManager
 		int seed = levelSource.Value<int?>("seed") ?? 0;
 		JObject replay = new JObject
 		{
-			["base_level"] = recording.LevelFile,
+			["base_level"] = PlayerBaseLevelFile,
 			["vp"] = recording.AttackerScore,
 			["er"] = false,
 			["gear"] = false,
@@ -330,10 +340,11 @@ internal static class CoopReplayManager
 	// BattleReport tail (BattleLogPopover::isReplayEnabled 0x229ea8): the
 	// wire's [bool hasReplay][long replayId] pair fills AttackReplayId
 	// (+0x14), and a zero id is exactly the disabled "View battle not
-	// available" state. Tapping the enabled button sends 14366
-	// CoopBattleReplayMessage with that id (NOT 14114 - the sidebar marks coop
-	// entries with its own flag and the popover branches on it), which the
-	// server answers through the same 24114 replay-data path as 14114.
+	// available" state. Live taps of the enabled button send 14114
+	// HomeBattleReplayMessage with that id (the generic battle-log watch
+	// flow - the sidebar's coop marking does not redirect the request), which
+	// the server answers through the 24114 replay-data path; the 14366
+	// CoopBattleReplayMessage handler covers the coop-map watch path.
 	// Field1..3 are the client-version ints isReplayEnabled also checks
 	// (major must be 30, content must equal the client's own).
 	internal static CoopAttackStreamEntry BuildLogEntry(Recording recording, Device device, long replayId, bool won)

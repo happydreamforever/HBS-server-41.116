@@ -557,7 +557,7 @@ object recording = RuntimeHelpers.GetUninitializedObject(recordingType);
 foreach (var (name, value) in new (string, object)[]
 {
     ("AllianceId", 1L), ("MissionId", 22), ("BaseId", 3), ("TileIndex", 4), ("BaseName", "Power Cell"),
-    ("LevelFile", "level/generate/harbor_3.json"), ("AttackerScore", 4321), ("AttackerTownHall", 61), ("LastSubTick", 900),
+    ("AttackerScore", 4321), ("AttackerTownHall", 61), ("LastSubTick", 900),
 })
     recordingType.GetField(name, flags)!.SetValue(recording, value);
 recordingType.GetField("LevelJson", flags)!.SetValue(recording,
@@ -569,7 +569,11 @@ recorded.Add(spell);
 recordingType.GetField("Commands", flags)!.SetValue(recording, recorded);
 
 var replay = (JObject)Invoke("BuildReplayJson", recording)!;
-Check((string)replay["base_level"]! == "level/generate/harbor_3.json", "replay names the coop level file");
+// base_level must be the island asset, never the coop generator json: the
+// client's replay loader feeds it to a fresh LogicClientHome, and the
+// generate-base path was live-bisected as the hard crash on replay entry.
+Check((string)replay["base_level"]! == "layout/playerbase.level",
+    "replay base_level is the island asset (a generate-base path crashed the client)");
 Check((int)replay["level"]!["match_type"]! == 1 && (int)replay["level"]!["extraSpell"]! == 26000016 && (int)replay["level"]!["seed"]! == 42,
     "level block carries the fixture constants (match_type 1, extraSpell, level seed)");
 Check(((JArray)replay["level"]!["buildings"]!).Count == 1, "level buildings carried over from the coop base json");
@@ -603,7 +607,7 @@ Invoke("StoreReplay", store, recording, 123456789L, replay);
 Invoke("SaveStore", store);
 var tryLoad = crm.GetMethod("TryLoadReplay", flags)!;
 var loadArgs = new object[] { 123456789L, null };
-Check((bool)tryLoad.Invoke(null, loadArgs)! && (string)JObject.Parse((string)loadArgs[1]!)["base_level"]! == "level/generate/harbor_3.json",
+Check((bool)tryLoad.Invoke(null, loadArgs)! && (string)JObject.Parse((string)loadArgs[1]!)["base_level"]! == "layout/playerbase.level",
     "stored replay serves back through TryLoadReplay (the Watch path)");
 loadArgs = new object[] { 999L, null };
 Check(!(bool)tryLoad.Invoke(null, loadArgs)! && loadArgs[1] == null, "unknown replay id reports a miss, not a crash");

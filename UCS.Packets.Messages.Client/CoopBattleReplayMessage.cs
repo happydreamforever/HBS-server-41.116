@@ -6,15 +6,15 @@ using UCS.Packets.Messages.Server;
 
 namespace UCS.Packets.Messages.Client;
 
-// 14366 CoopBattleReplayMessage: what the client sends when a member taps a
-// working "View battle" on a coop attack entry in the battle log.
-// BattleLogPopover::buttonClicked (0x229a64) dispatches on the popover's coop
-// flag: type-11 entries send 14114 HomeBattleReplayMessage, but type-30
-// CoopAttack entries (popover flag [0xf4] != 0, set from the sidebar item's
-// coop byte) build THIS message and hand it the entry's AttackReplayId - the
-// gated long the BattleReport tail carries. The gate that enables the button
-// at all (BattleLogPopover::isReplayEnabled 0x229ea8) is
-// isBattleReportElement && getAttackReplayId() != 0 && majorVersion == 30 &&
+// 14366 CoopBattleReplayMessage: the coop watch request. Live taps of a coop
+// attack entry's "View battle" in the battle log actually send 14114
+// HomeBattleReplayMessage (observed on the wire with the entry's replay id),
+// which HomeBattleReplayMessage resolves through CoopReplayManager first;
+// this handler covers the coop-map watch path that builds THIS message
+// (base + LogicLong) with the entry's AttackReplayId - the gated long the
+// BattleReport tail carries. The gate that enables the button at all
+// (BattleLogPopover::isReplayEnabled 0x229ea8) is isBattleReportElement &&
+// getAttackReplayId() != 0 && majorVersion == 30 &&
 // contentVersion == GameMain+0xc8, plus MessageManager+0x94 (the 24166
 // trailing int) >= 1 - a current mission must exist.
 // The reply is the same 24114 HomeBattleReplayDataMessage the 14114 path
