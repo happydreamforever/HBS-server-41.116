@@ -343,4 +343,71 @@ Check((int)rejson["buildings"][1]["l2x"]! == 12, "reloaded home still has the sy
         "wire attacker name is a null string (length -1), not an empty one - the 'Base under attack!' tap lock");
 }
 
+// Coop sabotage - the dead battlefield button. The client gates the button on
+// MessageManager+0x84 (intel) >= +0x90 (cost), and +0x90 is fed ONLY by 24377
+// (the ctor leaves it garbage), so 24377 must encode the real escalating cost
+// and be pushed proactively. 24314 carries one int where <= 5 toasts a failure
+// and >= 6 clears the sabotage-pending flag - the empty-blob body the old
+// encoder produced read as a garbage failure AND permanently jammed the button
+// after one click. The effect command (24111 wrapping command 9) must carry
+// the coop tile index as its first int or the client's makeSabotage drops it.
+{
+    var resultType = Type("UCS.Logic.Clan.CoopSabotageResult");
+    Check((int)resultType.GetField("Success", flags)!.GetValue(null)! == 6,
+        "24314 success code is 6 (client takes the success branch on any value >= 6)");
+    Check((int)resultType.GetField("NotEnoughIntel", flags)!.GetValue(null)! == 0
+        && (int)resultType.GetField("NoPermission", flags)!.GetValue(null)! == 3
+        && (int)resultType.GetField("NothingLeft", flags)!.GetValue(null)! == 5,
+        "24314 failure codes stay inside the client's 0..5 toast range");
+
+    var catalog2 = Type("UCS.Logic.Clan.CoopMissionCatalog");
+    var getCost = catalog2.GetMethod("GetSabotageCost", flags)!;
+    Check((int)getCost.Invoke(null, new object[] { null })! == 2,
+        "sabotage costs 2 intel with no operation running (a real value, never the ctor garbage the gate compared against)");
+    var state2 = Activator.CreateInstance(Type("UCS.Logic.Clan.CoopMissionState"));
+    var stateFieldBases = Type("UCS.Logic.Clan.CoopMissionState").GetField("Bases", flags)!;
+    var baseType2 = Type("UCS.Logic.Clan.CoopBase");
+    var bA = Activator.CreateInstance(baseType2);
+    var bB = Activator.CreateInstance(baseType2);
+    foreach (object b in new object[] { bA, bB })
+    {
+        ((System.Collections.IList)stateFieldBases.GetValue(state2)!).Add(b);
+    }
+    Check((int)getCost.Invoke(null, new object[] { state2 })! == 2,
+        "first sabotage of a fresh operation costs 2 intel");
+    baseType2.GetProperty("SabotageCount", flags)!.SetValue(bA, 1);
+    Check((int)getCost.Invoke(null, new object[] { state2 })! == 3,
+        "second sabotage costs 3 - escalation counts every sabotage in the operation (TID_POPUP_COOP_SABOTAGE)");
+    baseType2.GetProperty("SabotageCount", flags)!.SetValue(bB, 2);
+    Check((int)getCost.Invoke(null, new object[] { state2 })! == 5,
+        "cost = 2 + op-wide sabotage count across bases (2 + 1 + 2 = 5), not per-base");
+
+    const BindingFlags ctorFlags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+    var costMsgType = Type("UCS.Packets.Messages.Server.SabotageCostMessage");
+    object costMsg = costMsgType.GetConstructors(ctorFlags)[0].Invoke(new object[] { device });
+    costMsgType.GetField("SabotageCost", flags).SetValue(costMsg, 7);
+    Call(costMsg, "Encode");
+    var costData = (List<byte>)costMsgType.GetField("Data", flags).GetValue(costMsg)!;
+    Check(costData.Count == 4 && costData[0] == 0 && costData[1] == 0 && costData[2] == 0 && costData[3] == 7,
+        "24377 encodes exactly one int32 - the real cost, not the empty test_values blob");
+
+    var resultMsgType = Type("UCS.Packets.Messages.Server.SabotageResultMessage");
+    object resultMsg = resultMsgType.GetConstructors(ctorFlags)[0].Invoke(new object[] { device });
+    Call(resultMsg, "Encode");
+    var resultData = (List<byte>)resultMsgType.GetField("Data", flags).GetValue(resultMsg)!;
+    Check(resultData.Count == 4 && resultData[0] == 0 && resultData[1] == 0 && resultData[2] == 0 && resultData[3] == 6,
+        "24314 default-encodes a single success int (6) and no longer side-effect-sends the effect command from Encode");
+
+    var sabotageCommandType = Type("UCS.Packets.Commands.Server.SabotageCommand");
+    object cmd = sabotageCommandType.GetConstructors(ctorFlags).First((ConstructorInfo c) => c.GetParameters().Length == 1).Invoke(new object[] { device });
+    Check((int)sabotageCommandType.GetField("Identifier", flags).GetValue(cmd)! == 9,
+        "sabotage effect command keeps identifier 9 (LogicCommandManager::createCommand case 9 = LogicSabotageCommand)");
+    sabotageCommandType.GetField("DataId", flags).SetValue(cmd, 3);
+    sabotageCommandType.GetField("UnknownInt", flags).SetValue(cmd, 5);
+    Call(cmd, "Encode");
+    var cmdData = (List<byte>)sabotageCommandType.GetField("Data", flags).GetValue(cmd)!;
+    Check(cmdData.Count == 12 && cmdData[3] == 3 && cmdData[7] == 5 && cmdData[11] == 0,
+        "command 9 wire = [tile index][seed][sub-tick] - the tile index the client matches against the viewed level");
+}
+
 Console.WriteLine($"LayoutCommands.Tests: {checks} checks passed");

@@ -224,6 +224,9 @@ internal class Authentication : Message
 			new AllianceStreamMessage(Device).Send();
 			new MegabaseEventInfoMessage(Device).Send();
 			new IntelMessage(Device).Send();
+			// Without 24377 the client's sabotage-cost slot holds ctor garbage
+			// and the coop sabotage button never opens the confirm popup.
+			SabotageCostMessage.SendCurrent(Device);
 			new MaintenanceInboundMessage(Device)
 			{
 				SecondsUntilMaintenance = 259200

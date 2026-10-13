@@ -43,5 +43,8 @@ internal class ScoutCoopBaseMessage : Message
 		{
 			CoopBase = coopBase
 		}.Send();
+		// The sabotage button lives on this battlefield's HUD; its gate needs
+		// the current cost (MessageManager+0x90) fresh for the viewed op.
+		SabotageCostMessage.SendCurrent(Device);
 	}
 }

@@ -7,8 +7,6 @@
   ],
   "CanCreateAllianceResponseMessage_test": [],
   "CoopMissionDataMessage_test": [],
-  "SabotageCostMessage_test": [],
-  "SabotageResultMessage_test": [],
   "MegabaseEventInfoMessage_test": [],
   "NpcDataMessage_end": [],
   "HomeBattleReplayDataMessage_end": [],

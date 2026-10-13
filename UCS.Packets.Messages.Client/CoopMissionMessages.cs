@@ -57,6 +57,9 @@ internal class StartCoopMissionMessage : Message
 			{
 				Alliance = updated
 			}.Send();
+			// Op start resets the sabotage escalation to the base cost; push
+			// it so the button gate doesn't hold the previous op's cost.
+			SabotageCostMessage.SendCurrent(member.Client);
 		}
 	}
 }

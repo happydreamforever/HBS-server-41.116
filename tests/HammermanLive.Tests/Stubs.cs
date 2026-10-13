@@ -156,6 +156,13 @@ namespace UCS.Core.Network
 namespace UCS.Packets.Messages.Server
 {
     internal class IntelMessage : Message { internal IntelMessage(Device d) : base(d) { Identifier = 24352; } }
+    // Real 24377 pushes the escalating sabotage cost; the stub only satisfies
+    // GoHomeMessage's proactive send.
+    internal class SabotageCostMessage : Message
+    {
+        internal static void SendCurrent(Device d) { UCS.Core.Network.Processor.Send(new SabotageCostMessage(d)); }
+        internal SabotageCostMessage(Device d) : base(d) { Identifier = 24377; }
+    }
     internal class HomeBattleReplayFailedMessage : Message { internal int Reason; internal HomeBattleReplayFailedMessage(Device d) : base(d) { Identifier = 24116; } }
     internal class OwnHomeDataMessage : Message { internal OwnHomeDataMessage(Device d) : base(d) { Identifier = 24101; } }
     internal class AvatarStreamMessage : Message { internal AvatarStreamMessage(Device d) : base(d) { } }

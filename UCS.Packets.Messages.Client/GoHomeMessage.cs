@@ -68,7 +68,13 @@ internal class GoHomeMessage : Message
 		}
 
 		new OwnHomeDataMessage(Device).Send();
-		if (confirmed) new IntelMessage(Device).Send();
+		if (confirmed)
+		{
+			new IntelMessage(Device).Send();
+			// Re-sync the escalating sabotage cost whenever intel is re-synced;
+			// a stale cost re-jams the coop sabotage button's gate.
+			SabotageCostMessage.SendCurrent(Device);
+		}
 		if (settledAttack)
 		{
 			new AvatarStreamMessage(Device).Send();

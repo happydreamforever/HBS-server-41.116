@@ -490,14 +490,60 @@ public static class AllianceManager
 		}
 	}
 
-	public static bool TryRegisterCoopSabotage(long allianceId, int baseIndex, out Alliance alliance, out CoopBase coopBase)
+	// Validates and applies one sabotage against the authoritative roster and
+	// mission state, returning a CoopSabotageResult for 24314. The old
+	// bool version applied damage unconditionally with no role/intel check,
+	// so the client's own gates (leader/co-leader/officer, intel >= cost)
+	// were the only enforcement - and they run against values this server
+	// feeds, which must agree with the checks below.
+	public static int TryRegisterCoopSabotage(long allianceId, long avatarId, int baseIndex, out Alliance alliance, out CoopBase coopBase)
 	{
 		lock (_lock)
 		{
-			if (!TryGetCoopBase(allianceId, baseIndex, out alliance, out coopBase))
+			EnsureLoaded();
+			alliance = null;
+			coopBase = null;
+			if (_alliances == null || !_alliances.TryGetValue(allianceId, out alliance))
 			{
-				return false;
+				return CoopSabotageResult.NoLongerInAlliance;
 			}
+			AllianceMember member = alliance.GetMember(avatarId);
+			if (member == null)
+			{
+				return CoopSabotageResult.NoLongerInAlliance;
+			}
+			// Mirrors the client gate (AllianceManager::
+			// isPlayerAllianceLeaderCoLeaderOrOfficer): roles 2/3/4 only.
+			if (member.Role < 2)
+			{
+				return CoopSabotageResult.NoPermission;
+			}
+			CoopMissionState mission = alliance.CoopMission;
+			int now = (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+			if (mission == null || mission.Bases == null || mission.Bases.Count == 0 || (mission.State == 1 && mission.EndTime <= now))
+			{
+				return CoopSabotageResult.BaseTimeOver;
+			}
+			int resolved = CoopMissionCatalog.ResolveBaseIndex(mission.Bases, baseIndex);
+			if (resolved < 0)
+			{
+				return CoopSabotageResult.NothingLeft;
+			}
+			coopBase = mission.Bases[resolved];
+			if (string.IsNullOrEmpty(coopBase.LevelJson))
+			{
+				coopBase.LevelJson = CoopMissionCatalog.GetLevelJson(coopBase);
+			}
+			if (coopBase.State == 2 || coopBase.RemainingDefenses <= 0)
+			{
+				return CoopSabotageResult.NothingLeft;
+			}
+			int cost = CoopMissionCatalog.GetSabotageCost(mission);
+			if (alliance.Intel < cost)
+			{
+				return CoopSabotageResult.NotEnoughIntel;
+			}
+			alliance.Intel = Math.Max(0, alliance.Intel - cost);
 			coopBase.SabotageCount++;
 			coopBase.State = 1;
 			coopBase.RemainingDefenses = Math.Max(0, coopBase.RemainingDefenses - 1);
@@ -507,10 +553,10 @@ public static class AllianceManager
 			{
 				coopBase.State = 2;
 			}
-			alliance.CoopMission.StartedMissions = Math.Max(alliance.CoopMission.StartedMissions, 1);
-			alliance.CoopMission.State = coopBase.State == 2 ? 2 : 1;
+			mission.StartedMissions = Math.Max(mission.StartedMissions, 1);
+			mission.State = coopBase.State == 2 ? 2 : 1;
 			Save();
-			return true;
+			return CoopSabotageResult.Success;
 		}
 	}
 

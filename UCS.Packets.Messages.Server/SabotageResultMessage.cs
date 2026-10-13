@@ -1,13 +1,17 @@
-using System.IO;
-using Newtonsoft.Json.Linq;
-using UCS.Core.Network;
-using UCS.Logic.Manager;
-using UCS.Packets.Commands.Server;
+using UCS.Helpers.List;
+using UCS.Logic.Clan;
 
 namespace UCS.Packets.Messages.Server;
 
+// 24314 SabotageResultMessage: a single int32, CoopSabotageResult. 0..5 makes
+// the client toast the matching failure reason; >= 6 clears the
+// sabotage-pending flag (HUD+0x20c). The sabotage effect command (24111
+// wrapping command 9) is now sent by SabotageMessage.Process on success, not
+// as an Encode() side effect here.
 internal class SabotageResultMessage : Message
 {
+	internal int Result = CoopSabotageResult.Success;
+
 	public SabotageResultMessage(Device client)
 		: base(client)
 	{
@@ -16,15 +20,6 @@ internal class SabotageResultMessage : Message
 
 	internal override void Encode()
 	{
-		JObject jObject = JObject.Parse(File.ReadAllText("Config/test_values.json"));
-		Data.AddRange(TestValueManager.ReadJToken(jObject["SabotageResultMessage_test"]));
-		new AvailableServerCommandMessage(Device)
-		{
-			server_command = new SabotageCommand(Device)
-			{
-				DataId = 1000022,
-				UnknownInt = 0
-			}
-		}.Send();
+		Data.AddInt(Result);
 	}
 }

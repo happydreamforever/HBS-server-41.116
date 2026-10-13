@@ -199,6 +199,23 @@ public class CoopMissionState
 	public int AreaIndex => MissionId > 0 ? MissionId - 1 : 0;
 }
 
+// Result codes carried by 24314 SabotageResultMessage (single int32).
+// 0..5 are the failure toasts the client renders (TID_REASON_NOT_ENOUGH_INTEL
+// .. TID_SABOTAGE_FAILED_REASON_NOTHING_LEFT); ANY value >= 6 takes the
+// success branch, which clears the sabotage-pending flag (HUD+0x20c) the
+// confirm popup sets - the only code path that clears it. An empty or garbage
+// body therefore reads as a failure AND jams the button after one click.
+internal static class CoopSabotageResult
+{
+	public const int NotEnoughIntel = 0;
+	public const int BaseUnderAttack = 1;
+	public const int BaseTimeOver = 2;
+	public const int NoPermission = 3;
+	public const int NoLongerInAlliance = 4;
+	public const int NothingLeft = 5;
+	public const int Success = 6;
+}
+
 internal static class CoopMissionCatalog
 {
 	private static readonly object _lock = new object();
@@ -282,6 +299,28 @@ internal static class CoopMissionCatalog
 		}
 		return IntelCostByMission[missionId - 1];
 	}
+
+	// Intel price of the NEXT sabotage on this operation: 2 for the first,
+	// +1 for every sabotage already performed during it (TID_POPUP_COOP_SABOTAGE:
+	// "Consecutive sabotages during this operation will cost more Intel").
+	// No globals.csv row drives this on the client - MessageManager+0x90, the
+	// cost the button gate compares against intel, is fed solely by 24377 -
+	// so the escalation is fully server-authoritative and lives here.
+	public static int GetSabotageCost(CoopMissionState mission)
+	{
+		if (mission == null || mission.Bases == null || mission.Bases.Count == 0)
+		{
+			return SabotageBaseCost;
+		}
+		int sabotages = 0;
+		foreach (CoopBase b in mission.Bases)
+		{
+			sabotages += Math.Max(0, b.SabotageCount);
+		}
+		return SabotageBaseCost + sabotages;
+	}
+
+	private const int SabotageBaseCost = 2;
 
 	// Tile count of the operation's map cluster; 0 = unknown operation. A
 	// pure table lookup on purpose: the 24166 encoder calls it to cap the
