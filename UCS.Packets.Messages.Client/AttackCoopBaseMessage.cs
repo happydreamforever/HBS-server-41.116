@@ -6,6 +6,7 @@ using UCS.Logic.Clan.StreamEntry.Entries;
 using UCS.Logic.Clan;
 using UCS.Logic.Enums;
 using UCS.Logic;
+using UCS.Logic.Manager;
 using UCS.Packets.Messages.Server;
 
 namespace UCS.Packets.Messages.Client;
@@ -36,6 +37,8 @@ internal class AttackCoopBaseMessage : Message
 		Device.ClearPendingBattle();
 		Device.PendingBattleTargetId = coopBase.BaseId;
 		Device.PendingBattleIsNpc = true;
+		Device.PendingBattleIsCoop = true;
+		CoopReplayManager.Begin(Device, alliance, coopBase);
 		Logger.Write($"[Alliance] AttackCoopBase player={avatar.UserID} alliance={alliance.AllianceId} base={CoopBaseIndex}");
 		new NpcDataMessage(Device)
 		{

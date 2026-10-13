@@ -49,6 +49,13 @@ internal class GoHomeMessage : Message
 
 		bool confirmed = BonusLoot?.Matches(Device) == true;
 		if (confirmed) BonusLoot.Credit(Device);
+		// Must run while the coop pending-battle flag is still set (the settle
+		// below clears it). Records the fight and hands every alliance member
+		// a watchable battle-log entry; a visit with no deploys stores nothing.
+		if (Device.PendingBattleIsCoop)
+		{
+			CoopReplayManager.Finish(Device, confirmed && BonusLoot?.Won == 1);
+		}
 		bool settledAttack = SettleNpcAttackBattle(confirmed && BonusLoot.Won == 1);
 		if (confirmed && BonusLoot.Won == 1 && !Device.PendingBattleIsNpc && !Device.PendingBattleIsHammermanDefence)
 		{

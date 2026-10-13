@@ -410,4 +410,98 @@ Check((int)rejson["buildings"][1]["l2x"]! == 12, "reloaded home still has the sy
         "command 9 wire = [tile index][seed][sub-tick] - the tile index the client matches against the viewed level");
 }
 
+// --- coop replays: transcode -> record -> store -> serve --------------------
+// CoopReplayManager records what a member plays against a coop base and hands
+// the alliance a battle-log Watch entry. The checks mirror the live chain:
+// raw 30.125 command payloads -> fixture-shaped cmd JSON -> full replay JSON ->
+// type-11 entry that survives the offline queue's JObject round-trip -> the
+// file-backed store that the 14114 Watch tap reads. Runs in the temp cwd, so
+// Saves/coop_replays.json is a throwaway.
+var crm = Type("UCS.Logic.Manager.CoopReplayManager");
+object Invoke(string name, params object[] args) => crm.GetMethod(name, flags)!.Invoke(null, args)!;
+
+byte[] Wire(params int[] ints) => ints.SelectMany(I32).ToArray();
+var deploy = (JObject)Invoke("BuildCommandJson", 605, Wire(340, 233, 1500002, 2, 777))!;
+Check((int)deploy["ct"]! == 605 && (int)deploy["c"]!["base"]!["t"]! == 777 && (int)deploy["c"]!["d"]! == 1500002
+    && (int)deploy["c"]!["i"]! == 2 && (int)deploy["c"]!["x"]! == 340 && (int)deploy["c"]!["y"]! == 233,
+    "605 deploy transcodes [x][y][gid][boat][subTick] -> {ct,c:{base:{t},d,i,x,y}}");
+var spell = (JObject)Invoke("BuildCommandJson", 604, Wire(19, 88, 26000016, 900))!;
+Check((int)spell["ct"]! == 604 && (int)spell["c"]!["d"]! == 26000016 && (int)spell["c"]!["x"]! == 19
+    && (int)spell["c"]!["y"]! == 88 && (int)spell["c"]!["base"]!["t"]! == 900 && spell["c"]!["i"] == null,
+    "604 spell transcodes [x][y][gid][subTick] with no boat field");
+var ability = (JObject)Invoke("BuildCommandJson", 606, Wire(1234))!;
+Check((int)ability["ct"]! == 606 && (int)ability["c"]!["base"]!["t"]! == 1234 && ability["c"]!["d"] == null,
+    "606 hero ability transcodes [subTick] alone");
+Check(Invoke("BuildCommandJson", 605, Wire(1, 2, 3, 4)) == null && Invoke("BuildCommandJson", 604, Wire(1, 2, 3, 4, 5)) == null
+    && Invoke("BuildCommandJson", 606, Wire(1, 2)) == null,
+    "wrong-length command payloads are rejected, never half-decoded");
+Check(Invoke("BuildCommandJson", 603, Wire(1)) == null, "603 EndCombat stays unrecorded (end_tick carries the battle end)");
+
+// The attacker JSON builder must survive an uninitialized avatar (null slot
+// lists): Finish can run on a recording whose Begin saw a stripped player.
+var bare = (JObject)Invoke("BuildAttackerJson", RuntimeHelpers.GetUninitializedObject(Type("UCS.Logic.ClientAvatar")), null)!;
+Check(((JArray)bare["units"]!).Count == 0 && ((JArray)bare["unit_upgrades"]!).Count == 0
+    && ((JArray)bare["resources"]!).Count == 4 && bare["hid"]!.Type == JTokenType.Integer,
+    "attacker JSON null-guards an uninitialized avatar (empty slot lists, resources still 4 slots)");
+
+// A recording as Begin + Capture leave it after two commands, max sub-tick 900.
+var recordingType = Type("UCS.Logic.Manager.CoopReplayManager+Recording");
+object recording = RuntimeHelpers.GetUninitializedObject(recordingType);
+foreach (var (name, value) in new (string, object)[]
+{
+    ("AllianceId", 1L), ("MissionId", 22), ("BaseId", 3), ("TileIndex", 4), ("BaseName", "Power Cell"),
+    ("LevelFile", "level/generate/harbor_3.json"), ("AttackerScore", 4321), ("AttackerTownHall", 61), ("LastSubTick", 900),
+})
+    recordingType.GetField(name, flags)!.SetValue(recording, value);
+recordingType.GetField("LevelJson", flags)!.SetValue(recording,
+    "{\"seed\":42,\"buildings\":[{\"data\":1000003,\"lvl\":8,\"x\":5,\"y\":5}],\"obstacles\":[],\"traps\":[],\"decos\":[]}");
+recordingType.GetField("AttackerJson", flags)!.SetValue(recording, new JObject { ["name"] = "Kestrel", ["hid"] = 410026L });
+var recorded = (System.Collections.IList)Activator.CreateInstance(recordingType.GetField("Commands", flags)!.FieldType)!;
+recorded.Add(deploy);
+recorded.Add(spell);
+recordingType.GetField("Commands", flags)!.SetValue(recording, recorded);
+
+var replay = (JObject)Invoke("BuildReplayJson", recording)!;
+Check((string)replay["base_level"]! == "level/generate/harbor_3.json", "replay names the coop level file");
+Check((int)replay["level"]!["match_type"]! == 1 && (int)replay["level"]!["extraSpell"]! == 26000016 && (int)replay["level"]!["seed"]! == 42,
+    "level block carries the fixture constants (match_type 1, extraSpell, level seed)");
+Check(((JArray)replay["level"]!["buildings"]!).Count == 1, "level buildings carried over from the coop base json");
+Check((int)replay["end_tick"]! == 1300 && (int)replay["prep_skip"]! == 37, "end_tick = last sub-tick + slack, prep_skip matches the fixtures");
+Check(((JArray)replay["cmd"]!).Count == 2 && (int)replay["cmd"]![0]!["ct"]! == 605, "cmd array keeps the transcoded commands in order");
+Check((int)replay["vp"]! == 4321 && (bool)replay["er"]! == false && (bool)replay["merc"]! == false, "vp/flags come from the recording");
+Check((long)replay["hid"]! == 410026L, "replay hid mirrors the attacker");
+Check((string)replay["defender"]!["name"]! == "Power Cell" && (int)replay["defender"]!["townhall_level"]! == 9,
+    "defender synthesized from the level (max building lvl+1) with the base name");
+
+// The battle-log entry must survive the offline queue's exact round-trip:
+// SaveToJObject -> AvatarStreamEntryFactory.UniversalLoadAndCreate.
+object entry = Invoke("BuildLogEntry", recording, null, 123456789L, true)!;
+var entryJson = (JObject)entry.GetType().GetProperty("SaveToJObject", flags)!.GetValue(entry)!;
+Check((int)entryJson["StreamEntryType"]! == 11, "log entry serializes as type 11 (defense log - the live-proven Watch vehicle)");
+object recreated = Type("UCS.Logic.StreamEntry.AvatarStreamEntryFactory").GetMethod("UniversalLoadAndCreate", flags)!.Invoke(null, new object[] { entryJson })!;
+Check(recreated.GetType().Name == "DefenseLogAvatarStreamEntry", "stored entry JSON re-creates as a DefenseLog entry");
+var report = Get(recreated, "BattleReport");
+Check((bool)Get(report, "HasReplay") && (long)Get(report, "ReplayId") == 123456789L, "BattleReport round-trips HasReplay + the id the 14114 tap sends");
+var attack = Get(recreated, "EnemyAttack");
+Check((int)Get(attack, "Stars") == 1 && (string)Get(attack, "AttackerName")! == "Kestrel → Power Cell",
+    "EnemyAttack round-trips the win star and the 'attacker → base' name");
+
+// Store round-trip + eviction, against the temp-cwd Saves/coop_replays.json.
+object store = Invoke("LoadStore")!;
+Invoke("StoreReplay", store, recording, 123456789L, replay);
+Invoke("SaveStore", store);
+var tryLoad = crm.GetMethod("TryLoadReplay", flags)!;
+var loadArgs = new object[] { 123456789L, null };
+Check((bool)tryLoad.Invoke(null, loadArgs)! && (string)JObject.Parse((string)loadArgs[1]!)["base_level"]! == "level/generate/harbor_3.json",
+    "stored replay serves back through TryLoadReplay (the Watch path)");
+loadArgs = new object[] { 999L, null };
+Check(!(bool)tryLoad.Invoke(null, loadArgs)! && loadArgs[1] == null, "unknown replay id reports a miss, not a crash");
+for (int i = 0; i < 32; i++)
+    Invoke("StoreReplay", store, recording, 2000000L + i, replay);
+Invoke("SaveStore", store);
+loadArgs = new object[] { 123456789L, null };
+Check(!(bool)tryLoad.Invoke(null, loadArgs)!, "alliance replay cap 30 evicts oldest-first (the first stored id is gone)");
+loadArgs = new object[] { 2000031L, null };
+Check((bool)tryLoad.Invoke(null, loadArgs)!, "newest replay still served after eviction");
+
 Console.WriteLine($"LayoutCommands.Tests: {checks} checks passed");

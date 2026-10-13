@@ -82,6 +82,14 @@ namespace UCS.Logic.Manager
     }
     internal static class ClientTimeManager { internal static int GetClientUnixTime(long id) => 1789387200; }
     internal static class ActivityReplayManager { internal static void SendTestEntriesAfterClientLoad(Device d) { } }
+    // Inert stand-in for the coop replay recorder: the hammerman suite's
+    // battles are never coop visits, so capture/finish/pending-delivery no-op.
+    internal static class CoopReplayManager
+    {
+        internal static void Capture(Device d, int subTick, int commandType, byte[] payload) { }
+        internal static void SendPendingEntries(Device d) { }
+        internal static void Finish(Device d, bool won) { }
+    }
     internal static class VictoryPointManager { internal static void PersistAvatar(UCS.Logic.ClientAvatar avatar) { } }
     internal sealed class CoopClientLogicRandom
     {
@@ -113,14 +121,14 @@ namespace UCS.Packets
         internal int PendingOutpostLevelId, PendingOutpostRes, PendingOutpostProduction;
         internal string PendingOutpostNpcName, PendingOutpostLevelFile;
         internal long PendingBattleTargetId;
-        internal bool PendingBattleIsHammermanDefence, PendingBattleIsNpc, PendingBattleBonusEligible;
+        internal bool PendingBattleIsHammermanDefence, PendingBattleIsNpc, PendingBattleBonusEligible, PendingBattleIsCoop;
         internal bool FirstExecuteCommandsProcessed;
         internal int PendingHammermanActionCount, PendingHammermanLastTick;
         internal List<JObject> PendingHammermanActions;
         internal List<Message> Sent = new();
         internal void ClearPendingBattle()
         {
-            PendingBattleTargetId = 0; PendingBattleIsNpc = PendingBattleIsHammermanDefence = false;
+            PendingBattleTargetId = 0; PendingBattleIsNpc = PendingBattleIsHammermanDefence = PendingBattleIsCoop = false;
             PendingHammermanActionCount = PendingHammermanLastTick = 0; PendingHammermanActions = null;
         }
     }

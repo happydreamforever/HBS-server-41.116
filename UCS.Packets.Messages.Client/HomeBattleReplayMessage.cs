@@ -23,6 +23,17 @@ internal class HomeBattleReplayMessage : Message
 	internal override void Process()
 	{
 		Logger.Write($"[ActivityReplay] request 14114: player={Device.Player.Avatar.UserID}, replay={ReplayId}");
+		// Recorded coop battles answer first; the ActivityReplay fixtures keep
+		// their own hard-coded ids.
+		if (CoopReplayManager.TryLoadReplay(ReplayId, out string coopJson))
+		{
+			new HomeBattleReplayDataMessage(Device)
+			{
+				ActivityReplayId = ReplayId,
+				ActivityReplayJson = coopJson
+			}.Send();
+			return;
+		}
 		if (!ActivityReplayManager.TryLoadReplay(ReplayId, out string replayJson, out string error))
 		{
 			Logger.WriteError("[ActivityReplay] " + error);

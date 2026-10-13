@@ -1,0 +1,662 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Runtime.CompilerServices;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using UCS.Core;
+using UCS.Helpers.Binary;
+using UCS.Logic;
+using UCS.Logic.Clan;
+using UCS.Logic.DataSlots;
+using UCS.Logic.StreamEntry;
+using UCS.Packets;
+
+namespace UCS.Logic.Manager;
+
+// Coop (Task Force) battle replays: records what the client plays against a
+// coop base, persists it server-side, and hands every alliance member a
+// battle-log entry whose Watch button loads the recording.
+//
+// The whole chain reuses live-proven shapes:
+//   - capture: ExecuteCommandsMessage relays the raw battle-command payloads
+//     the same way HammermanLiveDefence.Capture does for the defence waves;
+//   - broadcast: a DefenseLogAvatarStreamEntry (24412 type 11, Battle Log
+//     stream 0) with HasReplay=true - the exact vehicle the ActivityReplay
+//     harness proved end-to-end (entry renders, tap sends 14114, 24114 with
+//     the (3,3) generic-viewer trailer plays back);
+//   - payload: the replay JSON shape of Config/activity_replay*.json
+//     ({level, attacker, defender, cmd[], base_level, end_tick, seed, ...}),
+//     where cmd entries are {ct, c:{base:{t}, d, i?, x, y}} for exactly the
+//     three battle command types the fixtures carry (604 spell, 605 deploy,
+//     606 hero ability). Unknown command types are skipped rather than
+//     guessed - a wrong ct shape desyncs the client's replay command loop.
+//
+// Persistence is file-backed (Saves/coop_replays.json, PvpTargetStore
+// convention) because the ActivityLogManager path rides MongoDB, which this
+// deployment does not run - anything stored there silently vanishes.
+internal static class CoopReplayManager
+{
+	private const int MaxStoredReplaysPerAlliance = 30;
+	private const int MaxPendingEntriesPerMember = 10;
+	private const int ExtraSpellDefault = 26000016;
+
+	private static readonly object Lock = new object();
+	private static readonly ConditionalWeakTable<Device, Recording> Recordings = new ConditionalWeakTable<Device, Recording>();
+
+	private static string StorePath => "Saves/coop_replays.json";
+
+	internal sealed class Recording
+	{
+		public long AllianceId;
+		public int MissionId;
+		public int BaseId;
+		public int TileIndex;
+		public string BaseName = "";
+		public string LevelFile = "";
+		public string LevelJson = "";
+		public JObject AttackerJson;
+		public int AttackerScore;
+		public int AttackerTownHall;
+		public int LastSubTick;
+		public List<JObject> Commands = new List<JObject>();
+	}
+
+	// ---------------------------------------------------------------- capture
+
+	// AttackCoopBaseMessage arms the recorder with everything the replay needs
+	// from the pre-battle state: the base's level JSON, the attacker's army
+	// (boats, upgrade levels, hero) and identity fields.
+	internal static void Begin(Device device, Alliance alliance, CoopBase coopBase)
+	{
+		if (device?.Player?.Avatar == null || alliance == null || coopBase == null)
+		{
+			return;
+		}
+		ClientAvatar avatar = device.Player.Avatar;
+		string levelJson = string.IsNullOrEmpty(coopBase.LevelJson) ? CoopMissionCatalog.GetLevelJson(coopBase) : coopBase.LevelJson;
+		Recording recording = new Recording
+		{
+			AllianceId = alliance.AllianceId,
+			MissionId = alliance.CoopMission?.MissionId ?? -1,
+			BaseId = coopBase.BaseId,
+			TileIndex = coopBase.TileIndex,
+			BaseName = coopBase.Name ?? "",
+			LevelFile = string.IsNullOrEmpty(coopBase.LevelFile) ? "level/generate/harbor_empty.json" : coopBase.LevelFile,
+			LevelJson = levelJson ?? "",
+			AttackerJson = BuildAttackerJson(avatar, device.Player.homeBaseManager?.jsonObject?["buildings"] as JArray),
+			AttackerScore = avatar.m_vScore,
+			AttackerTownHall = avatar.HQLevel
+		};
+		Recordings.Remove(device);
+		Recordings.Add(device, recording);
+	}
+
+	// Mirrors the HammermanLiveDefence capture point in
+	// ExecuteCommandsMessage: raw command payload (id already consumed),
+	// decoded here against the known wire shapes.
+	internal static void Capture(Device device, int subTick, int commandType, byte[] payload)
+	{
+		Recording recording = Recordings.TryGetValue(device, out Recording r) ? r : null;
+		if (recording == null)
+		{
+			return;
+		}
+		if (subTick > recording.LastSubTick)
+		{
+			recording.LastSubTick = subTick;
+		}
+		JObject command = BuildCommandJson(commandType, payload);
+		if (command != null)
+		{
+			recording.Commands.Add(command);
+		}
+		else if (commandType != 603)
+		{
+			Logger.WriteDebug($"[CoopReplay] skipped unrecordable command {commandType} (len={payload?.Length ?? 0})");
+		}
+	}
+
+	// Transcodes one raw battle command into the replay cmd JSON. Wire shapes
+	// (fields the 30.125 client sends, matching the activity_replay fixtures):
+	//   605 DeployLandingShip [x][y][gid][boatIndex][subTick]  (20 bytes)
+	//   604 CastSpell         [x][y][spellGid][subTick]        (16 bytes)
+	//   606 UseHeroAbility    [subTick]                         (4 bytes)
+	// 603 EndCombat is deliberately not recorded: the battle end is carried
+	// by end_tick, and its cmd JSON shape is unverified.
+	internal static JObject BuildCommandJson(int commandType, byte[] payload)
+	{
+		try
+		{
+			switch (commandType)
+			{
+				case 605:
+				{
+					if (payload == null || payload.Length != 20) return null;
+					Reader reader = new Reader(payload);
+					int x = reader.ReadInt32();
+					int y = reader.ReadInt32();
+					int gid = reader.ReadInt32();
+					int boat = reader.ReadInt32();
+					int sub = reader.ReadInt32();
+					return CommandJson(605, sub, c =>
+					{
+						c["d"] = gid;
+						c["i"] = boat;
+						c["x"] = x;
+						c["y"] = y;
+					});
+				}
+				case 604:
+				{
+					if (payload == null || payload.Length != 16) return null;
+					Reader reader = new Reader(payload);
+					int x = reader.ReadInt32();
+					int y = reader.ReadInt32();
+					int gid = reader.ReadInt32();
+					int sub = reader.ReadInt32();
+					return CommandJson(604, sub, c =>
+					{
+						c["d"] = gid;
+						c["x"] = x;
+						c["y"] = y;
+					});
+				}
+				case 606:
+				{
+					if (payload == null || payload.Length != 4) return null;
+					return CommandJson(606, new Reader(payload).ReadInt32(), null);
+				}
+				default:
+					return null;
+			}
+		}
+		catch (Exception)
+		{
+			return null;
+		}
+	}
+
+	private static JObject CommandJson(int ct, int subTick, Action<JObject> fill)
+	{
+		JObject body = new JObject { ["base"] = new JObject { ["t"] = subTick } };
+		fill?.Invoke(body);
+		return new JObject { ["ct"] = ct, ["c"] = body };
+	}
+
+	// ---------------------------------------------------------------- finish
+
+	// GoHomeMessage calls this while the pending-battle fields are still set.
+	// A visit without a single deploy (scout-out, abort) records nothing.
+	internal static void Finish(Device device, bool won)
+	{
+		Recording recording = Recordings.TryGetValue(device, out Recording r) ? r : null;
+		if (recording == null)
+		{
+			return;
+		}
+		Recordings.Remove(device);
+		if (!recording.Commands.Any((JObject c) => (int)c["ct"] == 605))
+		{
+			Logger.Write($"[CoopReplay] coop visit by alliance={recording.AllianceId} base={recording.BaseId} had no deploys - no replay stored");
+			return;
+		}
+
+		long replayId = DateTime.UtcNow.Ticks;
+		JObject replay = BuildReplayJson(recording);
+		DefenseLogAvatarStreamEntry entry = BuildLogEntry(recording, device, replayId, won);
+
+		lock (Lock)
+		{
+			JObject store = LoadStore();
+			StoreReplay(store, recording, replayId, replay);
+			BroadcastAndQueue(store, recording, entry, replayId);
+			SaveStore(store);
+		}
+		Logger.Write($"[CoopReplay] stored replay {replayId}: alliance={recording.AllianceId} mission={recording.MissionId} " +
+			$"base={recording.BaseId} ('{recording.BaseName}') commands={recording.Commands.Count} endTick={recording.LastSubTick}");
+	}
+
+	internal static JObject BuildReplayJson(Recording recording)
+	{
+		JObject levelSource = ParseOrEmpty(recording.LevelJson);
+		int seed = levelSource.Value<int?>("seed") ?? 0;
+		JObject replay = new JObject
+		{
+			["base_level"] = recording.LevelFile,
+			["vp"] = recording.AttackerScore,
+			["er"] = false,
+			["gear"] = false,
+			["merc"] = false,
+			["ham"] = false,
+			["level"] = new JObject
+			{
+				["buildings"] = levelSource["buildings"]?.DeepClone() ?? new JArray(),
+				["obstacles"] = levelSource["obstacles"]?.DeepClone() ?? new JArray(),
+				["traps"] = levelSource["traps"]?.DeepClone() ?? new JArray(),
+				["decos"] = levelSource["decos"]?.DeepClone() ?? new JArray(),
+				["seed"] = seed,
+				["match_type"] = 1,
+				["extraSpell"] = ExtraSpellDefault
+			},
+			["attacker"] = recording.AttackerJson ?? BuildEmptyAvatar(),
+			["defender"] = BuildDefenderJson(levelSource, recording.BaseName),
+			// Playback framing: end_tick gets slack past the last command like
+			// the fixtures (last cmd t=4836 vs end_tick=5209); prep_skip is the
+			// fixtures' constant.
+			["end_tick"] = recording.LastSubTick + 400,
+			["seed"] = seed,
+			["prep_skip"] = 37,
+			["hid"] = recording.AttackerJson?.Value<long?>("hid") ?? 0L,
+			["cmd"] = new JArray(recording.Commands)
+		};
+		return replay;
+	}
+
+	// The attacker avatar the client's replay loader needs: a full
+	// LogicClientAvatar-shaped object. Built from the live avatar's slot lists
+	// (BoatsInfo IS the per-boat units array of the fixtures) - replacing it
+	// with a few identity fields leaves null lists and crashes the loader.
+	internal static JObject BuildAttackerJson(ClientAvatar avatar, JArray homeBuildings)
+	{
+		return new JObject
+		{
+			["name"] = avatar.AvatarName ?? "",
+			["badge_id"] = avatar.AllianceBadge,
+			["townhall_level"] = avatar.HQLevel,
+			["hero"] = avatar.Commodity_SelectedHero,
+			["units"] = DataSlots(avatar.BoatsInfo),
+			["landing_boat_levels"] = DataSlots(avatar.BoatLevel),
+			["unit_upgrades"] = DataSlots(avatar.CharacterLevel),
+			["spell_upgrades"] = DataSlots(avatar.SpellLevel),
+			["hero_ability_upgrades"] = DataSlots(avatar.HeroAbilityLevel),
+			["hero_selected_ability"] = DataSlots(avatar.HeroSelectedAbilities),
+			["building_level"] = BuildBuildingLevels(homeBuildings),
+			["artifact_bonuses"] = DataSlots(avatar.ArtifactBoosts),
+			["resources"] = new JArray
+			{
+				ReplayDataSlot(3000001, avatar.Resource_Resource1),
+				ReplayDataSlot(3000002, avatar.Resource_Resource2),
+				ReplayDataSlot(3000003, avatar.Resource_Resource3),
+				ReplayDataSlot(3000004, avatar.Resource_Resource4)
+			},
+			["hid"] = avatar.UserID
+		};
+	}
+
+	private static JObject BuildDefenderJson(JObject levelSource, string baseName)
+	{
+		int townHall = 1;
+		foreach (JToken building in levelSource["buildings"] as JArray ?? new JArray())
+		{
+			int level = (building.Value<int?>("lvl") ?? 0) + 1;
+			if (level > townHall)
+			{
+				townHall = Math.Min(65, level);
+			}
+		}
+		return new JObject
+		{
+			["name"] = string.IsNullOrEmpty(baseName) ? "Coop base" : baseName,
+			["badge_id"] = 0,
+			["townhall_level"] = townHall,
+			["trap_upgrades"] = new JArray(),
+			["building_level"] = BuildBuildingLevels(levelSource["buildings"] as JArray),
+			["artifact_bonuses"] = new JArray(),
+			["resources"] = new JArray
+			{
+				ReplayDataSlot(3000001, 0),
+				ReplayDataSlot(3000002, 0),
+				ReplayDataSlot(3000003, 0),
+				ReplayDataSlot(3000004, 0)
+			}
+		};
+	}
+
+	// The battle-log entry members see. Type 11 (defense log) is the entry the
+	// ActivityReplay harness live-proved: BattleReport carries the Watch
+	// button (HasReplay + ReplayId), EnemyAttack names the attacker.
+	internal static DefenseLogAvatarStreamEntry BuildLogEntry(Recording recording, Device device, long replayId, bool won)
+	{
+		return new DefenseLogAvatarStreamEntry
+		{
+			EntryID = replayId,
+			CreationTimeStamp = TimeManager.getLocalTimeStamp(),
+			HasEntryId = true,
+			IsRemoved = false,
+			IsNew = true,
+			BattleReport = new BattleReportData
+			{
+				// 1024 = the defense-log report key (BattleReportData's own
+				// defense factory value); Field1..3 are the client-version
+				// ints AvatarStreamMessage re-states when serving from store.
+				ReportKey = 1024,
+				Field1 = device?.ClientMajorVersion ?? 30,
+				Field2 = device?.ClientBuild ?? 125,
+				Field3 = device?.ClientContentVersion ?? 0,
+				HasReplay = true,
+				ReplayId = replayId
+			},
+			EnemyAttack = new EnemyAttackData
+			{
+				Stars = won ? 1 : 0,
+				ScoreChange = 0,
+				AttackerLevel = recording.AttackerTownHall,
+				AttackerMedals = recording.AttackerScore,
+				AttackerId = recording.AttackerJson?.Value<long?>("hid") ?? 0L,
+				AttackerNumberOnePosCounter = 0,
+				AttackerName = (recording.AttackerJson?.Value<string>("name") ?? "?") + " → " + (string.IsNullOrEmpty(recording.BaseName) ? "coop base" : recording.BaseName)
+			}
+		};
+	}
+
+	// ---------------------------------------------------------------- store
+
+	private static JObject ParseOrEmpty(string json)
+	{
+		try
+		{
+			return string.IsNullOrEmpty(json) ? new JObject() : JObject.Parse(json);
+		}
+		catch (Exception ex)
+		{
+			Logger.WriteError("[CoopReplay] level json unreadable, replaying an empty level: " + ex.Message);
+			return new JObject();
+		}
+	}
+
+	private static JObject LoadStore()
+	{
+		try
+		{
+			if (File.Exists(StorePath))
+			{
+				return JObject.Parse(File.ReadAllText(StorePath));
+			}
+		}
+		catch (Exception ex)
+		{
+			Logger.WriteError("[CoopReplay] store unreadable, starting fresh: " + ex.Message);
+		}
+		return new JObject { ["replays"] = new JObject(), ["pending"] = new JObject() };
+	}
+
+	private static void SaveStore(JObject store)
+	{
+		try
+		{
+			Directory.CreateDirectory("Saves");
+			File.WriteAllText(StorePath, store.ToString(Formatting.None));
+		}
+		catch (Exception ex)
+		{
+			Logger.WriteError("[CoopReplay] failed to save store: " + ex.Message);
+		}
+	}
+
+	private static void StoreReplay(JObject store, Recording recording, long replayId, JObject replay)
+	{
+		// Only re-point the property when it is missing: assigning a token that
+		// already IS the property's value makes Json.NET deep-clone it on
+		// re-attach, and every later write to the local reference then lands on
+		// the orphaned original (replays would vanish from the store silently).
+		if (!(store["replays"] is JObject replays))
+		{
+			replays = new JObject();
+			store["replays"] = replays;
+		}
+		replays[replayId.ToString()] = new JObject
+		{
+			["allianceId"] = recording.AllianceId,
+			["missionId"] = recording.MissionId,
+			["baseId"] = recording.BaseId,
+			["tileIndex"] = recording.TileIndex,
+			["createdAt"] = TimeManager.getLocalTimeStamp(),
+			["json"] = replay.DeepClone()
+		};
+		// Prune oldest-first, per alliance, and drop the pending references of
+		// anything pruned so a member never receives an unwatchable entry.
+		List<string> mine = replays.Properties()
+			.Where((JProperty p) => p.Value.Value<long?>("allianceId") == recording.AllianceId)
+			.OrderBy((JProperty p) => p.Value.Value<long?>("createdAt") ?? 0L)
+			.Select((JProperty p) => p.Name)
+			.ToList();
+		HashSet<string> pruned = new HashSet<string>();
+		while (mine.Count > MaxStoredReplaysPerAlliance)
+		{
+			string oldest = mine[0];
+			mine.RemoveAt(0);
+			replays.Remove(oldest);
+			pruned.Add(oldest);
+		}
+		if (pruned.Count > 0)
+		{
+			RemovePending(store, pruned);
+		}
+	}
+
+	private static void BroadcastAndQueue(JObject store, Recording recording, DefenseLogAvatarStreamEntry entry, long replayId)
+	{
+		string entryJson = null; // serialized lazily; only needed when someone is offline
+		HashSet<long> online = new HashSet<long>();
+		foreach (Level member in ResourcesManager.GetOnlineAllianceMembers(recording.AllianceId))
+		{
+			long id = member.Avatar?.UserID ?? 0L;
+			if (id != 0L)
+			{
+				online.Add(id);
+			}
+			try
+			{
+				member.Client?.SendAvatarStreamEntry(entry, 0);
+			}
+			catch (Exception ex)
+			{
+				Logger.WriteError($"[CoopReplay] live push to {id} failed: {ex.Message}");
+			}
+		}
+		Alliance alliance = AllianceManager.Get(recording.AllianceId);
+		if (alliance?.Members == null)
+		{
+			return;
+		}
+		foreach (AllianceMember member in alliance.Members)
+		{
+			if (online.Contains(member.AvatarId))
+			{
+				continue;
+			}
+			entryJson ??= entry.SaveToJObject.ToString(Formatting.None);
+			QueuePending(store, member.AvatarId, entryJson);
+		}
+	}
+
+	private static void QueuePending(JObject store, long memberId, string entryJson)
+	{
+		// Same re-attach law as StoreReplay: assign only freshly created tokens,
+		// never one that is already in place.
+		if (!(store["pending"] is JObject pending))
+		{
+			pending = new JObject();
+			store["pending"] = pending;
+		}
+		if (!(pending[memberId.ToString()] is JArray queue))
+		{
+			queue = new JArray();
+			pending[memberId.ToString()] = queue;
+		}
+		queue.Add(entryJson);
+		while (queue.Count > MaxPendingEntriesPerMember)
+		{
+			queue.RemoveAt(0);
+		}
+	}
+
+	private static void RemovePending(JObject store, HashSet<string> replayIds)
+	{
+		if (store["pending"] is JObject pending)
+		{
+			foreach (JProperty member in pending.Properties().ToList())
+			{
+				if (member.Value is JArray queue)
+				{
+					List<string> keep = new List<string>();
+					foreach (JToken item in queue)
+					{
+						string json = item.Value<string>();
+						bool drop = false;
+						try
+						{
+							drop = replayIds.Contains(JObject.Parse(json).Value<long?>("EntryID")?.ToString() ?? "");
+						}
+						catch
+						{
+							drop = true;
+						}
+						if (!drop)
+						{
+							keep.Add(json);
+						}
+					}
+					pending[member.Name] = new JArray(keep);
+				}
+			}
+		}
+	}
+
+	// ---------------------------------------------------------------- serving
+
+	// HomeBattleReplayMessage (14114) resolves a Watch tap here first; the
+	// ActivityReplay fixtures answer the ids they own.
+	internal static bool TryLoadReplay(long replayId, out string replayJson)
+	{
+		replayJson = null;
+		lock (Lock)
+		{
+			if (!(LoadStore()["replays"] is JObject replays) || !(replays[replayId.ToString()] is JObject record))
+			{
+				return false;
+			}
+			replayJson = record["json"]?.ToString(Formatting.None);
+			return replayJson != null;
+		}
+	}
+
+	// Called from the client's first ExecuteCommandsMessage (same point the
+	// ActivityReplay test entries use): pushes battle-log entries queued for
+	// this member while they were offline, exactly once.
+	internal static void SendPendingEntries(Device device)
+	{
+		ClientAvatar avatar = device?.Player?.Avatar;
+		if (avatar == null)
+		{
+			return;
+		}
+		List<string> queued;
+		lock (Lock)
+		{
+			JObject store = LoadStore();
+			if (!(store["pending"] is JObject pending) || !(pending[avatar.UserID.ToString()] is JArray queue) || queue.Count == 0)
+			{
+				return;
+			}
+			queued = queue.Select((JToken t) => t.Value<string>()).ToList();
+			pending.Remove(avatar.UserID.ToString());
+			SaveStore(store);
+		}
+		foreach (string json in queued)
+		{
+			try
+			{
+				AvatarStreamEntry entry = AvatarStreamEntryFactory.UniversalLoadAndCreate(JObject.Parse(json));
+				if (entry is DefenseLogAvatarStreamEntry defense)
+				{
+					// Re-stamp the client-version ints, like
+					// AvatarStreamMessage does for stored entries.
+					defense.BattleReport.Field1 = device.ClientMajorVersion;
+					defense.BattleReport.Field2 = device.ClientBuild;
+					defense.BattleReport.Field3 = device.ClientContentVersion;
+				}
+				device.SendAvatarStreamEntry(entry, 0);
+			}
+			catch (Exception ex)
+			{
+				Logger.WriteError("[CoopReplay] failed to deliver queued entry: " + ex.Message);
+			}
+		}
+		if (queued.Count > 0)
+		{
+			Logger.Write($"[CoopReplay] delivered {queued.Count} queued coop battle entr(ies) to {avatar.UserID} after client load.");
+		}
+	}
+
+	// ---------------------------------------------------------------- helpers
+
+	private static JArray DataSlots(List<DataSlot> slots)
+	{
+		JArray result = new JArray();
+		if (slots == null)
+		{
+			return result;
+		}
+		foreach (DataSlot slot in slots)
+		{
+			result.Add(ReplayDataSlot(slot.Data, slot.Value));
+		}
+		return result;
+	}
+
+	private static JArray BuildBuildingLevels(JArray buildings)
+	{
+		JArray result = new JArray();
+		Dictionary<int, int> levels = new Dictionary<int, int>();
+		if (buildings != null)
+		{
+			foreach (JToken building in buildings)
+			{
+				int id = building.Value<int?>("data") ?? 0;
+				int level = (building.Value<int?>("lvl") ?? 0) + 1;
+				if (id > 0 && (!levels.TryGetValue(id, out int current) || level > current))
+				{
+					levels[id] = level;
+				}
+			}
+		}
+		foreach (KeyValuePair<int, int> level in levels)
+		{
+			result.Add(ReplayDataSlot(level.Key, level.Value));
+		}
+		return result;
+	}
+
+	private static JObject ReplayDataSlot(int id, int count)
+	{
+		return new JObject
+		{
+			{ "id", id },
+			{ "cnt", count }
+		};
+	}
+
+	private static JObject BuildEmptyAvatar()
+	{
+		return new JObject
+		{
+			["name"] = "?",
+			["badge_id"] = 0,
+			["townhall_level"] = 1,
+			["hero"] = 0,
+			["units"] = new JArray(),
+			["landing_boat_levels"] = new JArray(),
+			["unit_upgrades"] = new JArray(),
+			["spell_upgrades"] = new JArray(),
+			["hero_ability_upgrades"] = new JArray(),
+			["hero_selected_ability"] = new JArray(),
+			["building_level"] = new JArray(),
+			["artifact_bonuses"] = new JArray(),
+			["resources"] = new JArray(),
+			["hid"] = 0L
+		};
+	}
+}

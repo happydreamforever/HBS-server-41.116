@@ -77,6 +77,10 @@ internal class Device
 	internal int PendingHammermanLastTick;
 	internal System.Collections.Generic.List<Newtonsoft.Json.Linq.JObject> PendingHammermanActions;
 
+	// Coop (Task Force) attack in progress: arms CoopReplayManager recording
+	// of the battle commands so the fight can be replayed by alliance members.
+	internal bool   PendingBattleIsCoop = false;
+
 	// Sculptor session clock (SculptorRandom). Every 24101 reloads the client's
 	// level: its subtick counter restarts at 0 and its startTime is the unix
 	// time sent in that 24101. HomeClientUnixTime = that sent time (seeds a
@@ -95,6 +99,7 @@ internal class Device
 		PendingBattleIsNpc = false;
 		PendingBattleBonusEligible = false;
 		PendingBattleIsHammermanDefence = false;
+		PendingBattleIsCoop = false;
 		PendingHammermanActionCount = 0;
 		PendingHammermanLastTick = 0;
 		PendingHammermanActions = null;

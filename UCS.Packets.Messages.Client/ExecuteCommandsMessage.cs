@@ -50,6 +50,7 @@ internal class ExecuteCommandsMessage : Message
 			Device.FirstExecuteCommandsProcessed = true;
 			NotifyClientLoadingComplete();
 			ActivityReplayManager.SendTestEntriesAfterClientLoad(Device);
+			CoopReplayManager.SendPendingEntries(Device);
 			RestateHammermanEvent();
 		}
 		Device.Player.Tick();
@@ -71,6 +72,11 @@ internal class ExecuteCommandsMessage : Message
 						{
 							reader.BaseStream.Position = payloadStart;
 							HammermanLiveDefence.Capture(Device, num, reader.ReadBytes((int)(payloadEnd - payloadStart)));
+						}
+						else if (Device.PendingBattleIsCoop)
+						{
+							reader.BaseStream.Position = payloadStart;
+							CoopReplayManager.Capture(Device, SubTick, num, reader.ReadBytes((int)(payloadEnd - payloadStart)));
 						}
 						command.Process();
 						LCommands.Add(command);
