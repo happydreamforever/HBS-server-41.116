@@ -33,7 +33,10 @@ internal class CoopMissionDataMessage : Message
 		Data.AddInt(mission.MissionId);
 		Data.AddInt(mission.StartTime);
 		Data.AddInt(mission.State);
-		Data.AddInt(mission.EndTime);
+		// EffectiveEndTime, never the raw field: the client gates its coop
+		// UI on this reading > 0, and an expired value turns every coop
+		// attack entry in the battle log into a tile -1 (sidebar SIGSEGV).
+		Data.AddInt(mission.EffectiveEndTime);
 		// The client uses this field as the 0-based operation/cluster index
 		// on its map (AreaIndex heals alliance saves that still hold the old
 		// 0..4 tier value and crashed the coop screen).

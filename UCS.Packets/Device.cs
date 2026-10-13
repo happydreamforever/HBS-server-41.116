@@ -81,6 +81,11 @@ internal class Device
 	// of the battle commands so the fight can be replayed by alliance members.
 	internal bool   PendingBattleIsCoop = false;
 
+	// The coop recording being captured for this device's in-flight battle.
+	// Held on the Device (not a static table) so it lives exactly as long as
+	// the other PendingBattle* state of the same fight; consumed by Finish.
+	internal UCS.Logic.Manager.CoopReplayManager.Recording PendingCoopRecording;
+
 	// Sculptor session clock (SculptorRandom). Every 24101 reloads the client's
 	// level: its subtick counter restarts at 0 and its startTime is the unix
 	// time sent in that 24101. HomeClientUnixTime = that sent time (seeds a
@@ -100,6 +105,7 @@ internal class Device
 		PendingBattleBonusEligible = false;
 		PendingBattleIsHammermanDefence = false;
 		PendingBattleIsCoop = false;
+		PendingCoopRecording = null;
 		PendingHammermanActionCount = 0;
 		PendingHammermanLastTick = 0;
 		PendingHammermanActions = null;

@@ -401,7 +401,7 @@ public static class AllianceManager
 			alliance.CoopMission.MissionId = config.MissionId;
 			alliance.CoopMission.StartTime = now;
 			alliance.CoopMission.State = 1;
-			alliance.CoopMission.EndTime = now + 86400;
+			alliance.CoopMission.EndTime = now + CoopMissionState.OpWindowSecs;
 			// Stored so the summary stream entry matches the wire; the client
 			// reads this as the 0-based operation/cluster index, not as a
 			// tier - see CoopMissionState.AreaIndex.

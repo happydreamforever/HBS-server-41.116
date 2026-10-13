@@ -337,6 +337,21 @@ Check((int)rejson["buildings"][1]["l2x"]! == 12, "reloaded home still has the sy
     Check((int)stateType.GetProperty("AreaIndex", flags)!.GetValue(state)! == 0,
         "area index stays 0 for the no-mission sentinel");
 
+    // The op-timer heal: an expired EndTime makes every coop attack entry in
+    // the client's battle log resolve to tile -1 (the sidebar then indexes
+    // its list with it and SIGSEGVs), so the wire serves a healed window
+    // (CoopMissionState.EffectiveEndTime).
+    int nowSecs = (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+    var healedState = Activator.CreateInstance(stateType);
+    stateType.GetField("EndTime", flags).SetValue(healedState, nowSecs - 86400);
+    int healedEnd = (int)stateType.GetProperty("EffectiveEndTime", flags)!.GetValue(healedState)!;
+    int healedLeft = (int)stateType.GetProperty("RemainingSecs", flags)!.GetValue(healedState)!;
+    Check(healedEnd > nowSecs + 6 * 86400 && healedLeft > 6 * 86400,
+        "an expired op end time heals to a fresh window on the wire (coop battle-log tile -1 crash)");
+    stateType.GetField("EndTime", flags).SetValue(healedState, nowSecs + 3600);
+    Check((int)stateType.GetProperty("EffectiveEndTime", flags)!.GetValue(healedState)! == nowSecs + 3600,
+        "a live op end time passes through the heal unchanged");
+
     var baseType = Type("UCS.Logic.Clan.CoopBase");
     var wire = (byte[])baseType.GetProperty("Encode", flags)!.GetValue(Activator.CreateInstance(baseType))!;
     Check(wire.Length >= 28 && wire[24] == 0xff && wire[25] == 0xff && wire[26] == 0xff && wire[27] == 0xff,
@@ -436,6 +451,37 @@ Check(Invoke("BuildCommandJson", 605, Wire(1, 2, 3, 4)) == null && Invoke("Build
     && Invoke("BuildCommandJson", 606, Wire(1, 2)) == null,
     "wrong-length command payloads are rejected, never half-decoded");
 Check(Invoke("BuildCommandJson", 603, Wire(1)) == null, "603 EndCombat stays unrecorded (end_tick carries the battle end)");
+
+// The live-loss regression: the in-flight recording must ride the Device
+// (like PendingBattleIsCoop), not a static table - a real coop battle lost
+// its ConditionalWeakTable entry between AttackCoopBase and GoHome while the
+// Device itself survived those very messages, so Begin -> Capture -> Finish
+// must be one chain through device.PendingCoopRecording.
+{
+    var recDevice = RuntimeHelpers.GetUninitializedObject(Type("UCS.Packets.Device"));
+    var coopAvatar = RuntimeHelpers.GetUninitializedObject(Type("UCS.Logic.ClientAvatar"));
+    var coopLevel = RuntimeHelpers.GetUninitializedObject(Type("UCS.Logic.Level"));
+    coopLevel.GetType().GetField("Avatar", flags)!.SetValue(coopLevel, coopAvatar);
+    recDevice.GetType().GetField("Player", flags)!.SetValue(recDevice, coopLevel);
+    var coopAlliance = RuntimeHelpers.GetUninitializedObject(Type("UCS.Logic.Clan.Alliance"));
+    var liveBase = RuntimeHelpers.GetUninitializedObject(Type("UCS.Logic.Clan.CoopBase"));
+    foreach (var f in liveBase.GetType().GetFields(flags))
+        if (f.Name.EndsWith("LevelJson"))
+            f.SetValue(liveBase, "{\"seed\":7,\"buildings\":[],\"obstacles\":[],\"traps\":[],\"decos\":[]}");
+    Check(Get(recDevice, "PendingCoopRecording") == null, "a fresh device carries no coop recording");
+    Invoke("Begin", recDevice, coopAlliance, liveBase);
+    var armed = Get(recDevice, "PendingCoopRecording");
+    Check(armed != null, "Begin arms the recording on the device itself");
+    Invoke("Capture", recDevice, 900, 604, Wire(19, 88, 26000016, 900));
+    Invoke("Capture", recDevice, 950, 603, Wire(950)); // EndCombat: ignored, never stored
+    var liveCmds = (System.Collections.IList)Get(armed, "Commands")!;
+    Check(liveCmds.Count == 1 && (int)((JObject)liveCmds[0]!)["ct"]! == 604,
+        "Capture appends the spell command to the device's own recording");
+    Check((int)Get(armed, "LastSubTick")! == 950, "Capture tracks the battle's max sub-tick (EndCombat advances the clock without being stored)");
+    Invoke("Finish", recDevice, false);
+    Check(Get(recDevice, "PendingCoopRecording") == null,
+        "Finish consumes the recording (retreat with no deploys stores nothing and clears the field)");
+}
 
 // The attacker JSON builder must survive an uninitialized avatar (null slot
 // lists): Finish can run on a recording whose Begin saw a stripped player.

@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
@@ -43,7 +42,6 @@ internal static class CoopReplayManager
 	private const int ExtraSpellDefault = 26000016;
 
 	private static readonly object Lock = new object();
-	private static readonly ConditionalWeakTable<Device, Recording> Recordings = new ConditionalWeakTable<Device, Recording>();
 
 	private static string StorePath => "Saves/coop_replays.json";
 
@@ -89,8 +87,12 @@ internal static class CoopReplayManager
 			AttackerScore = avatar.m_vScore,
 			AttackerTownHall = avatar.HQLevel
 		};
-		Recordings.Remove(device);
-		Recordings.Add(device, recording);
+		// The in-flight recording lives on the Device (like the PendingBattle*
+		// fields), NOT in a static ConditionalWeakTable: a live coop battle
+		// lost its CWA entry between AttackCoopBase and GoHome on .NET 4.8
+		// while the Device instance itself demonstrably survived the same
+		// messages, so the recording must ride the same field it does.
+		device.PendingCoopRecording = recording;
 	}
 
 	// Mirrors the HammermanLiveDefence capture point in
@@ -98,7 +100,7 @@ internal static class CoopReplayManager
 	// decoded here against the known wire shapes.
 	internal static void Capture(Device device, int subTick, int commandType, byte[] payload)
 	{
-		Recording recording = Recordings.TryGetValue(device, out Recording r) ? r : null;
+		Recording recording = device?.PendingCoopRecording;
 		if (recording == null)
 		{
 			return;
@@ -191,12 +193,12 @@ internal static class CoopReplayManager
 	// A visit without a single deploy (scout-out, abort) records nothing.
 	internal static void Finish(Device device, bool won)
 	{
-		Recording recording = Recordings.TryGetValue(device, out Recording r) ? r : null;
+		Recording recording = device?.PendingCoopRecording;
 		if (recording == null)
 		{
 			return;
 		}
-		Recordings.Remove(device);
+		device.PendingCoopRecording = null;
 		if (!recording.Commands.Any((JObject c) => (int)c["ct"] == 605))
 		{
 			Logger.Write($"[CoopReplay] coop visit by alliance={recording.AllianceId} base={recording.BaseId} had no deploys - no replay stored");

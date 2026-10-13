@@ -140,6 +140,18 @@ internal class CoopAttackStreamEntry : AvatarStreamEntry
 	// int MissionId (+0x2c), int AttackerLevel (+0x30), int AttackerScore
 	// (+0x34), int NumberOnePosCounter (+0x38), string AttackerName (+0x3c),
 	// long AttackerAvatarID (+0x40, ungated).
+	//
+	// Battle-log sidebar law (the log-list SIGSEGV): the sidebar groups each
+	// entry by BattleLogSideBarItem::getTileIndexForStreamEntry (0x22e565),
+	// which for this type answers the tile ONLY while
+	// MessageManager::isCurrentMission(entry.MissionId) holds - an active
+	// CoopState with getSecondsLeft() >= 1 and a matching mission id at
+	// MM+0x94 - and answers -1 otherwise; the sidebar then uses that value
+	// as a list index with no check ("LogicArrayList.get out of bounds -1"
+	// then fault 0x8). So this entry must never carry a mission id other
+	// than the current one, and the op timer must never read expired - see
+	// CoopMissionState.EffectiveEndTime and the broadcast guard in
+	// AttackCoopBaseMessage.
 	public override byte[] Encode
 	{
 		get

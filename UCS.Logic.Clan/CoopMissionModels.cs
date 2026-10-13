@@ -183,8 +183,35 @@ public class CoopMissionState
 
 	public List<CoopBase> Bases = new List<CoopBase>();
 
+	// The window a fresh operation runs for. Retail uses ~24h, but ops on
+	// this server never really end (nothing enforces the timer server-side),
+	// so the client-visible window must be long enough that the countdown
+	// never reads 0 while the alliance is still fighting - see
+	// EffectiveEndTime for what happens when it does.
+	public const int OpWindowSecs = 7 * 86400;
+
+	// The client counts the operation down from the 24166 end time
+	// (CoopState::getSecondsLeft) and gates every coop feature on it reading
+	// > 0 - "is the current mission". Most fatally,
+	// BattleLogSideBarItem::getTileIndexForStreamEntry answers -1 for a coop
+	// attack stream entry whose MissionId is not the current mission, and the
+	// sidebar then uses that -1 as a list index (engine logs
+	// "LogicArrayList.get out of bounds -1" and SIGSEGVs the moment the
+	// battle log is opened). Ops here never end, so the wire must never
+	// report an expired one: a saved EndTime in the past (ops started before
+	// this rule, or older than the window) is healed to a fresh window.
 	[JsonIgnore]
-	public int RemainingSecs => Math.Max(0, EndTime - (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+	public int EffectiveEndTime
+	{
+		get
+		{
+			int now = (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+			return EndTime > now ? EndTime : now + OpWindowSecs;
+		}
+	}
+
+	[JsonIgnore]
+	public int RemainingSecs => Math.Max(0, EffectiveEndTime - (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds());
 
 	// The client does NOT read the 24166 "difficulty" field as a difficulty:
 	// libg CoopMapScreen::createMission stores it at MessageManager+0x8c and
