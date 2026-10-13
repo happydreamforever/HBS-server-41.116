@@ -518,9 +518,14 @@ public static class AllianceManager
 			{
 				return CoopSabotageResult.NoPermission;
 			}
+			// NOTE: no EndTime check on purpose. Nothing else in this server
+			// enforces the 24h op window (attacks, notes and scout all work on
+			// an expired op, and the client enters the battlefield with 0
+			// remaining), so enforcing it here made sabotage the one button
+			// that toasts "time over" on a stale op - the dead-button bug
+			// this fixes. TimeOver stays reserved for "no op exists at all".
 			CoopMissionState mission = alliance.CoopMission;
-			int now = (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-			if (mission == null || mission.Bases == null || mission.Bases.Count == 0 || (mission.State == 1 && mission.EndTime <= now))
+			if (mission == null || mission.Bases == null || mission.Bases.Count == 0)
 			{
 				return CoopSabotageResult.BaseTimeOver;
 			}
