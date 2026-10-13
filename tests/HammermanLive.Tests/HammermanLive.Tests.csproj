@@ -18,6 +18,7 @@
     <Compile Include="../../UCS.Packets.Messages.Client/GoHomeMessage.cs" Link="GoHomeMessage.cs" />
     <Compile Include="../../UCS.Packets.Messages.Client/StartHammerManAttackMessage.cs" Link="StartHammerManAttackMessage.cs" />
     <Compile Include="../../UCS.Packets.Messages.Client/AttackCoopBaseMessage.cs" Link="AttackCoopBaseMessage.cs" />
+    <Compile Include="../../UCS.Packets.Messages.Client/CoopBattleReplayMessage.cs" Link="CoopBattleReplayMessage.cs" />
     <Compile Include="../../UCS.Packets.Messages.Server/HammermanDefendHomeDataMessage.cs" Link="HammermanDefendHomeDataMessage.cs" />
   </ItemGroup>
 </Project>

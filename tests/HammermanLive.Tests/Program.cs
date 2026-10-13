@@ -158,11 +158,12 @@ Check(complete.Sent.Single().Identifier == 24116 && complete.Player.Avatar.Resou
         "the coop battle leaves IsCoop armed on top of NpcData's IsNpc/LevelID pending state");
     Check(coop.Sent.Any(m => m is NpcDataMessage) && coop.Sent.Any(m => m is CoopBaseRealTimeStatusMessage),
         "the battle loads through 24133 and the tile status message follows");
-    var broadcast = ResourcesManager.Broadcasts.Single(b => b.AllianceId == 7 && b.Entry is UCS.Logic.Clan.StreamEntry.Entries.CoopAttackStreamEntry);
-    var coopEntry = (UCS.Logic.Clan.StreamEntry.Entries.CoopAttackStreamEntry)broadcast.Entry;
-    Check(coopEntry.MissionId == 22 && coopEntry.TileIndex == 2 && coopEntry.BaseId == 5
-        && coopEntry.AttackerAvatarID == coop.Player.Avatar.UserID && coopEntry.AttackerName == "kkk",
-        "the alliance broadcast carries the live op's mission id, base and attacker");
+    // The replay-less attack-start broadcast is gone: a type-30 entry without
+    // a replay id is exactly the disabled "View battle not available" state
+    // (BattleLogPopover::isReplayEnabled gates on getAttackReplayId() != 0),
+    // so the battle-log entry now rides Finish with the stored replay.
+    Check(ResourcesManager.Broadcasts.All(b => !(b.Entry is UCS.Logic.Clan.StreamEntry.Entries.CoopAttackStreamEntry)),
+        "no replay-less type-30 broadcast at attack start (the View battle entry rides Finish)");
     var coopTurn = new List<byte>();
     coopTurn.AddInt(900); coopTurn.AddInt(0); coopTurn.AddInt(0); coopTurn.Add((byte)0); coopTurn.AddInt(1);
     foreach (int n in new[] { 604, 30, 40, 5000000, 140 }) coopTurn.AddInt(n);
@@ -176,6 +177,23 @@ Check(complete.Sent.Single().Identifier == 24116 && complete.Player.Avatar.Resou
         "GoHome finishes the recording (retreat, no win) before the NPC settle clears the pending battle");
     Check(!coop.PendingBattleIsCoop && coop.PlayerState == UCS.Logic.Enums.State.LOGGED,
         "the coop settle clears the battle state");
+    // The coop watch request itself: a coop battle-log entry's enabled View
+    // battle button sends 14366 (NOT 14114 - the popover branches on the
+    // sidebar's coop flag), carrying exactly one LogicLong replay id.
+    var watchAsk = new List<byte>(); watchAsk.AddLong(1234567890123456789L);
+    var watch = new CoopBattleReplayMessage(coop, new Reader(watchAsk.ToArray()));
+    watch.Decode();
+    Check(watch.ReplayId == 1234567890123456789L, "14366 decodes the single LogicLong replay id");
+    watch.Process();
+    Check(coop.Sent.Last() is HomeBattleReplayFailedMessage,
+        "a coop watch miss answers 24116 instead of silence (the unhandled-message dead tap)");
+    UCS.Logic.Manager.CoopReplayManager.ReplayJsonOnHit = "{\"base_level\":\"level/generate/harbor_3.json\"}";
+    watch = new CoopBattleReplayMessage(coop, new Reader(watchAsk.ToArray()));
+    watch.Decode(); watch.Process();
+    var watchData = coop.Sent.Last() as HomeBattleReplayDataMessage;
+    Check(watchData != null && watchData.ActivityReplayId == 1234567890123456789L
+        && watchData.ActivityReplayJson.Contains("harbor_3"),
+        "a stored coop replay serves back through 24114 (the same generic-viewer reply 14114 uses)");
 }
 Console.WriteLine($"PASS: {checks} live defence packet and settlement checks (storage, CSV and avatar fixtures mocked)");
 Directory.SetCurrentDirectory(Path.GetTempPath());

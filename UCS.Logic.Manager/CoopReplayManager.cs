@@ -8,6 +8,7 @@ using UCS.Core;
 using UCS.Helpers.Binary;
 using UCS.Logic;
 using UCS.Logic.Clan;
+using UCS.Logic.Clan.StreamEntry.Entries;
 using UCS.Logic.DataSlots;
 using UCS.Logic.StreamEntry;
 using UCS.Packets;
@@ -21,10 +22,12 @@ namespace UCS.Logic.Manager;
 // The whole chain reuses live-proven shapes:
 //   - capture: ExecuteCommandsMessage relays the raw battle-command payloads
 //     the same way HammermanLiveDefence.Capture does for the defence waves;
-//   - broadcast: a DefenseLogAvatarStreamEntry (24412 type 11, Battle Log
-//     stream 0) with HasReplay=true - the exact vehicle the ActivityReplay
-//     harness proved end-to-end (entry renders, tap sends 14114, 24114 with
-//     the (3,3) generic-viewer trailer plays back);
+//   - broadcast: the type-30 CoopAttackStreamEntry itself (24412, Battle Log
+//     stream 0) with the replay id attached to its BattleReport tail - the
+//     exact gate the View battle button reads. The watch request the enabled
+//     button sends is 14366 CoopBattleReplayMessage; the 24114 reply is the
+//     same generic-viewer replay data message the ActivityReplay harness
+//     live-proved end-to-end for 14114;
 //   - payload: the replay JSON shape of Config/activity_replay*.json
 //     ({level, attacker, defender, cmd[], base_level, end_tick, seed, ...}),
 //     where cmd entries are {ct, c:{base:{t}, d, i?, x, y}} for exactly the
@@ -190,24 +193,29 @@ internal static class CoopReplayManager
 	// ---------------------------------------------------------------- finish
 
 	// GoHomeMessage calls this while the pending-battle fields are still set.
-	// A visit without a single deploy (scout-out, abort) records nothing.
-	internal static void Finish(Device device, bool won)
+	// A visit without a single recorded battle action (scout-out, abort)
+	// records nothing. Any recorded action stores - spells-only barrages are
+	// core coop play (softening a base for teammates) and replay fine: the
+	// level re-simulates the spell damage from the command stream.
+	// Returns the battle-log entry that was broadcast, or null when nothing
+	// was stored.
+	internal static AvatarStreamEntry Finish(Device device, bool won)
 	{
 		Recording recording = device?.PendingCoopRecording;
 		if (recording == null)
 		{
-			return;
+			return null;
 		}
 		device.PendingCoopRecording = null;
-		if (!recording.Commands.Any((JObject c) => (int)c["ct"] == 605))
+		if (recording.Commands.Count == 0)
 		{
-			Logger.Write($"[CoopReplay] coop visit by alliance={recording.AllianceId} base={recording.BaseId} had no deploys - no replay stored");
-			return;
+			Logger.Write($"[CoopReplay] coop visit by alliance={recording.AllianceId} base={recording.BaseId} had no battle actions - no replay stored");
+			return null;
 		}
 
 		long replayId = DateTime.UtcNow.Ticks;
 		JObject replay = BuildReplayJson(recording);
-		DefenseLogAvatarStreamEntry entry = BuildLogEntry(recording, device, replayId, won);
+		CoopAttackStreamEntry entry = BuildLogEntry(recording, device, replayId, won);
 
 		lock (Lock)
 		{
@@ -218,6 +226,7 @@ internal static class CoopReplayManager
 		}
 		Logger.Write($"[CoopReplay] stored replay {replayId}: alliance={recording.AllianceId} mission={recording.MissionId} " +
 			$"base={recording.BaseId} ('{recording.BaseName}') commands={recording.Commands.Count} endTick={recording.LastSubTick}");
+		return entry;
 	}
 
 	internal static JObject BuildReplayJson(Recording recording)
@@ -316,39 +325,46 @@ internal static class CoopReplayManager
 		};
 	}
 
-	// The battle-log entry members see. Type 11 (defense log) is the entry the
-	// ActivityReplay harness live-proved: BattleReport carries the Watch
-	// button (HasReplay + ReplayId), EnemyAttack names the attacker.
-	internal static DefenseLogAvatarStreamEntry BuildLogEntry(Recording recording, Device device, long replayId, bool won)
+	// The battle-log entry members see: the type-30 coop attack entry itself,
+	// carrying the replay. libg gates the View battle button on the entry's
+	// BattleReport tail (BattleLogPopover::isReplayEnabled 0x229ea8): the
+	// wire's [bool hasReplay][long replayId] pair fills AttackReplayId
+	// (+0x14), and a zero id is exactly the disabled "View battle not
+	// available" state. Tapping the enabled button sends 14366
+	// CoopBattleReplayMessage with that id (NOT 14114 - the sidebar marks coop
+	// entries with its own flag and the popover branches on it), which the
+	// server answers through the same 24114 replay-data path as 14114.
+	// Field1..3 are the client-version ints isReplayEnabled also checks
+	// (major must be 30, content must equal the client's own).
+	internal static CoopAttackStreamEntry BuildLogEntry(Recording recording, Device device, long replayId, bool won)
 	{
-		return new DefenseLogAvatarStreamEntry
+		return new CoopAttackStreamEntry
 		{
 			EntryID = replayId,
 			CreationTimeStamp = TimeManager.getLocalTimeStamp(),
 			HasEntryId = true,
 			IsRemoved = false,
 			IsNew = true,
+			BaseId = recording.BaseId,
+			TileIndex = recording.TileIndex,
+			MissionId = recording.MissionId,
+			AttackerAvatarID = recording.AttackerJson?.Value<long?>("hid") ?? 0L,
+			AttackerName = recording.AttackerJson?.Value<string>("name") ?? "?",
+			AttackerLevel = recording.AttackerTownHall,
+			AttackerScore = recording.AttackerScore,
 			BattleReport = new BattleReportData
 			{
-				// 1024 = the defense-log report key (BattleReportData's own
-				// defense factory value); Field1..3 are the client-version
-				// ints AvatarStreamMessage re-states when serving from store.
-				ReportKey = 1024,
+				// The report key IS the coop tile for type 30
+				// (BattleLogSideBarItem::getTileIndexForStreamEntry groups by
+				// it), so it must repeat TileIndex, not the 1024/2563 report
+				// keys the home entries use.
+				ReportKey = recording.TileIndex,
+				ReportJson = "{\"l2\":[],\"st\":{\"o\":false,\"td\":" + (won ? "true" : "false") + ",\"h\":false,\"evp\":true},\"un\":[],\"l\":[],\"su\":[]}",
 				Field1 = device?.ClientMajorVersion ?? 30,
 				Field2 = device?.ClientBuild ?? 125,
 				Field3 = device?.ClientContentVersion ?? 0,
 				HasReplay = true,
 				ReplayId = replayId
-			},
-			EnemyAttack = new EnemyAttackData
-			{
-				Stars = won ? 1 : 0,
-				ScoreChange = 0,
-				AttackerLevel = recording.AttackerTownHall,
-				AttackerMedals = recording.AttackerScore,
-				AttackerId = recording.AttackerJson?.Value<long?>("hid") ?? 0L,
-				AttackerNumberOnePosCounter = 0,
-				AttackerName = (recording.AttackerJson?.Value<string>("name") ?? "?") + " → " + (string.IsNullOrEmpty(recording.BaseName) ? "coop base" : recording.BaseName)
 			}
 		};
 	}
@@ -438,7 +454,7 @@ internal static class CoopReplayManager
 		}
 	}
 
-	private static void BroadcastAndQueue(JObject store, Recording recording, DefenseLogAvatarStreamEntry entry, long replayId)
+	private static void BroadcastAndQueue(JObject store, Recording recording, AvatarStreamEntry entry, long replayId)
 	{
 		string entryJson = null; // serialized lazily; only needed when someone is offline
 		HashSet<long> online = new HashSet<long>();
@@ -579,6 +595,15 @@ internal static class CoopReplayManager
 					defense.BattleReport.Field1 = device.ClientMajorVersion;
 					defense.BattleReport.Field2 = device.ClientBuild;
 					defense.BattleReport.Field3 = device.ClientContentVersion;
+				}
+				else if (entry is CoopAttackStreamEntry coopEntry)
+				{
+					// Same version-int re-stamp for the coop Watch entries -
+					// the View battle gate rejects stale major/content
+					// versions.
+					coopEntry.BattleReport.Field1 = device.ClientMajorVersion;
+					coopEntry.BattleReport.Field2 = device.ClientBuild;
+					coopEntry.BattleReport.Field3 = device.ClientContentVersion;
 				}
 				device.SendAvatarStreamEntry(entry, 0);
 			}

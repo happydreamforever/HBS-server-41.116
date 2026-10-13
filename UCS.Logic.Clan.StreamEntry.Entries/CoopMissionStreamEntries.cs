@@ -112,8 +112,10 @@ internal class CoopAttackStreamEntry : AvatarStreamEntry
 	public CoopAttackStreamEntry()
 	{
 		StreamEntryType = 30;
-		// Coop battles store no replay: the gate stays false so the client's
-		// optional AttackReplayId long is never expected on the wire.
+		// BattleReportData defaults HasReplay to true; an entry that carries
+		// no replay must say so explicitly or the encoder would write a
+		// gated-long ReplayId of 0. CoopReplayManager.BuildLogEntry flips
+		// this back on with the stored replay id.
 		BattleReport.HasReplay = false;
 	}
 
@@ -134,8 +136,9 @@ internal class CoopAttackStreamEntry : AvatarStreamEntry
 
 	// libg CoopAttackStreamEntry::decode (0x3253ad) reads the
 	// BattleReportStreamEntry fields first - int tile index (+0x24), battle
-	// log JSON string (+0x10), major/build/content version ints
-	// (+0x18/+0x1c/+0x20), replay gate (+0x14) - and then the coop tail:
+	// log JSON string (+0x10), AttackReplayId (+0x14, a pointer filled only
+	// when the wire's [bool hasReplay] gate is true), major/build/content
+	// version ints (+0x18/+0x1c/+0x20) - and then the coop tail:
 	// int (+0x28, consumed by the battle-log popover alongside MissionId),
 	// int MissionId (+0x2c), int AttackerLevel (+0x30), int AttackerScore
 	// (+0x34), int NumberOnePosCounter (+0x38), string AttackerName (+0x3c),
@@ -201,6 +204,9 @@ internal class CoopAttackStreamEntry : AvatarStreamEntry
 		AttackerNumberOnePosCounter = jobj.Value<int>("AttackerNumberOnePosCounter");
 		BattleReport = new BattleReportData();
 		BattleReport.LoadFromJObject(jobj.Value<JObject>("BattleReport") ?? new JObject());
-		BattleReport.HasReplay = false;
+		// The stored HasReplay/ReplayId pair is kept as saved: the offline
+		// queue round-trips the SAME entry CoopReplayManager broadcast, and
+		// wiping the replay flag here would hand rejoining members a dead
+		// "View battle not available" button.
 	}
 }

@@ -10,6 +10,7 @@ namespace UCS.Core
         internal static void Write(string s) { }
         internal static void WriteWarning(string s) { }
         internal static void WriteDebug(string s) { }
+        internal static void WriteError(string s) { }
     }
 }
 namespace UCS.Files.CSV_Logic { internal class ExperienceLevels { internal int AttackCost = 8800; } }
@@ -149,10 +150,17 @@ namespace UCS.Logic.Manager
     internal static class CoopReplayManager
     {
         internal static readonly List<string> Log = new();
+        // When non-null, the watch lookup "has" this replay json.
+        internal static string ReplayJsonOnHit;
         internal static void Begin(Device d, UCS.Logic.Clan.Alliance alliance, UCS.Logic.Clan.CoopBase coopBase) => Log.Add("begin");
         internal static void Capture(Device d, int subTick, int commandType, byte[] payload) => Log.Add($"capture:{commandType}");
         internal static void SendPendingEntries(Device d) { }
         internal static void Finish(Device d, bool won) => Log.Add($"finish:{won}");
+        internal static bool TryLoadReplay(long replayId, out string replayJson)
+        {
+            replayJson = ReplayJsonOnHit;
+            return ReplayJsonOnHit != null;
+        }
     }
     internal static class ResourcesManager
     {
@@ -241,6 +249,12 @@ namespace UCS.Packets.Messages.Server
         internal SabotageCostMessage(Device d) : base(d) { Identifier = 24377; }
     }
     internal class HomeBattleReplayFailedMessage : Message { internal int Reason; internal HomeBattleReplayFailedMessage(Device d) : base(d) { Identifier = 24116; } }
+    internal class HomeBattleReplayDataMessage : Message
+    {
+        internal long ActivityReplayId;
+        internal string ActivityReplayJson;
+        internal HomeBattleReplayDataMessage(Device d) : base(d) { Identifier = 24114; }
+    }
     internal class OwnHomeDataMessage : Message { internal OwnHomeDataMessage(Device d) : base(d) { Identifier = 24101; } }
     internal class AvatarStreamMessage : Message { internal AvatarStreamMessage(Device d) : base(d) { } }
     internal class CanProceedMessage : Message { internal CanProceedMessage(Device d) : base(d) { Identifier = 24117; } }

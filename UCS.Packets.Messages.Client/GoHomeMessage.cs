@@ -51,7 +51,8 @@ internal class GoHomeMessage : Message
 		if (confirmed) BonusLoot.Credit(Device);
 		// Must run while the coop pending-battle flag is still set (the settle
 		// below clears it). Records the fight and hands every alliance member
-		// a watchable battle-log entry; a visit with no deploys stores nothing.
+		// a watchable battle-log entry; a visit with no battle actions stores
+		// nothing.
 		if (Device.PendingBattleIsCoop)
 		{
 			CoopReplayManager.Finish(Device, confirmed && BonusLoot?.Won == 1);

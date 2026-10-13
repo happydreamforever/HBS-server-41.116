@@ -50,6 +50,10 @@ internal class MessageFactory
 				typeof(HomeBattleReplayMessage)
 			},
 			{
+				14366,
+				typeof(CoopBattleReplayMessage)
+			},
+			{
 				14135,
 				typeof(VisitNpcMessage)
 			},

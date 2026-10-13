@@ -53,27 +53,15 @@ internal class AttackCoopBaseMessage : Message
 		// the live "recording silently lost" bug.
 		Device.PendingBattleIsCoop = true;
 		CoopReplayManager.Begin(Device, alliance, coopBase);
-		int missionId = alliance.CoopMission?.MissionId ?? -1;
-		// The entry is only broadcast for a live mission: the client's
-		// battle-log sidebar resolves each coop attack entry's tile through
-		// MessageManager::isCurrentMission(entry.MissionId) and indexes its
-		// list with the result - an entry that is "not the current mission"
-		// becomes tile -1 and SIGSEGVs the log list the moment it opens.
-		if (missionId > 0)
-		{
-			CoopAttackStreamEntry entry = new CoopAttackStreamEntry
-			{
-				BaseId = coopBase.BaseId,
-				TileIndex = coopBase.TileIndex,
-				MissionId = missionId,
-				AttackerAvatarID = avatar.UserID,
-				AttackerName = avatar.AvatarName ?? "",
-				AttackerLevel = avatar.AvatarLevel,
-				AttackerScore = avatar.m_vScore,
-				AttackerNumberOnePosCounter = avatar.NumberOnePosCounter
-			};
-			ResourcesManager.SendAvatarStreamEntryToAllianceMembers(alliance.AllianceId, entry);
-		}
+		// No stream entry is broadcast at attack START: the battle-log entry
+		// for a coop attack is the Watch vehicle itself (its BattleReport
+		// carries the replay id the View battle button needs), and no replay
+		// exists until the battle ends. A replay-less type-30 entry here was
+		// the live "View battle not available" bug - BattleLogPopover::
+		// isReplayEnabled (0x229ea8) disables the button whenever
+		// getAttackReplayId() is 0. CoopReplayManager.Finish broadcasts the
+		// entry with the stored replay once GoHome lands; the under-attack
+		// state meanwhile rides 24333/24166, not the stream.
 		new CoopBaseRealTimeStatusMessage(Device)
 		{
 			CoopBase = coopBase.ToRealTime()

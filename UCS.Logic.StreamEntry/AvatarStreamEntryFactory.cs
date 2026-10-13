@@ -1,5 +1,6 @@
 using System;
 using Newtonsoft.Json.Linq;
+using UCS.Logic.Clan.StreamEntry.Entries;
 
 namespace UCS.Logic.StreamEntry;
 
@@ -15,6 +16,16 @@ internal static class AvatarStreamEntryFactory
 				return new DefenseLogAvatarStreamEntry();
 			case 12:
 				return new AttackLogAvatarStreamEntry();
+			// The coop battle-log family: the client's
+			// AvatarStreamEntryFactory covers types 3..30, 60 and 99, and the
+			// offline queue's SaveToJObject -> UniversalLoadAndCreate
+			// round-trip re-creates exactly what was broadcast - a stored
+			// coop entry hitting an unknown-type throw here would drop it
+			// from every rejoining member's queue.
+			case 30:
+				return new CoopAttackStreamEntry();
+			case 99:
+				return new CoopMissionSummaryStreamEntry();
 			default:
 				throw new Exception($"Unknown AvatarStreamEntryType: {type}");
 		}

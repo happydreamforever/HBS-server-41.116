@@ -485,9 +485,9 @@ Check((int)rejson["buildings"][1]["l2x"]! == 12, "reloaded home still has the sy
 // CoopReplayManager records what a member plays against a coop base and hands
 // the alliance a battle-log Watch entry. The checks mirror the live chain:
 // raw 30.125 command payloads -> fixture-shaped cmd JSON -> full replay JSON ->
-// type-11 entry that survives the offline queue's JObject round-trip -> the
-// file-backed store that the 14114 Watch tap reads. Runs in the temp cwd, so
-// Saves/coop_replays.json is a throwaway.
+// type-30 entry that survives the offline queue's JObject round-trip -> the
+// file-backed store that the 14366 coop Watch tap reads. Runs in the temp cwd,
+// so Saves/coop_replays.json is a throwaway.
 var crm = Type("UCS.Logic.Manager.CoopReplayManager");
 object Invoke(string name, params object[] args) => crm.GetMethod(name, flags)!.Invoke(null, args)!;
 
@@ -534,9 +534,14 @@ Check(Invoke("BuildCommandJson", 603, Wire(1)) == null, "603 EndCombat stays unr
     Check(liveCmds.Count == 1 && (int)((JObject)liveCmds[0]!)["ct"]! == 604,
         "Capture appends the spell command to the device's own recording");
     Check((int)Get(armed, "LastSubTick")! == 950, "Capture tracks the battle's max sub-tick (EndCombat advances the clock without being stored)");
-    Invoke("Finish", recDevice, false);
+    var finished = Invoke("Finish", recDevice, false);
     Check(Get(recDevice, "PendingCoopRecording") == null,
-        "Finish consumes the recording (retreat with no deploys stores nothing and clears the field)");
+        "Finish consumes the recording and clears the device field");
+    Check(finished != null && finished.GetType().Name == "CoopAttackStreamEntry",
+        "a spells-only softening run stores (any recorded action counts - the live log's 3x CastSpell, 0 deploys battle)");
+    Invoke("Begin", recDevice, coopAlliance, liveBase);
+    Check(Invoke("Finish", recDevice, false) == null && Get(recDevice, "PendingCoopRecording") == null,
+        "a zero-command visit (scout-out / abort) stores nothing, broadcasts nothing and still clears the field");
 }
 
 // The attacker JSON builder must survive an uninitialized avatar (null slot
@@ -576,17 +581,21 @@ Check((string)replay["defender"]!["name"]! == "Power Cell" && (int)replay["defen
     "defender synthesized from the level (max building lvl+1) with the base name");
 
 // The battle-log entry must survive the offline queue's exact round-trip:
-// SaveToJObject -> AvatarStreamEntryFactory.UniversalLoadAndCreate.
+// SaveToJObject -> AvatarStreamEntryFactory.UniversalLoadAndCreate - including
+// the HasReplay/ReplayId pair the View battle gate reads (libg
+// BattleLogPopover::isReplayEnabled disables the button whenever the replay id
+// is 0 - the live "View battle not available" bug).
 object entry = Invoke("BuildLogEntry", recording, null, 123456789L, true)!;
+Check(entry.GetType().Name == "CoopAttackStreamEntry", "the battle-log entry is the type-30 coop attack itself");
 var entryJson = (JObject)entry.GetType().GetProperty("SaveToJObject", flags)!.GetValue(entry)!;
-Check((int)entryJson["StreamEntryType"]! == 11, "log entry serializes as type 11 (defense log - the live-proven Watch vehicle)");
+Check((int)entryJson["StreamEntryType"]! == 30, "log entry serializes as type 30 (the entry the battle log groups by coop tile)");
 object recreated = Type("UCS.Logic.StreamEntry.AvatarStreamEntryFactory").GetMethod("UniversalLoadAndCreate", flags)!.Invoke(null, new object[] { entryJson })!;
-Check(recreated.GetType().Name == "DefenseLogAvatarStreamEntry", "stored entry JSON re-creates as a DefenseLog entry");
+Check(recreated.GetType().Name == "CoopAttackStreamEntry", "stored entry JSON re-creates as a CoopAttack entry");
 var report = Get(recreated, "BattleReport");
-Check((bool)Get(report, "HasReplay") && (long)Get(report, "ReplayId") == 123456789L, "BattleReport round-trips HasReplay + the id the 14114 tap sends");
-var attack = Get(recreated, "EnemyAttack");
-Check((int)Get(attack, "Stars") == 1 && (string)Get(attack, "AttackerName")! == "Kestrel → Power Cell",
-    "EnemyAttack round-trips the win star and the 'attacker → base' name");
+Check((bool)Get(report, "HasReplay") && (long)Get(report, "ReplayId") == 123456789L, "BattleReport round-trips HasReplay + the id the 14366 tap sends");
+Check((int)Get(recreated, "BaseId")! == 3 && (int)Get(recreated, "MissionId")! == 22 && (long)Get(recreated, "AttackerAvatarID")! == 410026L
+    && (string)Get(recreated, "AttackerName")! == "Kestrel" && (int)Get(report, "ReportKey")! == 4,
+    "coop fields round-trip and the report key IS the tile (what the sidebar groups by for type 30)");
 
 // Store round-trip + eviction, against the temp-cwd Saves/coop_replays.json.
 object store = Invoke("LoadStore")!;
