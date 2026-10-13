@@ -37,8 +37,6 @@ internal class AttackCoopBaseMessage : Message
 		Device.ClearPendingBattle();
 		Device.PendingBattleTargetId = coopBase.BaseId;
 		Device.PendingBattleIsNpc = true;
-		Device.PendingBattleIsCoop = true;
-		CoopReplayManager.Begin(Device, alliance, coopBase);
 		Logger.Write($"[Alliance] AttackCoopBase player={avatar.UserID} alliance={alliance.AllianceId} base={CoopBaseIndex}");
 		new NpcDataMessage(Device)
 		{
@@ -48,6 +46,13 @@ internal class AttackCoopBaseMessage : Message
 			LevelFileOverride = string.IsNullOrEmpty(coopBase.LevelFile) ? "level/generate/harbor_empty.json" : coopBase.LevelFile,
 			NpcGlobalIdOverride = coopBase.NpcGlobalId
 		}.Send();
+		// NpcDataMessage.Encode runs on Send and re-arms the pending battle for
+		// the plain NPC flow (ClearPendingBattle + TargetId/IsNpc only), so the
+		// coop recording must be armed AFTER the send or the ClearPendingBattle
+		// inside Encode wipes it and ExecuteCommands/GoHome never see IsCoop -
+		// the live "recording silently lost" bug.
+		Device.PendingBattleIsCoop = true;
+		CoopReplayManager.Begin(Device, alliance, coopBase);
 		int missionId = alliance.CoopMission?.MissionId ?? -1;
 		// The entry is only broadcast for a live mission: the client's
 		// battle-log sidebar resolves each coop attack entry's tile through

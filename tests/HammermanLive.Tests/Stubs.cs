@@ -22,6 +22,9 @@ namespace UCS.Logic
         internal const long HammermanTestPlayerId = 100026;
         internal const int HammermanEventIndex = 7;
         internal long UserID = 42;
+        internal long AllianceId;
+        internal string AvatarName = "kkk";
+        internal int m_vScore = 4321, NumberOnePosCounter;
         internal int AvatarLevel = 37, HammermanStage = 1, HammermanPendingStage;
         internal bool HammermanPendingWins, HammermanEventCompleted;
         internal int Resource_Resource1 = 1000000, Resource_Resource2 = 600, Resource_Resource3 = 700, Resource_Resource4 = 800;
@@ -49,6 +52,65 @@ namespace UCS.Logic
     {
         internal static int[] ForTile(long tile) => new int[5];
         internal static string Describe(int[] loot) => "";
+    }
+}
+namespace UCS.Logic.Clan
+{
+    internal class CoopBaseRealTime { }
+    internal class CoopBase
+    {
+        internal int BaseId, TileIndex, NpcGlobalId, State, RemainingHpPercent, RemainingHp, RemainingDefenses, AttackCount, SabotageCount;
+        internal string Name = "", Note = "", NoteEditorName = "", LevelFile = "", LevelJson = "";
+        internal CoopBaseRealTime ToRealTime() => new();
+    }
+    internal class CoopMissionState
+    {
+        internal int MissionId = -1, AreaIndex;
+        internal List<UCS.Logic.Clan.CoopBase> Bases = new();
+        internal bool SummaryReported;
+    }
+    internal class Alliance
+    {
+        internal long AllianceId;
+        internal int Score;
+        internal CoopMissionState CoopMission = new();
+    }
+    // In-memory stand-in for the real alliance store: just enough roster for
+    // the coop attack flow (base lookup and the once-only summary).
+    internal static class AllianceManager
+    {
+        internal static readonly Dictionary<long, Alliance> Store = new();
+        internal static bool TryGetCoopBase(long allianceId, int baseIndex, out Alliance alliance, out CoopBase coopBase)
+        {
+            Store.TryGetValue(allianceId, out alliance);
+            coopBase = null;
+            List<CoopBase> bases = alliance?.CoopMission?.Bases;
+            if (bases == null || baseIndex < 0 || baseIndex >= bases.Count) return false;
+            coopBase = bases[baseIndex];
+            return coopBase != null;
+        }
+        internal static bool TryMarkCoopSummaryReported(long allianceId, out Alliance alliance)
+        {
+            Store.TryGetValue(allianceId, out alliance);
+            if (alliance == null || alliance.CoopMission.SummaryReported) return false;
+            alliance.CoopMission.SummaryReported = true;
+            return true;
+        }
+    }
+}
+namespace UCS.Logic.Clan.StreamEntry.Entries
+{
+    // Field-for-field with the real entries, minus the wire encoders the
+    // AttackCoopBase flow does not exercise in this suite.
+    internal class CoopAttackStreamEntry
+    {
+        internal int BaseId, TileIndex, MissionId, AttackerLevel, AttackerScore, AttackerNumberOnePosCounter;
+        internal long AttackerAvatarID;
+        internal string AttackerName = "";
+    }
+    internal class CoopMissionSummaryStreamEntry
+    {
+        internal int MissionId, Difficulty, VpsGained, TotalVps, AttackCount, SabotageCount, ReportCount, NewItemsCount;
     }
 }
 namespace UCS.Logic.Manager
@@ -82,13 +144,20 @@ namespace UCS.Logic.Manager
     }
     internal static class ClientTimeManager { internal static int GetClientUnixTime(long id) => 1789387200; }
     internal static class ActivityReplayManager { internal static void SendTestEntriesAfterClientLoad(Device d) { } }
-    // Inert stand-in for the coop replay recorder: the hammerman suite's
-    // battles are never coop visits, so capture/finish/pending-delivery no-op.
+    // Stand-in for the coop replay recorder that records the message-order
+    // chain it is called in (the hammerman battles never hit these paths).
     internal static class CoopReplayManager
     {
-        internal static void Capture(Device d, int subTick, int commandType, byte[] payload) { }
+        internal static readonly List<string> Log = new();
+        internal static void Begin(Device d, UCS.Logic.Clan.Alliance alliance, UCS.Logic.Clan.CoopBase coopBase) => Log.Add("begin");
+        internal static void Capture(Device d, int subTick, int commandType, byte[] payload) => Log.Add($"capture:{commandType}");
         internal static void SendPendingEntries(Device d) { }
-        internal static void Finish(Device d, bool won) { }
+        internal static void Finish(Device d, bool won) => Log.Add($"finish:{won}");
+    }
+    internal static class ResourcesManager
+    {
+        internal static readonly List<(long AllianceId, object Entry)> Broadcasts = new();
+        internal static void SendAvatarStreamEntryToAllianceMembers(long allianceId, object entry) => Broadcasts.Add((allianceId, entry));
     }
     internal static class VictoryPointManager { internal static void PersistAvatar(UCS.Logic.ClientAvatar avatar) { } }
     internal sealed class CoopClientLogicRandom
@@ -175,4 +244,33 @@ namespace UCS.Packets.Messages.Server
     internal class OwnHomeDataMessage : Message { internal OwnHomeDataMessage(Device d) : base(d) { Identifier = 24101; } }
     internal class AvatarStreamMessage : Message { internal AvatarStreamMessage(Device d) : base(d) { } }
     internal class CanProceedMessage : Message { internal CanProceedMessage(Device d) : base(d) { Identifier = 24117; } }
+    internal class AttackCoopBaseFailedMessage : Message { internal int Reason; internal AttackCoopBaseFailedMessage(Device d) : base(d) { Identifier = 24330; } }
+    internal class CoopBaseRealTimeStatusMessage : Message
+    {
+        internal UCS.Logic.Clan.CoopBaseRealTime CoopBase;
+        internal CoopBaseRealTimeStatusMessage(Device d) : base(d) { Identifier = 24333; }
+    }
+    // Encodes with the REAL NpcDataMessage device-state law: Send runs Encode,
+    // which re-arms the pending battle for the plain NPC flow
+    // (ClearPendingBattle, then TargetId=LevelID + IsNpc, scout excepted).
+    // The coop recorder must be armed around this send - exactly what the
+    // coop attack test pins down.
+    internal class NpcDataMessage : Message
+    {
+        internal int LevelID, CoopBaseTileIndex, NpcGlobalIdOverride;
+        internal bool ScoutMode;
+        internal string LevelFileOverride = "";
+        internal NpcDataMessage(Device d) : base(d) { Identifier = 24133; }
+        internal override void Encode()
+        {
+            if (!ScoutMode) Device.PlayerState = UCS.Logic.Enums.State.IN_BATTLE;
+            Device.ClearPendingBattle();
+            if (!ScoutMode)
+            {
+                Device.PendingBattleTargetId = LevelID;
+                Device.PendingBattleIsNpc = true;
+            }
+            UCS.Logic.Manager.CoopReplayManager.Log.Add("npcdata-encode");
+        }
+    }
 }

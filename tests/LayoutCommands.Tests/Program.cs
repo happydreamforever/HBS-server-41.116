@@ -352,6 +352,62 @@ Check((int)rejson["buildings"][1]["l2x"]! == 12, "reloaded home still has the sy
     Check((int)stateType.GetProperty("EffectiveEndTime", flags)!.GetValue(healedState)! == nowSecs + 3600,
         "a live op end time passes through the heal unchanged");
 
+    // The 24166 wire itself. libg's handler (MessageManager::receiveMessage
+    // +0xa07) copies the trailing int to MessageManager+0x94 - the id
+    // isCurrentMission compares every coop stream entry against (the timer
+    // half is the end-time int, +0x80). A remaining-time value there made
+    // every coop attack entry read as "not the current mission", its tile
+    // resolve to -1, and the battle-log list crash on open ("out of bounds
+    // -1/150"); the client derives the countdown from the end time and never
+    // needs a remaining-seconds field.
+    var am = Type("UCS.Logic.Clan.AllianceManager");
+    var founderType = Type("UCS.Logic.Clan.AllianceMember");
+    object MakeFounder(long id)
+    {
+        object f = Activator.CreateInstance(founderType)!;
+        founderType.GetField("AvatarId", flags).SetValue(f, id);
+        return f;
+    }
+    var create = am.GetMethod("Create", flags, null,
+        new[] { typeof(string), typeof(string), typeof(int), typeof(int), typeof(int), typeof(bool), founderType }, null)!;
+    object alliance = create.Invoke(null, new object[] { "wiretest", "", 0, 0, 0, false, MakeFounder(410037L) })!;
+    long allianceId = (long)Type("UCS.Logic.Clan.Alliance").GetField("AllianceId", flags).GetValue(alliance)!;
+    var startMission = am.GetMethod("TryStartCoopMission", flags)!;
+    Check((bool)startMission.Invoke(null, new object[] { allianceId, 22, null, null })!,
+        "TryStartCoopMission starts operation 22 for the wire test");
+
+    var coopDevice = RuntimeHelpers.GetUninitializedObject(Type("UCS.Packets.Device"));
+    var wireAvatar = RuntimeHelpers.GetUninitializedObject(Type("UCS.Logic.ClientAvatar"));
+    var avatarType = wireAvatar.GetType();
+    avatarType.GetField("AllianceId", flags)!.SetValue(wireAvatar, allianceId);
+    var wireLevel = RuntimeHelpers.GetUninitializedObject(Type("UCS.Logic.Level"));
+    wireLevel.GetType().GetField("Avatar", flags)!.SetValue(wireLevel, wireAvatar);
+    coopDevice.GetType().GetField("Player", flags)!.SetValue(coopDevice, wireLevel);
+
+    byte[] WireOf(string typeName)
+    {
+        object m = Activator.CreateInstance(Type(typeName), new object[] { coopDevice })!;
+        Call(m, "Encode");
+        return ((List<byte>)m.GetType().GetField("Data", flags)!.GetValue(m)!).ToArray();
+    }
+    int BeInt(byte[] b, int i) => BitConverter.ToInt32(new[] { b[i + 3], b[i + 2], b[i + 1], b[i] }, 0);
+
+    byte[] opWire = WireOf("UCS.Packets.Messages.Server.CoopMissionDataMessage");
+    Check(BeInt(opWire, 0) == 22 && BeInt(opWire, 24) == 7,
+        $"24166 live-op head is [missionId 22][5 ints][baseCount 7] (got {BeInt(opWire, 0)}/{BeInt(opWire, 24)})");
+    Check(BeInt(opWire, 12) > (int)DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+        "24166 end time (int4) serves the healed future window on the wire");
+    int trailing = BeInt(opWire, opWire.Length - 4);
+    Check(trailing == 22,
+        $"24166 trailing int is the mission id (isCurrentMission gate at MessageManager+0x94), not remaining secs (got {trailing})");
+
+    object bareAlliance = create.Invoke(null, new object[] { "wiretest2", "", 0, 0, 0, false, MakeFounder(410038L) })!;
+    avatarType.GetField("AllianceId", flags)!.SetValue(wireAvatar,
+        (long)Type("UCS.Logic.Clan.Alliance").GetField("AllianceId", flags).GetValue(bareAlliance)!);
+    byte[] bareWire = WireOf("UCS.Packets.Messages.Server.CoopMissionDataMessage");
+    Check(bareWire.Length == 32 && BeInt(bareWire, 0) == -1 && BeInt(bareWire, 28) == -1,
+        "24166 no-op encodes [missionId -1][6 zeros][baseCount 0][current-mission -1] (32 bytes)");
+
     var baseType = Type("UCS.Logic.Clan.CoopBase");
     var wire = (byte[])baseType.GetProperty("Encode", flags)!.GetValue(Activator.CreateInstance(baseType))!;
     Check(wire.Length >= 28 && wire[24] == 0xff && wire[25] == 0xff && wire[26] == 0xff && wire[27] == 0xff,

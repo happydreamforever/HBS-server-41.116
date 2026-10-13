@@ -136,6 +136,47 @@ var complete = new Device();
 complete.Player.Avatar.HammermanEventCompleted = true;
 new StartHammerManAttackMessage(complete, new Reader(Array.Empty<byte>())).Process();
 Check(complete.Sent.Single().Identifier == 24116 && complete.Player.Avatar.Resource_Resource1 == 1000000, "Completed events cannot charge or award stage seven again");
+// --- coop attack: the recording must survive NpcDataMessage's re-arm --------
+// NpcDataMessage.Encode runs inside Send and re-arms the pending battle for
+// the plain NPC flow (ClearPendingBattle + TargetId=LevelID + IsNpc), so the
+// coop flags and the recording must be armed AFTER that send. Arming before
+// it let the encode wipe them: 14102 never captured, GoHome never finished -
+// the live "recording silently lost" bug (zero [CoopReplay] log lines).
+{
+    var coop = new Device();
+    coop.Player.Avatar.AllianceId = 7;
+    var coopMission = new UCS.Logic.Clan.CoopMissionState { MissionId = 22, AreaIndex = 21 };
+    var coopTarget = new UCS.Logic.Clan.CoopBase { BaseId = 5, TileIndex = 2, NpcGlobalId = 700001, State = 1 };
+    coopMission.Bases.Add(coopTarget);
+    UCS.Logic.Clan.AllianceManager.Store[7] = new UCS.Logic.Clan.Alliance { AllianceId = 7, CoopMission = coopMission };
+    var attackAsk = new List<byte>(); attackAsk.AddInt(0);
+    var attack = new AttackCoopBaseMessage(coop, new Reader(attackAsk.ToArray()));
+    attack.Decode(); attack.Process();
+    Check(CoopReplayManager.Log.SequenceEqual(new[] { "npcdata-encode", "begin" }),
+        "Begin arms the recording after the NpcData encode (the clear+re-arm inside Encode cannot wipe it)");
+    Check(coop.PendingBattleIsCoop && coop.PendingBattleIsNpc && coop.PendingBattleTargetId == 2,
+        "the coop battle leaves IsCoop armed on top of NpcData's IsNpc/LevelID pending state");
+    Check(coop.Sent.Any(m => m is NpcDataMessage) && coop.Sent.Any(m => m is CoopBaseRealTimeStatusMessage),
+        "the battle loads through 24133 and the tile status message follows");
+    var broadcast = ResourcesManager.Broadcasts.Single(b => b.AllianceId == 7 && b.Entry is UCS.Logic.Clan.StreamEntry.Entries.CoopAttackStreamEntry);
+    var coopEntry = (UCS.Logic.Clan.StreamEntry.Entries.CoopAttackStreamEntry)broadcast.Entry;
+    Check(coopEntry.MissionId == 22 && coopEntry.TileIndex == 2 && coopEntry.BaseId == 5
+        && coopEntry.AttackerAvatarID == coop.Player.Avatar.UserID && coopEntry.AttackerName == "kkk",
+        "the alliance broadcast carries the live op's mission id, base and attacker");
+    var coopTurn = new List<byte>();
+    coopTurn.AddInt(900); coopTurn.AddInt(0); coopTurn.AddInt(0); coopTurn.Add((byte)0); coopTurn.AddInt(1);
+    foreach (int n in new[] { 604, 30, 40, 5000000, 140 }) coopTurn.AddInt(n);
+    var coopExecute = new ExecuteCommandsMessage(coop, new Reader(coopTurn.ToArray()));
+    coopExecute.Decode(); coopExecute.Process();
+    Check(CoopReplayManager.Log.Count == 3 && CoopReplayManager.Log[2] == "capture:604",
+        "14102 relays the spell to the coop recorder while the battle is live");
+    var coopHome = new GoHomeMessage(coop, new Reader(new byte[] { 0 }));
+    coopHome.Decode(); coopHome.Process();
+    Check(CoopReplayManager.Log.Count == 4 && CoopReplayManager.Log[3] == "finish:False",
+        "GoHome finishes the recording (retreat, no win) before the NPC settle clears the pending battle");
+    Check(!coop.PendingBattleIsCoop && coop.PlayerState == UCS.Logic.Enums.State.LOGGED,
+        "the coop settle clears the battle state");
+}
 Console.WriteLine($"PASS: {checks} live defence packet and settlement checks (storage, CSV and avatar fixtures mocked)");
 Directory.SetCurrentDirectory(Path.GetTempPath());
 Directory.Delete(testDirectory, recursive: true);

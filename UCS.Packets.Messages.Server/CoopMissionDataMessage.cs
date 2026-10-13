@@ -27,7 +27,8 @@ internal class CoopMissionDataMessage : Message
 			Data.AddInt(0);
 			Data.AddInt(0);
 			Data.AddInt(0);
-			Data.AddInt(0);
+			// Same trailing slot as below: the client's current-mission id.
+			Data.AddInt(-1);
 			return;
 		}
 		Data.AddInt(mission.MissionId);
@@ -69,6 +70,14 @@ internal class CoopMissionDataMessage : Message
 				sent++;
 			}
 		}
-		Data.AddInt(mission.RemainingSecs);
+		// The trailing int is NOT remaining seconds: libg's 24166 handler
+		// (MessageManager::receiveMessage +0xa07) copies it to MessageManager
+		// +0x94, the id isCurrentMission compares every coop stream entry
+		// against. A remaining-time value there made every entry read as "not
+		// the current mission", so the battle-log sidebar grouped it at tile
+		// -1 and indexed its 150-item list with it (out of bounds -1/150 ->
+		// SIGSEGV on opening the log). The client derives the countdown from
+		// the end time above; it never needs a remaining-seconds field.
+		Data.AddInt(mission.MissionId);
 	}
 }

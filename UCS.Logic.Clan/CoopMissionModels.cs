@@ -192,10 +192,12 @@ public class CoopMissionState
 
 	// The client counts the operation down from the 24166 end time
 	// (CoopState::getSecondsLeft) and gates every coop feature on it reading
-	// > 0 - "is the current mission". Most fatally,
-	// BattleLogSideBarItem::getTileIndexForStreamEntry answers -1 for a coop
-	// attack stream entry whose MissionId is not the current mission, and the
-	// sidebar then uses that -1 as a list index (engine logs
+	// > 0 - "is the current mission". Together with the trailing 24166 int
+	// (the current-mission id at MessageManager+0x94 - see
+	// CoopMissionDataMessage) this feeds
+	// BattleLogSideBarItem::getTileIndexForStreamEntry, which answers -1 for
+	// a coop attack stream entry whose MissionId is not the current mission;
+	// the sidebar then uses that -1 as a list index (engine logs
 	// "LogicArrayList.get out of bounds -1" and SIGSEGVs the moment the
 	// battle log is opened). Ops here never end, so the wire must never
 	// report an expired one: a saved EndTime in the past (ops started before
