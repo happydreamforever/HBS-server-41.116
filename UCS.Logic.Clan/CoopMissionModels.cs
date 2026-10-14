@@ -287,6 +287,8 @@ internal static class CoopMissionCatalog
 
 	private static Dictionary<int, string> _levelJsonByNpcId;
 
+	private static Dictionary<int, string> _baseLevelFileByNpcId;
+
 	public static int MissionCount => BaseCountByMission.Length;
 
 	public static int TotalTileCount
@@ -468,6 +470,35 @@ internal static class CoopMissionCatalog
 		return GetLevelJson(coopBase.BaseId);
 	}
 
+	// The island terrain asset (npcs.csv "BaseLevelFile") the coop base plays
+	// on - what a replay must serve as base_level so the battle's coordinates
+	// address real island tiles (see CoopReplayManager: LogicTileMap::getTile
+	// nulls abort command playback).
+	public static string GetBaseLevelFile(CoopBase coopBase)
+	{
+		if (coopBase == null)
+		{
+			return "";
+		}
+		lock (_lock)
+		{
+			EnsureLoaded();
+			if (_baseLevelFileByNpcId != null
+				&& (_baseLevelFileByNpcId.TryGetValue(coopBase.NpcGlobalId, out string byNpc) || _baseLevelFileByNpcId.TryGetValue(coopBase.BaseId, out byNpc))
+				&& !string.IsNullOrEmpty(byNpc))
+			{
+				return byNpc;
+			}
+		}
+		// Same-theme fallback for a base whose npc row is missing: the generate
+		// json family (harbor_* / factory_*) names the terrain the same way the
+		// catalog's own short-file fallback works.
+		string levelFile = coopBase.LevelFile ?? "";
+		return levelFile.IndexOf("factory", StringComparison.OrdinalIgnoreCase) >= 0
+			? "layout/factory.level"
+			: "layout/harbor.level";
+	}
+
 	private static void EnsureLoaded()
 	{
 		if (_configurations != null && _coopNpcs != null)
@@ -477,6 +508,7 @@ internal static class CoopMissionCatalog
 		List<CoopMissionConfiguration> configs = new List<CoopMissionConfiguration>();
 		List<Npcs> coopNpcs = new List<Npcs>();
 		Dictionary<int, string> jsonById = new Dictionary<int, string>();
+		Dictionary<int, string> baseLevelById = new Dictionary<int, string>();
 		try
 		{
 			var table = CSVManager.Tables?.Get(17);
@@ -490,6 +522,7 @@ internal static class CoopMissionCatalog
 					}
 					coopNpcs.Add(npc);
 					jsonById[npc.Id] = ReadLevelJson(npc.LevelFile);
+					baseLevelById[npc.Id] = npc.BaseLevelFile ?? "";
 				}
 			}
 			for (int missionId = 1; missionId <= BaseCountByMission.Length; missionId++)
@@ -525,6 +558,7 @@ internal static class CoopMissionCatalog
 		_configurations = configs;
 		_coopNpcs = coopNpcs;
 		_levelJsonByNpcId = jsonById;
+		_baseLevelFileByNpcId = baseLevelById;
 	}
 
 	private static string ReadLevelJson(string levelFile)

@@ -46,15 +46,21 @@ internal static class CoopReplayManager
 	private const int MaxPendingEntriesPerMember = 10;
 	private const int ExtraSpellDefault = 26000016;
 
-	// The replay's base_level must name an island asset, never the coop
-	// generator json ("level/generate/harbor_*.json"): the client's replay
-	// loader (GameMode::updateLoading after 24114) reads base_level into a
-	// fresh LogicClientHome, and a generate-base path there hard-crashed the
-	// client on replay entry - live-bisected by swapping ONLY this string
-	// into the known-good fixture json. The attacker is always a player on
-	// the standard island, whose buildings the replay's attacker/level
-	// blocks already carry, so the fixture's own asset is the right value.
-	private const string PlayerBaseLevelFile = "layout/playerbase.level";
+	// The replay's base_level must name the coop base's own island terrain
+	// (npcs.csv "BaseLevelFile": layout/harbor.level / layout/factory.level) -
+	// never the generator json ("level/generate/harbor_*.json"), which the
+	// client's replay loader (GameMode::updateLoading after 24114) feeds to a
+	// fresh LogicClientHome and hard-crashed the client on replay entry
+	// (live-bisected by swapping ONLY that string into the known-good
+	// fixture), and never a player island: the recorded command coordinates
+	// address the coop map's tiles, and LogicCastSpellCommand::execute /
+	// LogicDeployLandingShipCommand::execute look up
+	// LogicTileMap::getTile(x >> 9, y >> 9) first - a null tile (open ocean on
+	// the small playerbase island) makes the command return 0 and the whole
+	// replay abort (live round 3: the recording played only after the
+	// terrain matched, while the same commands on layout/playerbase.level
+	// failed with every other field proven good by single-swap bisect).
+	private const string CoopBaseLevelDefault = "layout/harbor.level";
 
 	private static readonly object Lock = new object();
 
@@ -68,6 +74,7 @@ internal static class CoopReplayManager
 		public int TileIndex;
 		public string BaseName = "";
 		public string LevelJson = "";
+		public string BaseLevelFile = "";
 		public JObject AttackerJson;
 		public int AttackerScore;
 		public int AttackerTownHall;
@@ -96,6 +103,7 @@ internal static class CoopReplayManager
 			TileIndex = coopBase.TileIndex,
 			BaseName = coopBase.Name ?? "",
 			LevelJson = levelJson ?? "",
+			BaseLevelFile = CoopMissionCatalog.GetBaseLevelFile(coopBase),
 			AttackerJson = BuildAttackerJson(avatar, device.Player.homeBaseManager?.jsonObject?["buildings"] as JArray),
 			AttackerScore = avatar.m_vScore,
 			AttackerTownHall = avatar.HQLevel
@@ -245,7 +253,7 @@ internal static class CoopReplayManager
 		int seed = levelSource.Value<int?>("seed") ?? 0;
 		JObject replay = new JObject
 		{
-			["base_level"] = PlayerBaseLevelFile,
+			["base_level"] = string.IsNullOrEmpty(recording.BaseLevelFile) ? CoopBaseLevelDefault : recording.BaseLevelFile,
 			["vp"] = recording.AttackerScore,
 			["er"] = false,
 			["gear"] = false,

@@ -328,6 +328,26 @@ Check((int)rejson["buildings"][1]["l2x"]! == 12, "reloaded home still has the sy
     Check(total == 99, $"tile counts total 99 across 23 operations (got {total})");
     Check(bounded, "every operation serves 2..7 tiles (over-count = missing-tile crash)");
 
+    // The terrain a coop replay must serve as base_level: the npc row's
+    // BaseLevelFile when it resolves, else the generate-json family name.
+    var getTerrain = catalog.GetMethod("GetBaseLevelFile", flags)!;
+    var coopBaseType = Type("UCS.Logic.Clan.CoopBase");
+    object MakeBase(string levelFile, int npcId)
+    {
+        object b = Activator.CreateInstance(coopBaseType)!;
+        coopBaseType.GetProperty("LevelFile", flags)!.SetValue(b, levelFile);
+        coopBaseType.GetProperty("NpcGlobalId", flags)!.SetValue(b, npcId);
+        return b;
+    }
+    Check((string)getTerrain.Invoke(null, new object[] { MakeBase("level/generate/factory_7.json", 0) })! == "layout/factory.level"
+        && (string)getTerrain.Invoke(null, new object[] { MakeBase("level/generate/harbor_3.json", 0) })! == "layout/harbor.level",
+        "terrain fallback follows the generate-json family (factory_* vs harbor_*)");
+    var createBases = catalog.GetMethod("CreateBases", flags, null, new[] { typeof(int) }, null)!;
+    var realBases = (System.Collections.IList)createBases.Invoke(null, new object[] { 22 })!;
+    string terrain22 = (string)getTerrain.Invoke(null, new object[] { realBases[0] })!;
+    Check(terrain22 == "layout/harbor.level" || terrain22 == "layout/factory.level",
+        $"a catalog-built base resolves a real npc terrain asset (got {terrain22})");
+
     var stateType = Type("UCS.Logic.Clan.CoopMissionState");
     var state = Activator.CreateInstance(stateType);
     stateType.GetField("MissionId", flags).SetValue(state, 22);
@@ -557,7 +577,7 @@ object recording = RuntimeHelpers.GetUninitializedObject(recordingType);
 foreach (var (name, value) in new (string, object)[]
 {
     ("AllianceId", 1L), ("MissionId", 22), ("BaseId", 3), ("TileIndex", 4), ("BaseName", "Power Cell"),
-    ("AttackerScore", 4321), ("AttackerTownHall", 61), ("LastSubTick", 900),
+    ("AttackerScore", 4321), ("AttackerTownHall", 61), ("LastSubTick", 900), ("BaseLevelFile", "layout/factory.level"),
 })
     recordingType.GetField(name, flags)!.SetValue(recording, value);
 recordingType.GetField("LevelJson", flags)!.SetValue(recording,
@@ -569,11 +589,16 @@ recorded.Add(spell);
 recordingType.GetField("Commands", flags)!.SetValue(recording, recorded);
 
 var replay = (JObject)Invoke("BuildReplayJson", recording)!;
-// base_level must be the island asset, never the coop generator json: the
-// client's replay loader feeds it to a fresh LogicClientHome, and the
-// generate-base path was live-bisected as the hard crash on replay entry.
-Check((string)replay["base_level"]! == "layout/playerbase.level",
-    "replay base_level is the island asset (a generate-base path crashed the client)");
+// base_level must be the coop base's own island terrain, never the generator
+// json (crash in the replay loader's LogicClientHome) and never a player
+// island (the recorded coordinates address the coop map's tiles, and a null
+// LogicTileMap::getTile aborts command playback).
+Check((string)replay["base_level"]! == "layout/factory.level",
+    "replay base_level is the recorded coop terrain (generate json crashes, player island aborts playback)");
+recordingType.GetField("BaseLevelFile", flags)!.SetValue(recording, "");
+replay = (JObject)Invoke("BuildReplayJson", recording)!;
+Check((string)replay["base_level"]! == "layout/harbor.level",
+    "an unrecorded terrain falls back to the harbor default");
 Check((int)replay["level"]!["match_type"]! == 1 && (int)replay["level"]!["extraSpell"]! == 26000016 && (int)replay["level"]!["seed"]! == 42,
     "level block carries the fixture constants (match_type 1, extraSpell, level seed)");
 Check(((JArray)replay["level"]!["buildings"]!).Count == 1, "level buildings carried over from the coop base json");
@@ -607,7 +632,7 @@ Invoke("StoreReplay", store, recording, 123456789L, replay);
 Invoke("SaveStore", store);
 var tryLoad = crm.GetMethod("TryLoadReplay", flags)!;
 var loadArgs = new object[] { 123456789L, null };
-Check((bool)tryLoad.Invoke(null, loadArgs)! && (string)JObject.Parse((string)loadArgs[1]!)["base_level"]! == "layout/playerbase.level",
+Check((bool)tryLoad.Invoke(null, loadArgs)! && (string)JObject.Parse((string)loadArgs[1]!)["base_level"]! == "layout/harbor.level",
     "stored replay serves back through TryLoadReplay (the Watch path)");
 loadArgs = new object[] { 999L, null };
 Check(!(bool)tryLoad.Invoke(null, loadArgs)! && loadArgs[1] == null, "unknown replay id reports a miss, not a crash");
