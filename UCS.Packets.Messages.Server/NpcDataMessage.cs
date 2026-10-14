@@ -179,7 +179,21 @@ internal class NpcDataMessage : Message
 					LevelID != UCS.Logic.ClientAvatar.DrTTropicalTile && LevelID != UCS.Logic.ClientAvatar.DrTVolcanoTile &&
 					LevelID != 14848 && LevelID != UCS.Logic.ClientAvatar.GearheartTile)
 				{
-					int boundRow = UCS.Logic.PlayerMapState.NpcRowForTile(regions, num2, num3, nodeName, out Npcs boundNpc, out _);
+					// The reveal-time binding (PlayerMapState.BindRegionTiles)
+					// wins: the label on the map names THIS row, so the battle
+					// must load it. Fallback for unbound tiles: the seen-ignored
+					// derive, stable across pool depletion.
+					UCS.Logic.PlayerMapState mapState = Device.Player.Avatar.EnsurePlayerMapState();
+					int boundRow = mapState.GetBoundNpcRow(LevelID);
+					Npcs boundNpc;
+					if (boundRow < 0)
+					{
+						boundRow = UCS.Logic.PlayerMapState.NpcRowForTile(regions, num2, num3, nodeName, Device.Player.Avatar.AvatarLevel, null, out boundNpc, out _);
+					}
+					else
+					{
+						boundNpc = (Npcs)CSVManager.Tables.DataTables[17].Datas[boundRow];
+					}
 					if (boundRow >= 0 && boundNpc != null && !string.IsNullOrEmpty(boundNpc.LevelFile))
 					{
 						boundNpcRow = boundRow;

@@ -415,26 +415,10 @@ internal class ClientAvatar : Avatar
 			// building list ... landing-boat-level #2 ate MissionCompleted's
 			// key-only ids as id/value slots ("readDataReference - global id is
 			// 0 / table index out of range" in logcat) and the visit scene then
-			// crashed on the null slot data. Write the counted list unconditionally.
-			if (isHammermanTestPlayer)
-			{
-				list.AddInt(0);
-			}
-			else
-			{
-				JArray npcSeen = jObject["OwnHomeDataMessage_test1"] as JArray;
-				if (npcSeen != null && npcSeen.Count > 0)
-				{
-					foreach (JToken item in npcSeen)
-					{
-						list.AddInt((int)item);
-					}
-				}
-				else
-				{
-					list.AddInt(0);
-				}
-			}
+			// crashed on the null slot data. The list is now the player's real
+			// npc-seen set (PlayerMapState): it is what makes the client's reveal
+			// RNG pool identical to the server's mirrored pick.
+			list.AddRange(EnsurePlayerMapState().EncodeNpcSeenSlots());
 			list.AddRange(TrapLevel.EncodeDataSlotList());
 			JArray home_buildings = homeBaseManager.jsonObject.Value<JArray>("buildings");
 			list.AddRange(encodeNecessaryBuildings(home_buildings));
@@ -1275,14 +1259,14 @@ internal class ClientAvatar : Avatar
 		{
 			Logger.WriteWarning("在从JSON加载ClientAvatar时，检测到BoatsInfo长度不为8！");
 		}
-		PlayerMap = PlayerMapState.LoadOrCreate(jObject, homeBaseManager, UserID);
+		PlayerMap = PlayerMapState.LoadOrCreate(jObject, homeBaseManager, UserID, this);
 	}
 
 	internal PlayerMapState EnsurePlayerMapState()
 	{
 		if (PlayerMap == null)
 		{
-			PlayerMap = PlayerMapState.LoadOrCreate(new JObject(), homeBaseManager, UserID);
+			PlayerMap = PlayerMapState.LoadOrCreate(new JObject(), homeBaseManager, UserID, this);
 		}
 		return PlayerMap;
 	}

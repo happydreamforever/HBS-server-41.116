@@ -30,20 +30,21 @@ internal class ExploreTileCommand : Command
 		Console.WriteLine($"EndCommandValue -> {EndCommandValue}");
 		PlayerMapState playerMapState = Device.Player.Avatar.EnsurePlayerMapState();
 		// playerId lets the explore log name the placed PvP base when the
-		// region contains the player's target tile.
-		if (!playerMapState.TryExploreRegion(RegionId, Device.Player.homeBaseManager, Device.Player.Avatar.UserID))
+		// region contains the player's target tile; expLevel drives the
+		// mirrored getNpcForPlayer band (MatchmakingSkill <= avatar level).
+		if (!playerMapState.TryExploreRegion(RegionId, Device.Player.homeBaseManager, Device.Player.Avatar.UserID, Device.Player.Avatar.AvatarLevel))
 		{
 			Console.WriteLine($"ExploreTileCommand: region {RegionId} rejected by server map state");
 			return;
 		}
 		PlayerSaveMysqlMirror.Save(Device.Player);
-		// The reveal animation labels the new tiles with the client's own
-		// getNpcForPlayer pick (per-player RNG the server cannot reproduce).
-		// A home-data refresh re-decodes the map with the server's node
-		// strings right after the reveal, and PlayerMapItem::setName applies
-		// them mid-session (the rematch flow relies on exactly this), so the
-		// labels settle on the server's binding instead of waiting for the
-		// next login.
-		new OwnHomeDataMessage(Device).Send();
+		// No home-data refresh here. The server now binds each new tile with
+		// the same row the client's own reveal rolls (mirrored getNpcForPlayer:
+		// same candidate filter, same seen list, same fixed LogicRandom roll
+		// from the home JSON's "seed"), so the reveal flash label already IS
+		// the server binding — the refresh only re-sent the identical map and
+		// flooded the client with ~20 PresetCost/ArtifactEffect log lines per
+		// explore. NpcDataMessage resolves battles through the persisted
+		// binding, so label and battle keep agreeing without it.
 	}
 }
