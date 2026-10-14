@@ -228,6 +228,16 @@ internal class ClientAvatar : Avatar
 
 	internal int AvatarLevel;
 
+	// The player's NPC matchmaking skill — the value the client's
+	// LogicPlayerMap::getNpcForPlayer (libg 0x2f03b9) centers its candidate
+	// band on: W = min(globals[0x234] + skill, NPC_MAX_MATCHMAKING_SKILL),
+	// band = max(W*NPC_MATCHMAKING_RANDOM/100, NPC_MATCHMAKING_RANDOM).
+	// globals.NPC_SKILL_START_VALUE = 0, +NPC_WIN_SKILL_INCREASE(1) per won
+	// npc battle; a fresh account therefore explores from a skill-0 window,
+	// NOT from its XP level (r20 live test: level 46 still rolled the
+	// skill<=12 pool the client flashed).
+	internal int NpcSkill;
+
 	internal int AvatarExp;
 
 	internal int WarFactoryArtifactType;
@@ -776,6 +786,7 @@ internal class ClientAvatar : Avatar
 				{ "IsAdmin", IsAdmin },
 				{ "HQLevel", HQLevel },
 				{ "Level", AvatarLevel },
+				{ "NpcSkill", NpcSkill },
 				{ "Exp", AvatarExp },
 				{ "WarFactoryArtifactType", WarFactoryArtifactType },
 				{ "VictoryPoint", m_vScore },
@@ -1102,6 +1113,11 @@ internal class ClientAvatar : Avatar
 		IsAdmin = jObject.Value<bool>("IsAdmin");
 		HQLevel = jObject.Value<int>("HQLevel");
 		AvatarLevel = jObject.Value<int>("Level");
+		// Saves written before the mirrored npc band existed carry no skill —
+		// they explored under the level-based band, but their clients never
+		// won npc battles on this server, so the start value 0 is what the
+		// client would have held all along.
+		NpcSkill = jObject.Value<int?>("NpcSkill") ?? 0;
 		AvatarExp = jObject.Value<int>("Exp");
 		WarFactoryArtifactType = jObject.Value<int>("WarFactoryArtifactType");
 		m_vScore = jObject.Value<int>("VictoryPoint");

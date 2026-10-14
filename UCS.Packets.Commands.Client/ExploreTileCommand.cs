@@ -30,9 +30,10 @@ internal class ExploreTileCommand : Command
 		Console.WriteLine($"EndCommandValue -> {EndCommandValue}");
 		PlayerMapState playerMapState = Device.Player.Avatar.EnsurePlayerMapState();
 		// playerId lets the explore log name the placed PvP base when the
-		// region contains the player's target tile; expLevel drives the
-		// mirrored getNpcForPlayer band (MatchmakingSkill <= avatar level).
-		if (!playerMapState.TryExploreRegion(RegionId, Device.Player.homeBaseManager, Device.Player.Avatar.UserID, Device.Player.Avatar.AvatarLevel))
+		// region contains the player's target tile; npcSkill drives the
+		// mirrored getNpcForPlayer band (W centered on the npc matchmaking
+		// skill — NOT the avatar level; see PlayerMapState.NpcSkillBand).
+		if (!playerMapState.TryExploreRegion(RegionId, Device.Player.homeBaseManager, Device.Player.Avatar.UserID, Device.Player.Avatar.NpcSkill))
 		{
 			Console.WriteLine($"ExploreTileCommand: region {RegionId} rejected by server map state");
 			return;

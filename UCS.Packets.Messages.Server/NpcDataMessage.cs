@@ -188,7 +188,7 @@ internal class NpcDataMessage : Message
 					Npcs boundNpc;
 					if (boundRow < 0)
 					{
-						boundRow = UCS.Logic.PlayerMapState.NpcRowForTile(regions, num2, num3, nodeName, Device.Player.Avatar.AvatarLevel, null, out boundNpc, out _);
+						boundRow = UCS.Logic.PlayerMapState.NpcRowForTile(regions, num2, num3, nodeName, Device.Player.Avatar.NpcSkill, null, out boundNpc, out _);
 					}
 					else
 					{
