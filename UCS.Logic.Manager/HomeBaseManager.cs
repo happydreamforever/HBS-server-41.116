@@ -49,6 +49,10 @@ public class HomeBaseManager
 				jsonObject = JObject.Parse(json);
 				PlayerSaveMysqlMirror.SaveJsonFile(HomeBaseFilePath, json);
 				PlayerSaveMysqlMirror.SaveHome(UserID, json);
+				// The raw file/mirror above keeps the pre-sanitation state as a
+				// backup; the in-memory save drops entries the stock tables
+				// can no longer resolve (SaveSanitizer class comment).
+				SaveSanitizer.SanitizeHomeBase(jsonObject, UserID);
 			}
 		}
 

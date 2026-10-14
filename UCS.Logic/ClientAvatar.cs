@@ -1213,6 +1213,21 @@ internal class ClientAvatar : Avatar
 		TrapLevel = DataSlotList.LoadDataSlotList(jObject.Value<JArray>("TrapLevel"));
 		ArtifactBoosts = DataSlotList.LoadDataSlotList(jObject.Value<JArray>("ArtifactBoosts"));
 		HeroSelectedAbilities = DataSlotList.LoadDataSlotList(jObject.Value<JArray>("HeroSelectedAbilities"));
+		// Stock-csv compat (SaveSanitizer class comment): drop saved gids the
+		// stock tables no longer resolve, before anything encodes them to the
+		// client. BoatLevel/MissionCompleted/ArtifactBoosts stay untouched -
+		// their id spaces are client-side and the server has no matching table.
+		BoatsInfo = SaveSanitizer.FilterSlotList(BoatsInfo, 4, "Boats", UserID);
+		CharacterLevel = SaveSanitizer.FilterSlotList(CharacterLevel, 4, "CharacterLevel", UserID);
+		SpellLevel = SaveSanitizer.FilterSlotList(SpellLevel, 26, "SpellLevel", UserID);
+		HeroAbilityLevel = SaveSanitizer.FilterSlotList(HeroAbilityLevel, 54, "HeroAbilityLevel", UserID);
+		TrapLevel = SaveSanitizer.FilterSlotList(TrapLevel, 12, "TrapLevel", UserID);
+		HeroSelectedAbilities = SaveSanitizer.FilterHeroSelectedAbilities(HeroSelectedAbilities, UserID);
+		if (Commodity_SelectedHero != 0 && !SaveSanitizer.Resolves(Commodity_SelectedHero, 4))
+		{
+			Logger.WriteWarning($"[SaveSanitizer] Commodity_SelectedHero player {UserID}: gid {Commodity_SelectedHero} has no stock csv row - reset to 0.");
+			Commodity_SelectedHero = 0;
+		}
 		Resource_Diamonds = jObject["Resources"].Value<int>("Diamond");
 		Resource_Resource1 = jObject["Resources"].Value<int>("Gold");
 		Resource_Resource2 = jObject["Resources"].Value<int>("Wood");

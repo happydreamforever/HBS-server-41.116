@@ -119,10 +119,12 @@ foreach (string csv in Directory.GetFiles(Path.Combine(root, "Gamefiles", "csv")
     File.Copy(csv, Path.Combine("Gamefiles", "csv", Path.GetFileName(csv)));
 Activator.CreateInstance(Type("UCS.Core.CSVManager"));
 File.WriteAllText($"Saves/level/{pid}.json",
+    // traps/obstacles gids must resolve under the stock tables - the
+    // HomeBaseManager ctor sanitation drops anything else (SaveSanitizer).
     "{\"buildings\":[{\"data\":1000000,\"lvl\":25,\"x\":23,\"y\":17},{\"data\":1000003,\"lvl\":4,\"x\":10,\"y\":10}]," +
-    "\"traps\":[{\"data\":48,\"lvl\":3,\"x\":30,\"y\":30}]," +
+    "\"traps\":[{\"data\":12000000,\"lvl\":3,\"x\":30,\"y\":30}]," +
     "\"decos\":[{\"data\":275000000,\"x\":41,\"y\":41}]," +
-    "\"obstacles\":[{\"data\":285000000,\"x\":50,\"y\":50}],\"resource_ships\":[]}");
+    "\"obstacles\":[{\"data\":8000000,\"x\":50,\"y\":50}],\"resource_ships\":[]}");
 object level = Activator.CreateInstance(Type("UCS.Logic.Level"))!;
 object hbm = Activator.CreateInstance(Type("UCS.Logic.Manager.HomeBaseManager"), pid, "")!;
 level.GetType().GetField("homeBaseManager", flags)!.SetValue(level, hbm);
@@ -599,8 +601,8 @@ recordingType.GetField("BaseLevelFile", flags)!.SetValue(recording, "");
 replay = (JObject)Invoke("BuildReplayJson", recording)!;
 Check((string)replay["base_level"]! == "layout/harbor.level",
     "an unrecorded terrain falls back to the harbor default");
-Check((int)replay["level"]!["match_type"]! == 1 && (int)replay["level"]!["extraSpell"]! == 26000016 && (int)replay["level"]!["seed"]! == 42,
-    "level block carries the fixture constants (match_type 1, extraSpell, level seed)");
+Check((int)replay["level"]!["match_type"]! == 1 && (int)replay["level"]!["extraSpell"]! == 26000003 && (int)replay["level"]!["seed"]! == 42,
+    "level block carries the fixture constants (match_type 1, extraSpell = stock Stun, level seed)");
 Check(((JArray)replay["level"]!["buildings"]!).Count == 1, "level buildings carried over from the coop base json");
 Check((int)replay["end_tick"]! == 1300 && (int)replay["prep_skip"]! == 37, "end_tick = last sub-tick + slack, prep_skip matches the fixtures");
 Check(((JArray)replay["cmd"]!).Count == 2 && (int)replay["cmd"]![0]!["ct"]! == 605, "cmd array keeps the transcoded commands in order");
@@ -643,5 +645,47 @@ loadArgs = new object[] { 123456789L, null };
 Check(!(bool)tryLoad.Invoke(null, loadArgs)!, "alliance replay cap 30 evicts oldest-first (the first stored id is gone)");
 loadArgs = new object[] { 2000031L, null };
 Check((bool)tryLoad.Invoke(null, loadArgs)!, "newest replay still served after eviction");
+
+// --- stock-csv sanitation: extended-table gids must not reach the client ----
+// The 30.125 swap shrank every table; saves written under the extended set
+// hold gids past the stock named-row counts (the extended-only Critter
+// Launcher, heroes, abilities). SaveSanitizer drops exactly those at load
+// time, before anything encodes them back to the client.
+var sanitizer = Type("UCS.Logic.SaveSanitizer");
+bool Resolves(int gid, int key) => (bool)sanitizer.GetMethod("Resolves", flags)!.Invoke(null, new object[] { gid, key })!;
+Check(Resolves(1000001, 1) && !Resolves(1000127, 1), "buildings: stock rows resolve, the extended-only Critter Launcher does not");
+Check(Resolves(4000000, 4) && !Resolves(4000022, 4), "characters: Rifleman resolves, the extended hero slot 22 does not");
+Check(Resolves(26000003, 26) && !Resolves(26000016, 26), "spells: stock Stun resolves, the extended SpeedSerum does not");
+Check(Resolves(54000006, 54) && !Resolves(54000011, 54), "hero abilities: stock slot 6 resolves, extended slot 11 does not");
+Check(!Resolves(275000000, 18) && !Resolves(21000001, 21) && !Resolves(28000000, 28), "client-side id spaces (decos/missions/boats) never claim validity");
+
+var home = JObject.Parse("{\"buildings\":[{\"data\":1000001,\"x\":1,\"y\":1},{\"data\":1000127,\"x\":2,\"y\":2}]," +
+    "\"traps\":[{\"data\":12000000,\"x\":3,\"y\":3}],\"obstacles\":[{\"data\":8000000,\"x\":4,\"y\":4}]}");
+sanitizer.GetMethod("SanitizeHomeBase", flags)!.Invoke(null, new object[] { home, 410026L });
+Check(((JArray)home["buildings"]!).Count == 1 && (int)home["buildings"]![0]!["data"]! == 1000001,
+    "home sanitation drops the Critter Launcher and keeps the valid building");
+Check(((JArray)home["traps"]!).Count == 1 && ((JArray)home["obstacles"]!).Count == 1,
+    "home sanitation keeps valid traps and obstacles");
+
+var slotType = Type("UCS.Logic.DataSlot");
+var slotListType = typeof(System.Collections.Generic.List<>).MakeGenericType(slotType);
+System.Collections.IList slots = (System.Collections.IList)Activator.CreateInstance(slotListType)!;
+slots.Add(Activator.CreateInstance(slotType, 4000000, 3)!); // Rifleman, valid
+slots.Add(Activator.CreateInstance(slotType, 4000022, 2)!); // extended-only hero gid: dropped
+slots.Add(Activator.CreateInstance(slotType, 1000127, 1)!); // right value, wrong table: dropped
+var filtered = (System.Collections.IList)sanitizer.GetMethod("FilterSlotList", flags)!.Invoke(null,
+    new object[] { slots, 4, "Boats", 410026L })!;
+Check(filtered.Count == 1 && (int)filtered[0]!.GetType().GetField("Data")!.GetValue(filtered[0])! == 4000000,
+    "slot sanitation keeps the valid troop and drops extended/wrong-table gids");
+
+var heroAbil = (System.Collections.IList)Activator.CreateInstance(slotListType)!;
+heroAbil.Add(Activator.CreateInstance(slotType, 4000014, 54000006)!); // stock hero + stock ability
+heroAbil.Add(Activator.CreateInstance(slotType, 4000015, 54000011)!); // stock hero + extended ability
+heroAbil.Add(Activator.CreateInstance(slotType, 4000022, 54000001)!); // extended hero
+var keptAbil = (System.Collections.IList)sanitizer.GetMethod("FilterHeroSelectedAbilities", flags)!.Invoke(null,
+    new object[] { heroAbil, 410026L })!;
+Check(keptAbil.Count == 1 && (int)keptAbil[0]!.GetType().GetField("Data")!.GetValue(keptAbil[0])! == 4000014,
+    "HeroSelectedAbilities sanitation requires BOTH the character and the ability to resolve");
+Check(!Resolves(4000025, 4), "kkk's saved Commodity_SelectedHero (HeroBerserker) is what the avatar load resets to 0");
 
 Console.WriteLine($"LayoutCommands.Tests: {checks} checks passed");

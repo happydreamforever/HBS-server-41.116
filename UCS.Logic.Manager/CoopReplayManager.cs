@@ -44,7 +44,11 @@ internal static class CoopReplayManager
 {
 	private const int MaxStoredReplaysPerAlliance = 30;
 	private const int MaxPendingEntriesPerMember = 10;
-	private const int ExtraSpellDefault = 26000016;
+	// Stock spells.csv has 11 named rows (26000000-26000010). The pre-swap
+	// extended table's 26000016 (SpeedSerum) no longer resolves client-side
+	// and would abort the replay loader; Stun (Stun Serum prototype ammo) is
+	// the closest stock spell.
+	private const int ExtraSpellDefault = 26000003;
 
 	// The replay's base_level must name the coop base's own island terrain
 	// (npcs.csv "BaseLevelFile": layout/harbor.level / layout/factory.level) -
