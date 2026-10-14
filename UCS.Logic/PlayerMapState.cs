@@ -433,8 +433,9 @@ internal sealed class PlayerMapState
 		return list.ToArray();
 	}
 
-	internal bool TryExploreRegion(int regionId, HomeBaseManager homeBaseManager, long playerId = 0L, int npcSkill = 0)
+	internal bool TryExploreRegion(int regionId, HomeBaseManager homeBaseManager, long playerId, int npcSkill, out bool revealsPlayerBases)
 	{
+		revealsPlayerBases = false;
 		Normalize(homeBaseManager);
 		int[] validIndices = GetOrBuildValidRegionRowIndices();
 		Logger.WriteDebug($"TryExploreRegion: regionId={regionId}, validIndices.Length={validIndices.Length}, exploredRegions=[{string.Join(",", exploredRegions)}]");
@@ -475,6 +476,21 @@ internal sealed class PlayerMapState
 		ExploringRegionIndex = -1;
 		ExplorationInProgress = false;
 		MutationCounter = NextMutationCounter(MutationCounter);
+		// Player tiles have no local fallback: npc/treasure/megabase nodes
+		// resolve from the client's own tables during the reveal, but a
+		// player_base/player_outpost tile is the server's to fill (the
+		// opponent rides the home data). The caller refreshes the client's
+		// map only when this is true.
+		for (int j = 0; j < (region.Nodes?.Length ?? 0); j++)
+		{
+			string revealNode = region.Nodes[j] ?? string.Empty;
+			if (string.Equals(revealNode, "player_base", StringComparison.Ordinal) ||
+				string.Equals(revealNode, "player_outpost", StringComparison.Ordinal))
+			{
+				revealsPlayerBases = true;
+				break;
+			}
+		}
 		// Bind every npc tile of the new region with the mirrored client pick
 		// and mark the picked rows seen BEFORE the reveal reaches the client:
 		// from this point the server's pool and the client's pool (the wire-fed
