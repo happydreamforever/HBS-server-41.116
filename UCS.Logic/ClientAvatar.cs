@@ -1214,14 +1214,19 @@ internal class ClientAvatar : Avatar
 		ArtifactBoosts = DataSlotList.LoadDataSlotList(jObject.Value<JArray>("ArtifactBoosts"));
 		HeroSelectedAbilities = DataSlotList.LoadDataSlotList(jObject.Value<JArray>("HeroSelectedAbilities"));
 		// Stock-csv compat (SaveSanitizer class comment): drop saved gids the
-		// stock tables no longer resolve, before anything encodes them to the
-		// client. BoatLevel/MissionCompleted/ArtifactBoosts stay untouched -
-		// their id spaces are client-side and the server has no matching table.
-		BoatsInfo = SaveSanitizer.FilterSlotList(BoatsInfo, 4, "Boats", UserID);
-		CharacterLevel = SaveSanitizer.FilterSlotList(CharacterLevel, 4, "CharacterLevel", UserID);
-		SpellLevel = SaveSanitizer.FilterSlotList(SpellLevel, 26, "SpellLevel", UserID);
-		HeroAbilityLevel = SaveSanitizer.FilterSlotList(HeroAbilityLevel, 54, "HeroAbilityLevel", UserID);
-		TrapLevel = SaveSanitizer.FilterSlotList(TrapLevel, 12, "TrapLevel", UserID);
+		// stock tables no longer resolve and clamp levels into the stock
+		// level-row counts, before anything encodes them to the client.
+		// BoatsInfo is positional (boat cargo) - invalid cargo is emptied in
+		// place and the list padded to 8, never dropped. ArtifactBoosts stays
+		// untouched: its id space is client-side (base 30) with no matching
+		// server table to validate against.
+		BoatsInfo = SaveSanitizer.FilterBoatCargo(BoatsInfo, UserID);
+		BoatLevel = SaveSanitizer.ClampBoatLevels(BoatLevel, UserID);
+		MissionCompleted = SaveSanitizer.FilterClientRefs(MissionCompleted, "missions", 21000000, "MissionCompleted", UserID);
+		CharacterLevel = SaveSanitizer.FilterUnitLevels(CharacterLevel, 4, "CharacterLevel", UserID);
+		SpellLevel = SaveSanitizer.FilterUnitLevels(SpellLevel, 26, "SpellLevel", UserID);
+		HeroAbilityLevel = SaveSanitizer.FilterUnitLevels(HeroAbilityLevel, 54, "HeroAbilityLevel", UserID);
+		TrapLevel = SaveSanitizer.FilterUnitLevels(TrapLevel, 12, "TrapLevel", UserID);
 		HeroSelectedAbilities = SaveSanitizer.FilterHeroSelectedAbilities(HeroSelectedAbilities, UserID);
 		if (Commodity_SelectedHero != 0 && !SaveSanitizer.Resolves(Commodity_SelectedHero, 4))
 		{

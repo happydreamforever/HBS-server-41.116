@@ -646,11 +646,12 @@ Check(!(bool)tryLoad.Invoke(null, loadArgs)!, "alliance replay cap 30 evicts old
 loadArgs = new object[] { 2000031L, null };
 Check((bool)tryLoad.Invoke(null, loadArgs)!, "newest replay still served after eviction");
 
-// --- stock-csv sanitation: extended-table gids must not reach the client ----
+// --- stock-csv sanitation: extended-table content must not reach the client -
 // The 30.125 swap shrank every table; saves written under the extended set
 // hold gids past the stock named-row counts (the extended-only Critter
-// Launcher, heroes, abilities). SaveSanitizer drops exactly those at load
-// time, before anything encodes them back to the client.
+// Launcher, heroes, abilities) AND levels past the stock level-row counts
+// (HQ 25 / boats 24 vs 22 stock levels). SaveSanitizer drops/clamps exactly
+// those at load time, before anything encodes them back to the client.
 var sanitizer = Type("UCS.Logic.SaveSanitizer");
 bool Resolves(int gid, int key) => (bool)sanitizer.GetMethod("Resolves", flags)!.Invoke(null, new object[] { gid, key })!;
 Check(Resolves(1000001, 1) && !Resolves(1000127, 1), "buildings: stock rows resolve, the extended-only Critter Launcher does not");
@@ -659,32 +660,63 @@ Check(Resolves(26000003, 26) && !Resolves(26000016, 26), "spells: stock Stun res
 Check(Resolves(54000006, 54) && !Resolves(54000011, 54), "hero abilities: stock slot 6 resolves, extended slot 11 does not");
 Check(!Resolves(275000000, 18) && !Resolves(21000001, 21) && !Resolves(28000000, 28), "client-side id spaces (decos/missions/boats) never claim validity");
 
-var home = JObject.Parse("{\"buildings\":[{\"data\":1000001,\"x\":1,\"y\":1},{\"data\":1000127,\"x\":2,\"y\":2}]," +
+var home = JObject.Parse("{\"buildings\":[{\"data\":1000001,\"x\":1,\"y\":1},{\"data\":1000127,\"x\":2,\"y\":2},{\"data\":1000000,\"lvl\":25,\"x\":3,\"y\":3}]," +
     "\"traps\":[{\"data\":12000000,\"x\":3,\"y\":3}],\"obstacles\":[{\"data\":8000000,\"x\":4,\"y\":4}]}");
 sanitizer.GetMethod("SanitizeHomeBase", flags)!.Invoke(null, new object[] { home, 410026L });
-Check(((JArray)home["buildings"]!).Count == 1 && (int)home["buildings"]![0]!["data"]! == 1000001,
-    "home sanitation drops the Critter Launcher and keeps the valid building");
+Check(((JArray)home["buildings"]!).Count == 2 && (int)home["buildings"]![0]!["data"]! == 1000001,
+    "home sanitation drops the Critter Launcher and keeps the valid buildings");
+Check((int)home["buildings"]![1]!["lvl"]! == 21, "home sanitation clamps HQ lvl 25 to the stock max (22 levels, 0-based 21)");
 Check(((JArray)home["traps"]!).Count == 1 && ((JArray)home["obstacles"]!).Count == 1,
     "home sanitation keeps valid traps and obstacles");
 
 var slotType = Type("UCS.Logic.DataSlot");
 var slotListType = typeof(System.Collections.Generic.List<>).MakeGenericType(slotType);
-System.Collections.IList slots = (System.Collections.IList)Activator.CreateInstance(slotListType)!;
-slots.Add(Activator.CreateInstance(slotType, 4000000, 3)!); // Rifleman, valid
-slots.Add(Activator.CreateInstance(slotType, 4000022, 2)!); // extended-only hero gid: dropped
-slots.Add(Activator.CreateInstance(slotType, 1000127, 1)!); // right value, wrong table: dropped
-var filtered = (System.Collections.IList)sanitizer.GetMethod("FilterSlotList", flags)!.Invoke(null,
-    new object[] { slots, 4, "Boats", 410026L })!;
-Check(filtered.Count == 1 && (int)filtered[0]!.GetType().GetField("Data")!.GetValue(filtered[0])! == 4000000,
-    "slot sanitation keeps the valid troop and drops extended/wrong-table gids");
+System.Collections.IList SlotList(params (int, int)[] pairs)
+{
+    var l = (System.Collections.IList)Activator.CreateInstance(slotListType)!;
+    foreach (var (d, v) in pairs)
+        l.Add(Activator.CreateInstance(slotType, d, v)!);
+    return l;
+}
+int DataAt(System.Collections.IList l, int i) => (int)l[i]!.GetType().GetField("Data")!.GetValue(l[i])!;
+int ValueAt(System.Collections.IList l, int i) => (int)l[i]!.GetType().GetField("Value")!.GetValue(l[i])!;
 
-var heroAbil = (System.Collections.IList)Activator.CreateInstance(slotListType)!;
-heroAbil.Add(Activator.CreateInstance(slotType, 4000014, 54000006)!); // stock hero + stock ability
-heroAbil.Add(Activator.CreateInstance(slotType, 4000015, 54000011)!); // stock hero + extended ability
-heroAbil.Add(Activator.CreateInstance(slotType, 4000022, 54000001)!); // extended hero
+// BoatsInfo is positional (boat cargo): invalid cargo empties in place, the
+// list pads to 8 - never drops, or refreshBoatUnitDisplay would index past
+// the end (the live kkk crash: heroes rode boats 5-7).
+var boats = SlotList((4000008, 20), (4000022, 5), (4000000, 19));
+var fixedBoats = (System.Collections.IList)sanitizer.GetMethod("FilterBoatCargo", flags)!.Invoke(null,
+    new object[] { boats, 410026L })!;
+Check(fixedBoats.Count == 8, "boat cargo pads to the 8 boats the map supports");
+Check(DataAt(fixedBoats, 0) == 4000008 && ValueAt(fixedBoats, 0) == 20, "valid boat cargo survives untouched (position 0)");
+Check(DataAt(fixedBoats, 1) == 4000000 && ValueAt(fixedBoats, 1) == 0, "extended-only cargo empties in place, positions after it stay aligned");
+
+// BoatLevel values clamp into the stock landing_ships level count (22).
+var boatLvls = SlotList((28000000, 24), (28000000, 21));
+var fixedLvls = (System.Collections.IList)sanitizer.GetMethod("ClampBoatLevels", flags)!.Invoke(null,
+    new object[] { boatLvls, 410026L })!;
+Check(ValueAt(fixedLvls, 0) == 21 && ValueAt(fixedLvls, 1) == 21, "boat levels clamp to the stock max (lvl 24 -> 21)");
+
+// Unit/spell upgrade levels: drop unresolvable gids, clamp the level value
+// (kkk's Zooka 22 vs 21 stock levels).
+var unitLvls = SlotList((4000002, 22), (4000022, 5));
+var fixedUnits = (System.Collections.IList)sanitizer.GetMethod("FilterUnitLevels", flags)!.Invoke(null,
+    new object[] { unitLvls, 4, "CharacterLevel", 410026L })!;
+Check(fixedUnits.Count == 1 && DataAt(fixedUnits, 0) == 4000002 && ValueAt(fixedUnits, 0) == 20,
+    "unit levels: extended gid dropped, Zooka lvl 22 clamped to the stock max 20");
+
+// Mission refs are key-only on the wire (readDataReference client-side) -
+// OOR gids SEGV the client, so they drop.
+var missions = SlotList((21000001, 1), (21000200, 1));
+var fixedMissions = (System.Collections.IList)sanitizer.GetMethod("FilterClientRefs", flags)!.Invoke(null,
+    new object[] { missions, "missions", 21000000, "MissionCompleted", 410026L })!;
+Check(fixedMissions.Count == 1 && DataAt(fixedMissions, 0) == 21000001,
+    "mission refs: stock mission kept, extended-only mission dropped");
+
+var heroAbil = SlotList((4000014, 54000006), (4000015, 54000011), (4000022, 54000001));
 var keptAbil = (System.Collections.IList)sanitizer.GetMethod("FilterHeroSelectedAbilities", flags)!.Invoke(null,
     new object[] { heroAbil, 410026L })!;
-Check(keptAbil.Count == 1 && (int)keptAbil[0]!.GetType().GetField("Data")!.GetValue(keptAbil[0])! == 4000014,
+Check(keptAbil.Count == 1 && DataAt(keptAbil, 0) == 4000014,
     "HeroSelectedAbilities sanitation requires BOTH the character and the ability to resolve");
 Check(!Resolves(4000025, 4), "kkk's saved Commodity_SelectedHero (HeroBerserker) is what the avatar load resets to 0");
 
