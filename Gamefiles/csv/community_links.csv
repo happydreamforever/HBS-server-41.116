@@ -30,5 +30,3 @@
 ,,,,,,,,,,"ZH-HANT",,,,,,,,,,,,,
 "YouTubeKR",17,"TRUE","TRUE","TRUE","TRUE","TID_COMMUNITY_YOUTUBE","TID_COMMUNITY_BUTTON_GO","http://www.youtube.com/BoomBeachKorea",,"KR",,,,"sc/ui.sc","icon_community_youtube",,,0,,0,,,
 "Naver Cafe",18,"TRUE","TRUE","TRUE","TRUE","TID_COMMUNITY_NAVER","TID_COMMUNITY_BUTTON_GO","http://cafe.naver.com/boombeachkr",,"KR",,,,"sc/ui.sc","icon_community_naver",,,0,,0,,,
-"Baidu Tieba",19,"TRUE","TRUE","TRUE","TRUE","TID_COMMUNITY_TIEBA","TID_COMMUNITY_BUTTON_GO","https://tieba.baidu.com/f?kw=boombeach",,"ZH-HANS",,,,"sc/ui.sc","icon_community_forums",,,0,,0,,,
-,,,,,,,,,,"ZH-HANT",,,,,,,,,,,,,

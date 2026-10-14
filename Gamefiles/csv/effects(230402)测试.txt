@@ -1,9 +1,0 @@
-不能使用的effects，一旦出现，按钮声消失：
-Berserker Disembark
-Seeker Disembark[需要验证]
-Seeker Atk
-
-Bombardier Attack
-
-Seeker Die
-Berserker Skill Shock

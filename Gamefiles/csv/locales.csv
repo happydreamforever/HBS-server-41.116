@@ -6,7 +6,7 @@
 "FR",,,,,"FR","fr","fr","http://boombeach.com/",,"https://inbox.boombeach.com/fr","https://inbox-staging.boombeach.com/fr"
 "IT",,,,,"IT","it","it","http://boombeach.com/",,"https://inbox.boombeach.com/it","https://inbox-staging.boombeach.com/it"
 "JP",,"font/ipagp_light.ttf",,,"JP","ja","ja","http://boombeach.com/",,"https://inbox.boombeach.com/jp","https://inbox-staging.boombeach.com/jp"
-"ZH-HANS",,"font/ipagp_light.ttf",,,"ZH-HANS","zh-Hans","zh_CN","http://boombeach.com/",,"https://bb-inbox.kunlun-cdn.com","https://test-bb-inbox.kunlun-cdn.com"
+"ZH-HANS",,"font/ipagp_light.ttf",,,"ZH-HANS","zh-Hans","zh_CN","http://boombeach.com/","true","https://bb-inbox.kunlun-cdn.com","https://test-bb-inbox.kunlun-cdn.com"
 "ZH-HANT",,"font/ipagp_light.ttf",,,"ZH-HANT","zh-Hant","zh_TW","http://boombeach.com/",,"https://inbox.boombeach.com/zh","https://inbox-staging.boombeach.com/zh"
 "KR",,"font/NanumGothic-ExtraBold.ttf",,,"KR","ko","ko","http://boombeach.com/","true","https://inbox.boombeach.com/ko","https://inbox-staging.boombeach.com/ko"
 "NL",,,,,"NL","nl","nl","http://boombeach.com/",,"https://inbox.boombeach.com/nl","https://inbox-staging.boombeach.com/nl"
