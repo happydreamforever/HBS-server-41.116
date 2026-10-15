@@ -354,6 +354,36 @@ internal sealed class PlayerMapState
 		return list;
 	}
 
+	// Whether any EXPLORED region carries a 'megabase_event' node. The client
+	// only survives an active megabase event (24351 state 2) when the spawn
+	// target node exists on its map: LogicEventManager::spawnEventNpc resolves
+	// region<<8|node and LogicPlayerMap::getNode (libg 0x2f00a0) bounds-throws
+	// on a region with zero nodes — an unexplored region decodes with none.
+	// Live 10/15: fresh account qqww (100031) SIGSEGV'd in spawnEventNpc at
+	// login while kkk (100026, region 22 explored) loaded fine.
+	internal bool HasMegabaseEventNode()
+	{
+		DataTable dataTable = CSVManager.Tables.Get(38);
+		if (dataTable == null)
+		{
+			return false;
+		}
+		foreach (int regionIndex in exploredRegions)
+		{
+			if (dataTable.Datas[regionIndex] is Regions region && region.Nodes != null)
+			{
+				for (int j = 0; j < region.Nodes.Length; j++)
+				{
+					if (string.Equals(region.Nodes[j], "megabase_event", StringComparison.Ordinal))
+					{
+						return true;
+					}
+				}
+			}
+		}
+		return false;
+	}
+
 	internal byte[] Encode(ClientAvatar avatar)
 	{
 		Normalize(avatar?.homeBaseManager);

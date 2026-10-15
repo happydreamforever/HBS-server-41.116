@@ -45,6 +45,20 @@ internal class MegabaseEventInfoMessage : Message
 		// persisted megabase progress; the "x / y" attacks row is the energy
 		// pair divided by EnergyPerAttack, not the stage.
 		int completedStages = Device.Player.Avatar.MegabaseCompletedStageCount;
+		// A map without an explored megabase_event node cannot host the spawn:
+		// state != 2 makes the client stop decoding after the first three ints
+		// (0x31fb74: cmp #2; popne) and never report active, so the megabase
+		// npc is never spawned into the missing node (live 10/15: fresh
+		// account qqww/100031 died in spawnEventNpc at login; kkk/100026 with
+		// region 22 explored was unaffected). It arms for real at the login
+		// after the node's region gets explored.
+		if (!Device.Player.Avatar.EnsurePlayerMapState().HasMegabaseEventNode())
+		{
+			Data.AddInt(0);                          // state: 0 = hidden
+			Data.AddInt(0);                          // seconds until state change
+			Data.AddInt(0);                          // eventIndex
+			return;
+		}
 		Data.AddInt(2);                          // state: 2 = active (0 hidden, 1 teaser, 3 end result)
 		Data.AddInt(SecondsUntilStateChange);    // seconds until state change, counted down client-side
 		Data.AddInt(1);                          // eventIndex
