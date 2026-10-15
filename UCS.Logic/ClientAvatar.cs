@@ -568,6 +568,30 @@ internal class ClientAvatar : Avatar
 		return bytes;
 	}
 
+	// The client's LogicEventManager::tick spawns the current event's fleet into
+	// the tile events row (commodity 17000004 - 1) names, and dies when that
+	// tile cannot host it. Live 10/15 tombstones: accounts with NO event
+	// commodity decode E=0 and SIGSEGV in spawnEventNpc indexing events[-1]
+	// (fresh qqww/100031, crash-loop at every login), and kkk/100026 was told
+	// E=8 (DR_T_0 -> region 23 node 0) with region 23 unexplored — the
+	// client's local node there is the unexplored placeholder, so the spawn
+	// aborted (SIGABRT once the explored r10 megabase_event node put the
+	// event list loop on its spawn path). Hammerman (commodity 7 -> region 0
+	// node 5, the home region every account has explored) is the value kkk
+	// ran stably for weeks, so it is the fallback whenever the requested
+	// row's region is not on this account's map.
+	internal int ResolveSafeCurrentEventIndex(int requestedIndex)
+	{
+		if (requestedIndex >= 1
+			&& HammermanArmyPredictor.TryGetEventSpawnTile(requestedIndex, out int regionIndex, out _)
+			&& EnsurePlayerMapState().IsRegionExplored(regionIndex))
+		{
+			return requestedIndex;
+		}
+
+		return HammermanEventIndex;
+	}
+
 	private List<byte> EncodeCommodityTestValues(JToken configuredValues, TraderCommoditySnapshot trader, bool patchEvents)
 	{
 		if (configuredValues is JArray configuredArray && configuredArray.Count > 0)
@@ -577,26 +601,34 @@ internal class ClientAvatar : Avatar
 
 			bool eventsPatched = true;
 			bool skillPatched = PatchCommodityValue(patchedArray, NpcSkillCommodityGlobalId, NpcSkill);
+			// Home selects Dr. T for the combined test archipelago's attack
+			// nodes. Battle snapshots select Hammerman so the native helper
+			// and event AI use its defence curve and gunboat parameters.
+			// Every other account keeps whatever event its array carries, but
+			// the value going out is always validated against the account's
+			// map (the client crashes on an event whose spawn tile's region
+			// it has not explored — see ResolveSafeCurrentEventIndex).
+			int requestedEvent = hammermanBattleSnapshot ? HammermanEventIndex
+				: patchEvents ? DrTEventIndex
+				: (int.TryParse(ReportCommodityValue(patchedArray, CurrentEventCommodityGlobalId), out int carriedEvent) ? carriedEvent : 0);
+			bool currentEventPatched = PatchCommodityValue(patchedArray, CurrentEventCommodityGlobalId,
+				ResolveSafeCurrentEventIndex(requestedEvent));
 			if (patchEvents)
 			{
-				// Home selects Dr. T for the combined test archipelago's attack
-				// nodes. Battle snapshots select Hammerman so the native helper
-				// and event AI use its defence curve and gunboat parameters.
-				bool currentEventPatched = PatchCommodityValue(patchedArray, CurrentEventCommodityGlobalId,
-					hammermanBattleSnapshot ? HammermanEventIndex : DrTEventIndex);
 				bool progressPatched = PatchCommodityValue(patchedArray, CurrentEventProgressCommodityGlobalId, HammermanStage);
 				bool seedPatched = PatchCommodityValue(patchedArray, CurrentEventSeedCommodityGlobalId, HammermanEventSeed);
 				bool attacksPatched = PatchCommodityValue(patchedArray, CurrentEventAttacksCommodityGlobalId, 0);
 				eventsPatched = currentEventPatched && progressPatched && seedPatched && attacksPatched;
 			}
+			else
+			{
+				eventsPatched = currentEventPatched;
+			}
 			eventsPatched = eventsPatched && skillPatched;
 
 			if (eventsPatched)
 			{
-				if (patchEvents)
-				{
-					LogToldEventState(patchedArray);
-				}
+				LogToldEventState(patchedArray);
 				// The copied runtime config contains an old event seed. An active
 				// event with a mismatched positive seed is ended by
 				// LogicEventManager::tick before it can replace the type-15 map
@@ -621,25 +653,26 @@ internal class ClientAvatar : Avatar
 		// getNpcForPlayer band collapses to skill 0, desyncing every later reveal.
 		pairs.Add(NpcSkillCommodityGlobalId);
 		pairs.Add(NpcSkill);
-		if (patchEvents)
-		{
-			pairs.Add(CurrentEventCommodityGlobalId);
-			pairs.Add(hammermanBattleSnapshot ? HammermanEventIndex : DrTEventIndex);
-			pairs.Add(CurrentEventProgressCommodityGlobalId);
-			pairs.Add(HammermanStage);
-			pairs.Add(CurrentEventSeedCommodityGlobalId);
-			pairs.Add(HammermanEventSeed);
-			pairs.Add(CurrentEventAttacksCommodityGlobalId);
-			pairs.Add(0);
-		}
+		// The event state is not optional: a client without the current-event
+		// commodity decodes E=0 and its event spawn indexes events[-1] at the
+		// first tick (live 10/15: fresh-account login crash loop). Test players
+		// select Dr. T / Hammerman as above; everyone else gets the validated
+		// default (Hammerman, whose spawn tile is in the always-explored home
+		// region). HammermanStage, not a fixed wave: AdvanceHammermanStage
+		// persists per account, and the Defend panel draws this wave.
+		pairs.Add(CurrentEventCommodityGlobalId);
+		pairs.Add(ResolveSafeCurrentEventIndex(hammermanBattleSnapshot ? HammermanEventIndex : patchEvents ? DrTEventIndex : 0));
+		pairs.Add(CurrentEventProgressCommodityGlobalId);
+		pairs.Add(HammermanStage);
+		pairs.Add(CurrentEventSeedCommodityGlobalId);
+		pairs.Add(HammermanEventSeed);
+		pairs.Add(CurrentEventAttacksCommodityGlobalId);
+		pairs.Add(0);
 		AddTraderCommodityPairs(pairs, trader);
 
-		if (patchEvents)
-		{
-			// The runtime config had no slot for at least one event commodity, so
-			// this list is the whole event state the client is about to receive.
-			LogToldEventState(new JArray(pairs));
-		}
+		// The runtime config had no slot for at least one event commodity, so
+		// this list is the whole event state the client is about to receive.
+		LogToldEventState(new JArray(pairs));
 
 		List<byte> fallback = new List<byte>();
 		fallback.AddInt(0);

@@ -289,6 +289,25 @@ internal static class HammermanArmyPredictor
 		}
 	}
 
+	// The (RegionIndex, NodeIndex) tile the client's LogicEventManager::tick
+	// spawns the current event's fleet into: events row E-1 for the avatar's
+	// current-event commodity E (same row pick as LoadEventRow below). Used to
+	// validate that the tile's region is explored before the server states E.
+	internal static bool TryGetEventSpawnTile(int eventIndex, out int regionIndex, out int nodeIndex)
+	{
+		regionIndex = 0;
+		nodeIndex = 0;
+		if (eventIndex < 1) return false;
+
+		List<string[]> rows = ReadCsv("events.csv");
+		int wanted = 2 + eventIndex - 1;
+		if (wanted >= rows.Count) return false;
+
+		regionIndex = Int(rows[wanted], Column(rows[0], "RegionIndex"));
+		nodeIndex = Int(rows[wanted], Column(rows[0], "NodeIndex"));
+		return true;
+	}
+
 	// The client picks the event row as getTable(40).getItemAt(commodity(17000004) - 1),
 	// i.e. the 1-based event index minus one over the data rows.
 	private static EventRow LoadEventRow(int eventIndex)

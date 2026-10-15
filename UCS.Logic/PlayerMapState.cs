@@ -1193,7 +1193,9 @@ internal sealed class PlayerMapState
 		}
 	}
 
-	private bool IsRegionExplored(int regionIndex)
+	// Internal so ClientAvatar.ResolveSafeCurrentEventIndex can validate the
+	// current-event commodity against this account's map before it is encoded.
+	internal bool IsRegionExplored(int regionIndex)
 	{
 		return exploredRegions.BinarySearch(regionIndex) >= 0;
 	}
