@@ -33,11 +33,17 @@ internal class ExploreTileCommand : Command
 		// region contains the player's target tile; npcSkill drives the
 		// mirrored getNpcForPlayer band (W centered on the npc matchmaking
 		// skill — NOT the avatar level; see PlayerMapState.NpcSkillBand).
-		if (!playerMapState.TryExploreRegion(RegionId, Device.Player.homeBaseManager, Device.Player.Avatar.UserID, Device.Player.Avatar.NpcSkill, out bool revealsPlayerBases))
+		// By ref: each reveal of an already-seen npc bumps the skill
+		// (NPC_EXPLORE_SKILL_INCREASE, mirrored from makeExplore 0x2b1a12),
+		// and the evolved value must reach the avatar before the save or the
+		// next region's band window silently reverts.
+		int npcSkill = Device.Player.Avatar.NpcSkill;
+		if (!playerMapState.TryExploreRegion(RegionId, Device.Player.homeBaseManager, Device.Player.Avatar.UserID, ref npcSkill, out bool revealsPlayerBases))
 		{
 			Console.WriteLine($"ExploreTileCommand: region {RegionId} rejected by server map state");
 			return;
 		}
+		Device.Player.Avatar.NpcSkill = npcSkill;
 		PlayerSaveMysqlMirror.Save(Device.Player);
 		// No blanket home-data refresh here. The server binds each new tile
 		// with the same row the client's own reveal rolls (mirrored

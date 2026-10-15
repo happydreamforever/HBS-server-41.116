@@ -433,7 +433,7 @@ internal sealed class PlayerMapState
 		return list.ToArray();
 	}
 
-	internal bool TryExploreRegion(int regionId, HomeBaseManager homeBaseManager, long playerId, int npcSkill, out bool revealsPlayerBases)
+	internal bool TryExploreRegion(int regionId, HomeBaseManager homeBaseManager, long playerId, ref int npcSkill, out bool revealsPlayerBases)
 	{
 		revealsPlayerBases = false;
 		Normalize(homeBaseManager);
@@ -496,8 +496,8 @@ internal sealed class PlayerMapState
 		// from this point the server's pool and the client's pool (the wire-fed
 		// seen list, re-decoded at the next avatar encode) deplete in lockstep,
 		// so the reveal flash label and the server binding are the same row.
-		BindRegionTiles(region, csvRow, npcSkill);
-		Logger.WriteDebug($"TryExploreRegion: SUCCESS - region {regionName} explored, exploredRegions=[{string.Join(",", exploredRegions)}]");
+		BindRegionTiles(region, csvRow, ref npcSkill);
+		Logger.WriteDebug($"TryExploreRegion: SUCCESS - region {regionName} explored, npcSkill={npcSkill}, exploredRegions=[{string.Join(",", exploredRegions)}]");
 		LogExploredRegionTiles(region, csvRow, playerId, npcSkill);
 		return true;
 	}
@@ -508,7 +508,7 @@ internal sealed class PlayerMapState
 	// row to the seen set that rides the avatar encode (the client marks the
 	// same rows seen during its own reveal — LogicAvatar::setNpcSeen — so the
 	// two sets stay identical without any extra message).
-	private void BindRegionTiles(Regions region, int csvRow, int npcSkill)
+	private void BindRegionTiles(Regions region, int csvRow, ref int npcSkill)
 	{
 		for (int j = 0; j < (region?.Nodes?.Length ?? 0); j++)
 		{
@@ -530,9 +530,20 @@ internal sealed class PlayerMapState
 				continue;
 			}
 			tileNpcBindings[tileIndex] = row;
-			npcSeenRows.Add(row);
+			// makeExplore's reveal tail (libg 0x2b1a12): a rolled npc that is
+			// already seen bumps the npc matchmaking skill instead of re-marking
+			// (isNpcSeen -> setCustomCommodity(row 0, skill +
+			// NPC_EXPLORE_SKILL_INCREASE = 3)); a fresh row just marks seen.
+			// The skill feeds the NEXT tile's band window, so mirror the bump
+			// or the client's pool drifts (live 10/14: r22 re-revealed seen
+			// tutorial1 -> client W 0->3 -> r30 rolled med_a_64 'Marksman'
+			// while the server's W=0 pool only had med_a_63 'Unsustainable').
+			if (!npcSeenRows.Add(row))
+			{
+				npcSkill += GlobalsNumber("NPC_EXPLORE_SKILL_INCREASE", 3);
+			}
 			Logger.WriteDebug($"[Explore] bound tile {tileIndex} ({nodeName}) to npcs row {row} '{npc.Name}' " +
-				$"({(familyPick ? "mirrored RNG pick" : "family+LevelFile match")}, {npcSeenRows.Count} rows seen)");
+				$"({(familyPick ? "mirrored RNG pick" : "family+LevelFile match")}, {npcSeenRows.Count} rows seen, npcSkill={npcSkill})");
 		}
 	}
 

@@ -65,6 +65,14 @@ internal class ClientAvatar : Avatar
 	// and Hammerman events.
 	internal const int GearheartMaxStage = 7;
 
+	// The npc matchmaking skill rides as the commodity count on npcs row 0
+	// (LogicPlayerMap::getNpcForPlayer 0x2f0418 reads getCustomCommodity of
+	// getTable(16)->getItemAt(0)). The client bumps it locally when a reveal
+	// re-rolls an already-seen npc (+NPC_EXPLORE_SKILL_INCREASE), so every
+	// OwnHomeData must carry the server's value or the client's band window
+	// silently resets to 0 and the two sides pick different rows.
+	private const int NpcSkillCommodityGlobalId = 17000000;
+
 	private const int CurrentEventCommodityGlobalId = 17000004;
 
 	private const int CurrentEventProgressCommodityGlobalId = 17000005;
@@ -568,6 +576,7 @@ internal class ClientAvatar : Avatar
 			bool traderPatched = PatchTraderCommodityValues(patchedArray, trader);
 
 			bool eventsPatched = true;
+			bool skillPatched = PatchCommodityValue(patchedArray, NpcSkillCommodityGlobalId, NpcSkill);
 			if (patchEvents)
 			{
 				// Home selects Dr. T for the combined test archipelago's attack
@@ -580,6 +589,7 @@ internal class ClientAvatar : Avatar
 				bool attacksPatched = PatchCommodityValue(patchedArray, CurrentEventAttacksCommodityGlobalId, 0);
 				eventsPatched = currentEventPatched && progressPatched && seedPatched && attacksPatched;
 			}
+			eventsPatched = eventsPatched && skillPatched;
 
 			if (eventsPatched)
 			{
@@ -606,6 +616,11 @@ internal class ClientAvatar : Avatar
 		// Encode appends the OldScore and SelectedHero pairs after the ones added
 		// here, so the count has to include those two.
 		List<int> pairs = new List<int>();
+		// Always first: the npc matchmaking skill (see NpcSkillCommodityGlobalId).
+		// Without this pair the client decodes an empty commodity list and its
+		// getNpcForPlayer band collapses to skill 0, desyncing every later reveal.
+		pairs.Add(NpcSkillCommodityGlobalId);
+		pairs.Add(NpcSkill);
 		if (patchEvents)
 		{
 			pairs.Add(CurrentEventCommodityGlobalId);
