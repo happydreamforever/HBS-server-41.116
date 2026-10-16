@@ -125,19 +125,22 @@ internal sealed class PlayerMapState
 
 	internal bool DeepseaUpgrading;
 
-	// The per-player npc-seen row set (npcs.csv Data indices). This is the
-	// wire mirror of the client's LogicClientAvatar+0x24 slot vector: sent in
-	// the avatar encode (EncodeNpcSeenSlots), extended by BindRegionTiles at
-	// every reveal — the same rows the client marks seen during its own
-	// reveal. Server and client RNG pools stay identical, which is what makes
-	// the mirrored pick (NpcRowForTile) land on the row the client flashes.
-	private readonly HashSet<int> npcSeenRows = new HashSet<int>();
+	// Session mirror of the client's npc-seen table (LogicAvatar+0x24,
+	// isNpcSeen/setNpcSeen): the client's table holds what the avatar encode
+	// fed it at login (this server sends no seen slots anymore) plus the rows
+	// its own reveals mark. The mirror therefore starts EMPTY with the
+	// session and grows by the same setNpcSeen rule, so the mirrored
+	// getNpcForPlayer pass-2 pool tracks the client's for this session.
+	// Deliberately NOT persisted — the server no longer replays npc history
+	// (NpcSeenRows/TileNpcBindings are gone from the save by design).
+	private readonly HashSet<int> clientNpcSeen = new HashSet<int>();
 
-	// Tile -> npcs row bindings made at reveal time. The pick depends on the
-	// seen pool, which grows per explore, so an old tile's pick MUST be frozen
-	// or every later explore would rebind it (the label would change under the
-	// player). Persisted in the PlayerMap JSON.
-	private readonly Dictionary<int, int> tileNpcBindings = new Dictionary<int, int>();
+	// This session's reveal picks (tile -> npcs row), mirroring the client's
+	// own session map: makeExplore binds the row at reveal time and keeps it
+	// until the next login. Battle resolution (NpcDataMessage) and the tile
+	// log read it so they name the row the reveal rolled; tiles from earlier
+	// sessions re-derive statelessly with the current skill. NOT persisted.
+	private readonly Dictionary<int, int> sessionNpcPicks = new Dictionary<int, int>();
 
 	internal static PlayerMapState LoadOrCreate(JObject avatarJson, HomeBaseManager homeBaseManager, long playerId, ClientAvatar avatar = null)
 	{
@@ -147,29 +150,8 @@ internal sealed class PlayerMapState
 		PvpTargetStore.EnsurePlayer(playerId);
 		PlayerMapState playerMapState = new PlayerMapState();
 		JObject jObject = avatarJson?["PlayerMap"] as JObject;
-		bool hadNpcSeenList = jObject?["NpcSeenRows"] != null;
 		if (jObject != null)
 		{
-			if (jObject["NpcSeenRows"] is JArray seenRows)
-			{
-				foreach (JToken token in seenRows)
-				{
-					if (token.Type == JTokenType.Integer)
-					{
-						playerMapState.npcSeenRows.Add(token.Value<int>());
-					}
-				}
-			}
-			if (jObject["TileNpcBindings"] is JObject bindings)
-			{
-				foreach (JProperty property in bindings.Properties())
-				{
-					if (int.TryParse(property.Name, out int tileIndex) && property.Value.Type == JTokenType.Integer)
-					{
-						playerMapState.tileNpcBindings[tileIndex] = property.Value.Value<int>();
-					}
-				}
-			}
 			JArray jArray = jObject["ExploredRegions"] as JArray;
 			if (jArray != null)
 			{
@@ -215,18 +197,6 @@ internal sealed class PlayerMapState
 			}
 		}
 		playerMapState.Normalize(homeBaseManager);
-		if (!hadNpcSeenList)
-		{
-			// First load under the mirror: the client's own historical seen set
-			// is unknowable (per-session, wiped at every relogin), and from the
-			// next login onward the client's set is exactly what this server
-			// sends. Seed with the tutorial rows (one-time fights every player
-			// has done — variant-B seed, live-validated against all three
-			// observed reveal flashes) plus the mirrored picks of the already
-			// explored tiles, so no future reveal can duplicate an existing
-			// island's row.
-			playerMapState.SeedNpcSeenRows(avatar);
-		}
 		if (playerMapState.DeepseaMissionTileIndex >= 0 && playerMapState.DeepseaMissionServerEndUnix <= 0)
 		{
 			int clientNow = ClientTimeManager.GetClientUnixTime(playerId);
@@ -262,16 +232,6 @@ internal sealed class PlayerMapState
 		{
 			exhaustedTiles.Add(tileIndex);
 		}
-		JArray seenRows = new JArray();
-		foreach (int row in npcSeenRows)
-		{
-			seenRows.Add(row);
-		}
-		JObject bindings = new JObject();
-		foreach (KeyValuePair<int, int> binding in tileNpcBindings)
-		{
-			bindings[binding.Key.ToString()] = binding.Value;
-		}
 		return new JObject
 		{
 			{ "ExploredRegions", jArray },
@@ -288,65 +248,22 @@ internal sealed class PlayerMapState
 			{ "DeepseaMissionServerEndUnix", DeepseaMissionServerEndUnix },
 			{ "DeepseaCompletedMissionMasks", completedMasks },
 			{ "DeepseaExhaustedTiles", exhaustedTiles },
-			{ "DeepseaUpgrading", DeepseaUpgrading },
-			{ "NpcSeenRows", seenRows },
-			{ "TileNpcBindings", bindings }
+			{ "DeepseaUpgrading", DeepseaUpgrading }
 		};
-	}
-
-	// Migration seed for avatars saved before the npc-seen mirror existed:
-	// every tutorial row (they are one-time tutorial fights — the client can
-	// never roll them onto a fresh tile and live-validated reveals behave as
-	// if they were seen) plus the current derive for every explored npc tile,
-	// so future reveals cannot duplicate a row an existing island already
-	// carries. Only runs once — the next Save persists NpcSeenRows.
-	private void SeedNpcSeenRows(ClientAvatar avatar)
-	{
-		DataTable npcs = CSVManager.Tables.DataTables[17];
-		for (int i = 0; i < npcs.Datas.Count; i++)
-		{
-			if (((Npcs)npcs.Datas[i]).Name.StartsWith("tutorial", StringComparison.Ordinal))
-			{
-				npcSeenRows.Add(i);
-			}
-		}
-		int npcSkill = avatar?.NpcSkill ?? 0;
-		DataTable regionsTable = CSVManager.Tables.Get(38);
-		foreach (int csvRow in exploredRegions)
-		{
-			if (regionsTable?.Datas == null || csvRow < 0 || csvRow >= regionsTable.Datas.Count ||
-				regionsTable.Datas[csvRow] is not Regions region)
-			{
-				continue;
-			}
-			for (int j = 0; j < (region.Nodes?.Length ?? 0); j++)
-			{
-				string nodeName = region.Nodes[j] ?? string.Empty;
-				int tileIndex = (csvRow << 8) | j;
-				if ((!string.Equals(nodeName, "npc_base", StringComparison.Ordinal) &&
-					!string.Equals(nodeName, "npc_outpost", StringComparison.Ordinal)) ||
-					IsEventOverriddenTile(tileIndex))
-				{
-					continue;
-				}
-				int row = NpcRowForTile(region, csvRow, j, nodeName, npcSkill, null, out _, out _);
-				if (row >= 0)
-				{
-					npcSeenRows.Add(row);
-				}
-			}
-		}
-		Logger.WriteDebug($"[Explore] npc-seen migration seed: {npcSeenRows.Count} rows marked seen for existing tiles + tutorials.");
 	}
 
 	// The avatar encode's npc-seen slot list: count, then (gid, value) pairs
 	// with gid = 17000000 + npcs row. The client decodes it into its +0x24
 	// slot vector (libg 0x2a7926) — the exact membership isNpcSeen tests.
+	// The encode runs at login, where the session mirror is still empty
+	// (count 0), which is the point: the server no longer replays npc
+	// history, so the client's table starts empty exactly like the mirror
+	// and the two grow together through this session's reveals.
 	internal List<byte> EncodeNpcSeenSlots()
 	{
 		List<byte> list = new List<byte>();
-		list.AddInt(npcSeenRows.Count);
-		foreach (int row in npcSeenRows)
+		list.AddInt(clientNpcSeen.Count);
+		foreach (int row in clientNpcSeen)
 		{
 			list.AddInt(17000000 + row);
 			list.AddInt(1);
@@ -513,33 +430,45 @@ internal sealed class PlayerMapState
 		// map only when this is true.
 		for (int j = 0; j < (region.Nodes?.Length ?? 0); j++)
 		{
-			string revealNode = region.Nodes[j] ?? string.Empty;
-			if (string.Equals(revealNode, "player_base", StringComparison.Ordinal) ||
-				string.Equals(revealNode, "player_outpost", StringComparison.Ordinal))
+			if (!IsPlayerTileNode(region.Nodes[j] ?? string.Empty))
 			{
-				revealsPlayerBases = true;
-				break;
+				continue;
 			}
+			revealsPlayerBases = true;
+			// Assign the attack-resolvable owner now; the caller answers the
+			// reveal with one AddMapTileCommand per tile (see
+			// ExploreTileCommand). EncodeNode's EnsureRegionTile is the lazy
+			// safety net for regions explored before this rule existed.
+			PvpTargetStore.EnsureRegionTile(playerId, (csvRow << 8) | j);
 		}
-		// Bind every npc tile of the new region with the mirrored client pick
-		// and mark the picked rows seen BEFORE the reveal reaches the client:
-		// from this point the server's pool and the client's pool (the wire-fed
-		// seen list, re-decoded at the next avatar encode) deplete in lockstep,
-		// so the reveal flash label and the server binding are the same row.
+		// Mirror the client's own reveal (makeExplore) for every npc node of
+		// the region, in regions.csv node order: the exact getNpcForPlayer
+		// pick, the setNpcSeen marking and the +NPC_WIN_SKILL_INCREASE bump —
+		// traced to the console so each pick can be diffed against the reveal
+		// flash on the screen.
 		BindRegionTiles(region, csvRow, ref npcSkill);
 		Logger.WriteDebug($"TryExploreRegion: SUCCESS - region {regionName} explored, npcSkill={npcSkill}, exploredRegions=[{string.Join(",", exploredRegions)}]");
 		LogExploredRegionTiles(region, csvRow, playerId, npcSkill);
 		return true;
 	}
 
-	// Reveal-time binding of a freshly explored region's npc tiles: pick with
-	// the mirrored getNpcForPlayer filter (seen-aware), persist tile -> row so
-	// the binding can never churn as the pool depletes, and add each picked
-	// row to the seen set that rides the avatar encode (the client marks the
-	// same rows seen during its own reveal — LogicAvatar::setNpcSeen — so the
-	// two sets stay identical without any extra message).
+	// Reveal-time mirror of the client's makeExplore npc tail (libg 0x2b18a9,
+	// node types 3 = npc_base and 5 = npc_outpost share the same block,
+	// executed for every npc node of the freshly explored region in csv node
+	// order):
+	//   row = getNpcForPlayer(NPC_MATCHMAKING_RANDOM = 12, tile, useLevelFile = 1)
+	//   addElement(tile, row)                          — registers the node
+	//   if (!isNpcSeen(row)) setNpcSeen(row)           — table mark ONLY
+	//   skill = getCustomCommodity(npc 0) + NPC_WIN_SKILL_INCREASE (= 1)
+	//        — setCustomCommodity(npc 0, skill): the bump is UNCONDITIONAL
+	// (0x2b1a12); the seen test only guards the table insert. Every npc node
+	// revealed costs +1 skill, deterministic LevelFile picks included, and
+	// the evolved skill feeds the NEXT tile's band window. Each mirrored
+	// computation is printed to the console for diffing against the reveal
+	// flash the client shows.
 	private void BindRegionTiles(Regions region, int csvRow, ref int npcSkill)
 	{
+		int npcNodes = 0;
 		for (int j = 0; j < (region?.Nodes?.Length ?? 0); j++)
 		{
 			string nodeName = region.Nodes[j] ?? string.Empty;
@@ -549,38 +478,46 @@ internal sealed class PlayerMapState
 				continue;
 			}
 			int tileIndex = (csvRow << 8) | j;
-			if (IsEventOverriddenTile(tileIndex) || tileNpcBindings.ContainsKey(tileIndex))
+			if (IsEventOverriddenTile(tileIndex))
 			{
 				continue;
 			}
-			int row = NpcRowForTile(region, csvRow, j, nodeName, npcSkill, npcSeenRows, out Npcs npc, out bool familyPick);
+			int row = NpcRowForTile(region, csvRow, j, nodeName, npcSkill, clientNpcSeen,
+				out Npcs npc, out bool familyPick, out int clientPass, out string trace);
 			if (row < 0 || npc == null)
 			{
-				Logger.Write($"[Explore] tile {tileIndex}: no mirrored npc binding (family candidates empty)");
+				Console.WriteLine($"[Explore] tile {tileIndex} ({nodeName}): getNpcForPlayer -> NULL ({trace})");
+				Logger.Write($"[Explore] tile {tileIndex}: no mirrored npc pick (client getNpcForPlayer returned NULL)");
 				continue;
 			}
-			tileNpcBindings[tileIndex] = row;
-			// makeExplore's reveal tail (libg 0x2b1a12): a rolled npc that is
-			// already seen bumps the npc matchmaking skill instead of re-marking
-			// (isNpcSeen -> setCustomCommodity(row 0, skill +
-			// NPC_EXPLORE_SKILL_INCREASE = 3)); a fresh row just marks seen.
-			// The skill feeds the NEXT tile's band window, so mirror the bump
-			// or the client's pool drifts (live 10/14: r22 re-revealed seen
-			// tutorial1 -> client W 0->3 -> r30 rolled med_a_64 'Marksman'
-			// while the server's W=0 pool only had med_a_63 'Unsustainable').
-			if (!npcSeenRows.Add(row))
+			sessionNpcPicks[tileIndex] = row;
+			// The exact reveal tail: mark when newly seen, bump ALWAYS.
+			bool wasSeen = clientNpcSeen.Contains(row);
+			if (!wasSeen)
 			{
-				npcSkill += GlobalsNumber("NPC_EXPLORE_SKILL_INCREASE", 3);
+				clientNpcSeen.Add(row);
 			}
-			Logger.WriteDebug($"[Explore] bound tile {tileIndex} ({nodeName}) to npcs row {row} '{npc.Name}' " +
-				$"({(familyPick ? "mirrored RNG pick" : "family+LevelFile match")}, {npcSeenRows.Count} rows seen, npcSkill={npcSkill})");
+			int bumped = npcSkill + GlobalsNumber("NPC_WIN_SKILL_INCREASE", 1);
+			string passNote = clientPass == 0 ? "deterministic LevelFile match" : $"RNG pass {clientPass}";
+			Console.WriteLine($"[Explore] tile {tileIndex} ({nodeName}): {trace} -> npcs row {row} '{npc.Name}' [{passNote}] " +
+				$"{(wasSeen ? "already seen" : $"newly seen (table now {clientNpcSeen.Count})")}, " +
+				$"npcSkill {npcSkill} -> {bumped} (+NPC_WIN_SKILL_INCREASE)");
+			npcSkill = bumped;
+			npcNodes++;
+		}
+		if (npcNodes > 0)
+		{
+			Console.WriteLine($"[Explore] region {region?.Name} (csv row {csvRow}): {npcNodes} npc node(s) revealed, " +
+				$"npcSkill now {npcSkill}, session seen rows {clientNpcSeen.Count}.");
 		}
 	}
 
-	// The npc row this player's tile is bound to (persisted at reveal), or -1.
+	// The npcs row this session's reveal picked for the tile, or -1. Tiles
+	// revealed in earlier sessions (or before this mirror shipped) have no
+	// session pick — callers re-derive through NpcRowForTile.
 	internal int GetBoundNpcRow(int tileIndex)
 	{
-		return tileNpcBindings.TryGetValue(tileIndex, out int row) ? row : -1;
+		return sessionNpcPicks.TryGetValue(tileIndex, out int row) ? row : -1;
 	}
 
 	// Logs every tile of a freshly explored region with the name the client UI
@@ -597,22 +534,17 @@ internal sealed class PlayerMapState
 	//     string / owner name is what the map label shows ("npc_base").
 	// WHICH row an npc tile is bound to: the client binds it itself while the
 	// explore reveal plays (LogicPlayerMap::getNpcForPlayer, libg 0x2f03b9) —
-	// the FIRST npcs row of the tile's RequiredBaseLevelFile family whose
-	// LevelFile also matches the node's LevelFile column (regions.csv pairs
-	// e.g. r10's tutorial nodes this way, and the client assigns exactly those
-	// rows live: 'ArtifactType_3' / 'playerbase'), else a family row chosen by
-	// an ExpLevel band + not-yet-seen set + per-player LogicRandom (r17's
-	// "Gatling" / "Village Ruin"). That binding lives only in the session:
-	// live-tested, after logout+login every npc tile reads back as the RAW
-	// "npc_base" — the login label comes from the WIRE NODE STRING via
-	// getString. EncodeNode therefore sends the server-assigned row's TID as
-	// the node string, and NpcDataMessage resolves battles through the same
-	// binding (NpcRowForTile below), so label and battle always agree and
-	// survive relogin. The row is PERSISTED per tile at reveal
-	// (BindRegionTiles) with the mirrored client pick, so the label is stable
-	// across restarts and always equals the row the client's own reveal
-	// rolled. Unbound tiles (explored before the mirror shipped) keep the old
-	// derive — seen-ignored, so it is stable across pool growth.
+	// deterministically by the node's LevelFile cell when it is set (the
+	// tutorials and outposts), else a family row chosen by the skill band +
+	// not-yet-seen set + the fixed LogicRandom roll (see NpcRowForTile). That
+	// binding lives only in the client's session: live-tested, after
+	// logout+login every npc tile reads back as the RAW "npc_base" — the login
+	// label comes from the WIRE NODE STRING via getString. EncodeNode
+	// therefore sends the server-derived row's TID as the node string, and
+	// NpcDataMessage resolves battles through the same derivation, so label
+	// and battle always agree. Nothing is persisted per tile anymore: within
+	// a session the reveal pick (sessionNpcPicks) is reused verbatim, and at
+	// the next login the row re-derives from the current npc skill.
 	// Read-only — TryExploreRegion has already committed the explore when this
 	// runs.
 	private void LogExploredRegionTiles(Regions region, int csvRow, long playerId, int npcSkill)
@@ -632,6 +564,13 @@ internal sealed class PlayerMapState
 					$"(placed PvP base of {opponentId}; map label and battle name are both the owner name)");
 				continue;
 			}
+			if (IsPlayerTileNode(nodeName))
+			{
+				long tileOwner = PvpTargetStore.EnsureRegionTile(playerId, tileIndex);
+				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> client_ui_name: '{RegionPlayerTileLabel}' " +
+					$"(player tile of {tileOwner}; the reveal is answered with an AddMapTileCommand carrying this label)");
+				continue;
+			}
 			if (string.Equals(nodeName, "treasure", StringComparison.Ordinal))
 			{
 				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> client_ui_name: '{ClientTexts.Get("TID_TREASURE_AREA")}' (TID_TREASURE_AREA)");
@@ -640,26 +579,18 @@ internal sealed class PlayerMapState
 			bool isNpcOutpost = string.Equals(nodeName, "npc_outpost", StringComparison.Ordinal);
 			if ((string.Equals(nodeName, "npc_base", StringComparison.Ordinal) || isNpcOutpost) && !IsEventOverriddenTile(tileIndex))
 			{
-				bool familyPick = false;
-				int assignedRow;
-				if (tileNpcBindings.TryGetValue(tileIndex, out int boundRow))
-				{
-					assignedRow = boundRow;
-					familyPick = true;
-				}
-				else
-				{
-					assignedRow = NpcRowForTile(region, csvRow, j, nodeName, npcSkill, null, out _, out familyPick);
-				}
+				int assignedRow = sessionNpcPicks.TryGetValue(tileIndex, out int boundRow)
+					? boundRow
+					: NpcRowForTile(region, csvRow, j, nodeName, npcSkill, null, out _, out _);
 				Npcs tileNpc = assignedRow >= 0 ? (Npcs)CSVManager.Tables.DataTables[17].Datas[assignedRow] : null;
 				if (tileNpc != null)
 				{
 					// The outpost's resource is drawn as the tile's icon
 					// (LogicMapNode+0x44 subtype: 1 wood, 2 stone, 3 metal).
 					string resource = isNpcOutpost ? OutpostResourceLabel(GetNodeSubtype(region, j, nodeName)) + "; " : string.Empty;
-					string pickNote = familyPick
-						? "; mirrored client RNG pick - the reveal flash shows the same row"
-						: boundRow >= 0 ? "; bound at reveal" : string.Empty;
+					string pickNote = boundRow >= 0
+						? "; this session's reveal pick (mirrored makeExplore)"
+						: "; stateless re-derive with current skill";
 					Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> client_ui_name: '{ClientNameFor(tileNpc)}' " +
 						$"({resource}{TidSourceNote(tileNpc)}, npcs row {assignedRow} '{tileNpc.Name}', gid {17000000 + assignedRow}{pickNote})");
 					continue;
@@ -687,70 +618,190 @@ internal sealed class PlayerMapState
 	// The npcs.csv row an npc tile is bound to — the server-authoritative
 	// binding EncodeNode puts on the wire (node string = row TID) and
 	// NpcDataMessage resolves battles through, so map label and battle always
-	// name the same row. Mirrors the client's own getNpcForPlayer binding
-	// (libg 0x2f03b9, fully decoded) in BOTH of its branches:
-	//   1. deterministic: the first row of the tile's RequiredBaseLevelFile
-	//      family whose LevelFile also matches the node's LevelFile column;
-	//   2. RNG: candidates = the family's rows inside the matchmaking band
-	//      NpcSkillBand(npcSkill) (W centered on the player's NPC skill, NOT
-	//      the XP level — the caller in LogicExploreTileCommand::makeExplore
-	//      libg 0x2b18d6 passes globals[NPC_MATCHMAKING_RANDOM], and W's skill
-	//      addend globals[0x234] live-dumped 0), IsOutpost matching the node,
-	//      the artifact-piece gate, IsEvent == 0, and not in `seen` — in csv
-	//      row order; pick = candidates[NEXT(seed) % count] where NEXT is the
-	//      client's xorshift and seed = the "seed" home-JSON value
-	//      (GameObjectManager.Save sends a constant, so LogicLevel's +0xd4
-	//      cursor starts there at every login and the roll value is the same
-	//      fixed number for everyone). Empty pool -> the client's pass-3
-	//      fallback drops only the seen filter (libg 0x2f095c); with seen=null
-	//      (old tiles' derives) pass 1 never goes empty, so the derive is
-	//      stable across pool growth.
-	// `seen` is the player's npc-seen row set (null = ignore): reveal-time
-	// picks pass it so server and client deplete their pools in lockstep.
-	// familyPick reports whether rule 2 fired. Returns -1 when nothing binds.
+	// name the same row. An exact mirror of the client's own
+	// LogicPlayerMap::getNpcForPlayer (libg 0x2f03b8, fully decoded), which
+	// makeExplore calls per revealed npc node with percent =
+	// globals[NPC_MATCHMAKING_RANDOM] and useFamily = 1 (libg 0x2b1978):
+	//
+	//   PASS 1 — deterministic, ONLY for nodes whose regions.csv LevelFile
+	//   cell is non-empty (every tutorial npc_base r0-r10, every
+	//   npc_outpost/unique_npc — the csv carries level/outpost|bossfight JSONs
+	//   there; makeExplore passes useLevelFile = 1, libg 0x2b1978): the FIRST
+	//   npcs row (csv order) whose LevelFile equals the node's LevelFile cell
+	//   wins — 0x2f0570-0x2f0620 applies NO other filter on this path (no
+	//   family, outpost, piece or event gate). No match -> the client logs an
+	//   error and returns NULL — the RNG passes NEVER run for these nodes.
+	//
+	//   RNG passes — only when the node's LevelFile cell is empty (the
+	//   post-tutorial npc_base islands, r12+): candidates are the family's
+	//   rows (BaseLevelFile == RequiredBaseLevelFile cell) with the outpost,
+	//   piece and event gates, in csv row order:
+	//     pass 2 (0x2f0664): full band [W-band, W+band] inclusive AND NOT
+	//        isNpcSeen — the only pass the seen set narrows;
+	//     pass 3 (0x2f07e4): STRICT lower band (W-band, W) exclusive, seen
+	//        filter dropped — this, not "full band minus seen", is the
+	//        client's pool-exhaustion fallback;
+	//     pass 4 (0x2f095c): full band inclusive, no seen filter;
+	//     all empty: recurse with percent*2 (0x2f0aea) — the band widens
+	//     until a row fits or percent exceeds NPC_MATCHMAKING_RANDOM << 7
+	//     (0x2f03f0), which returns NULL.
+	//   Each pass picks candidates[AbsNext(count)] with the SAME first RNG
+	//   draw: getNpcForPlayer saves the LogicLevel+0xd4 cursor at entry and
+	//   restores it before every return, so no pick ever advances it and the
+	//   first draw is always the fixed xorshift of the home JSON's "seed" —
+	//   NpcRandomRoll below (live-validated against every observed reveal
+	//   flash: mainland_a_01, small_a_61, mainland_b_34, med_a_63).
+	//   W = min(globals[0x234] + npcSkill, NPC_MAX_MATCHMAKING_SKILL) — the
+	//   [0x234] addend live-dumped 0, the skill is the row-0 commodity
+	//   (17000000), NOT the XP level.
+	//
+	// `seen` is the player's npc-seen row set (null = ignore it — pass 2 then
+	// equals pass 4): reveal-time picks pass the session mirror so the server
+	// tracks the client's pool for this session. familyPick reports whether
+	// an RNG pass fired (pass 1 picks are deterministic). clientPass mirrors
+	// the client's notify
+	// reason: 0 = pass 1, 1/2/3 = the RNG pass that hit. Returns -1 when
+	// nothing binds (client NULL).
 	internal static int NpcRowForTile(Regions region, int csvRow, int nodeIndex, string nodeName, int npcSkill, HashSet<int> seen, out Npcs npc, out bool familyPick)
+	{
+		return NpcRowForTile(region, csvRow, nodeIndex, nodeName, npcSkill, seen, out npc, out familyPick, out _, out _);
+	}
+
+	internal static int NpcRowForTile(Regions region, int csvRow, int nodeIndex, string nodeName, int npcSkill, HashSet<int> seen, out Npcs npc, out bool familyPick, out int clientPass)
+	{
+		return NpcRowForTile(region, csvRow, nodeIndex, nodeName, npcSkill, seen, out npc, out familyPick, out clientPass, out _);
+	}
+
+	// Full mirror with the computation trace (console diff line).
+	internal static int NpcRowForTile(Regions region, int csvRow, int nodeIndex, string nodeName, int npcSkill, HashSet<int> seen, out Npcs npc, out bool familyPick, out int clientPass, out string trace)
 	{
 		npc = null;
 		familyPick = false;
+		clientPass = -1;
+		trace = string.Empty;
 		if (region?.Nodes == null || nodeIndex < 0 || nodeIndex >= region.Nodes.Length)
 		{
+			trace = "node index out of range";
 			return -1;
 		}
 		bool expectOutpost = string.Equals(nodeName, "npc_outpost", StringComparison.Ordinal);
-		string familyFile = region.RequiredBaseLevelFile != null && nodeIndex < region.RequiredBaseLevelFile.Length
-			? region.RequiredBaseLevelFile[nodeIndex]
-			: null;
-		string levelFile = region.LevelFile != null && nodeIndex < region.LevelFile.Length ? region.LevelFile[nodeIndex] : null;
+		// Type-8 nodes flip the artifact-piece gate; BindRegionTiles only ever
+		// binds npc_base/npc_outpost (the boss islands live in the event
+		// system), but keep the mirror complete.
+		bool isUniqueNode = nodeName != null && nodeName.StartsWith("unique_npc", StringComparison.Ordinal);
+		string familyFile = RegionCell(region.RequiredBaseLevelFile, nodeIndex);
+		string levelFile = RegionCell(region.LevelFile, nodeIndex);
 		DataTable npcs = CSVManager.Tables.DataTables[17];
-		if (!string.IsNullOrEmpty(familyFile))
+
+		// PASS 1 — deterministic, only for nodes that carry a LevelFile: the
+		// FIRST npcs row whose LevelFile equals the cell — no other filter
+		// applies on this path (libg 0x2f0570-0x2f0620).
+		if (levelFile.Length > 0)
 		{
-			if (!string.IsNullOrEmpty(levelFile))
+			for (int i = 0; i < npcs.Datas.Count; i++)
 			{
-				for (int i = 0; i < npcs.Datas.Count; i++)
+				Npcs candidate = (Npcs)npcs.Datas[i];
+				if (RegionCellEquals(candidate.LevelFile, levelFile))
 				{
-					Npcs candidate = (Npcs)npcs.Datas[i];
-					if (candidate.BaseLevelFile == familyFile && candidate.LevelFile == levelFile && candidate.IsOutpost == expectOutpost)
-					{
-						npc = candidate;
-						return i;
-					}
+					npc = candidate;
+					clientPass = 0;
+					trace = $"LevelFile '{levelFile}' csv row {i}";
+					return i;
 				}
 			}
-			List<int> familyRows = FamilyCandidates(npcs, familyFile, expectOutpost, npcSkill, seen);
-			if (familyRows.Count == 0 && seen != null)
-			{
-				// Client pass 3 (libg 0x2f095c): same band, seen filter dropped.
-				familyRows = FamilyCandidates(npcs, familyFile, expectOutpost, npcSkill, null);
-			}
-			if (familyRows.Count > 0)
-			{
-				int pick = familyRows[(int)(NpcRandomRoll % (uint)familyRows.Count)];
-				npc = (Npcs)npcs.Datas[pick];
-				familyPick = true;
-				return pick;
-			}
+			// The client logs "no npc for <levelFile>" and returns NULL here —
+			// it does NOT fall through to the RNG passes.
+			trace = $"LevelFile '{levelFile}': no npcs row matches";
+			return -1;
 		}
-		return string.IsNullOrEmpty(levelFile) ? -1 : NpcRowForLevelFile(levelFile, out npc);
+
+		// RNG passes — the node's LevelFile cell is empty.
+		return NpcRowForTileRng(npcs, familyFile, expectOutpost, isUniqueNode, npcSkill, seen,
+			GlobalsNumber("NPC_MATCHMAKING_RANDOM", 12), out npc, out familyPick, out clientPass, out trace);
+	}
+
+	// The RNG half of the client mirror, one recursion level per call
+	// (percent doubles per level, exactly like the client's tail call).
+	private static int NpcRowForTileRng(DataTable npcs, string familyFile, bool expectOutpost, bool isUniqueNode, int npcSkill, HashSet<int> seen, int percent,
+		out Npcs npc, out bool familyPick, out int clientPass, out string trace)
+	{
+		npc = null;
+		familyPick = false;
+		clientPass = -1;
+		trace = string.Empty;
+		int baseRandom = GlobalsNumber("NPC_MATCHMAKING_RANDOM", 12);
+		// Client entry guard (libg 0x2f03f0): percent > NPC_MATCHMAKING_RANDOM
+		// << 7 aborts the recursion with NULL.
+		if (percent > (baseRandom << 7))
+		{
+			trace = $"percent {percent} past cap {baseRandom << 7} — family '{familyFile}' empty at every band";
+			return -1;
+		}
+		int w = NpcSkillW(npcSkill);
+		NpcBand(npcSkill, percent, out int lo, out int hi);
+		string bandNote = $"W={w} band@{percent}% [{lo},{hi}]";
+		// Pass 2: full band, not seen — the only pass the seen set narrows.
+		List<int> pass2 = FamilyCandidates(npcs, familyFile, expectOutpost, isUniqueNode, seen, lo, hi, strictLowerBand: false);
+		if (pass2.Count > 0)
+		{
+			clientPass = 1;
+			return PickRngRow(pass2, npcs, out npc, ref familyPick, bandNote + " pass2", out trace);
+		}
+		// Pass 3: strict lower band (lo, W) exclusive, no seen filter.
+		List<int> pass3 = FamilyCandidates(npcs, familyFile, expectOutpost, isUniqueNode, null, lo, w, strictLowerBand: true);
+		if (pass3.Count > 0)
+		{
+			clientPass = 2;
+			return PickRngRow(pass3, npcs, out npc, ref familyPick, bandNote + $" pass3 (strict ({lo},{w}))", out trace);
+		}
+		// Pass 4: full band inclusive, no seen filter.
+		List<int> pass4 = FamilyCandidates(npcs, familyFile, expectOutpost, isUniqueNode, null, lo, hi, strictLowerBand: false);
+		if (pass4.Count > 0)
+		{
+			clientPass = 3;
+			return PickRngRow(pass4, npcs, out npc, ref familyPick, bandNote + " pass4", out trace);
+		}
+		// All three empty: the client recurses with percent*2, widening the
+		// band (0x2f0aea). No draw happened on this level, so the next level's
+		// first AbsNext is the same fixed roll.
+		return NpcRowForTileRng(npcs, familyFile, expectOutpost, isUniqueNode, npcSkill, seen, checked(percent * 2), out npc, out familyPick, out clientPass, out trace);
+	}
+
+	private static int PickRngRow(List<int> rows, DataTable npcs, out Npcs npc, ref bool familyPick, string pickNote, out string trace)
+	{
+		int index = (int)(NpcRandomRoll % (uint)rows.Count);
+		int pick = rows[index];
+		npc = (Npcs)npcs.Datas[pick];
+		familyPick = true;
+		trace = $"{pickNote} pool={rows.Count} roll=|Next| {NpcRandomRoll}%{rows.Count}={index}";
+		return pick;
+	}
+
+	// regions.csv cells come through as null or "" indifferently; the client
+	// compares LogicString contents, where empty equals empty.
+	private static string RegionCell(string[] cells, int nodeIndex)
+	{
+		return cells != null && nodeIndex >= 0 && nodeIndex < cells.Length ? cells[nodeIndex] ?? string.Empty : string.Empty;
+	}
+
+	private static bool RegionCellEquals(string cell, string value)
+	{
+		return string.Equals(cell ?? string.Empty, value, StringComparison.Ordinal);
+	}
+
+	// The artifact-piece gate (libg 0x2f05a4, identical in every pass): a row
+	// carrying Common or Rare pieces is only drawable for a type-8
+	// (unique_npc) node; a pieceless row only for a NON-type-8 node, and off
+	// type-8 the row's Epic pieces must also be zero (on type-8 a pieceless
+	// row needs Epic pieces — boss rows all carry them).
+	private static bool PieceGate(Npcs candidate, bool isType8)
+	{
+		bool hasCommonOrRare = candidate.CommonArtifactPiecesFromTownHall > 0 || candidate.RareArtifactPiecesFromTownHall > 0;
+		if (hasCommonOrRare)
+		{
+			return isType8;
+		}
+		return (candidate.EpicArtifactPiecesFromTownHall > 0) == isType8;
 	}
 
 	// Next("seed") for the home JSON's constant seed 1298056622 — the roll the
@@ -779,44 +830,37 @@ internal sealed class PlayerMapState
 	}
 
 	// The RNG candidate list in csv row order — the exact filter chain of the
-	// client's getNpcForPlayer candidate loops (libg 0x2f0594/0x2f0684):
-	// the matchmaking band NpcSkillBand(npcSkill), IsOutpost gate against the
-	// node kind, the artifact piece gate, IsEvent == 0 (the client tests only
-	// the u16[0xc8] low byte) and not in `seen`. The ~300 TID_PLACEHOLDER
-	// rows carry skill ~2000+ and stay unreachable until the skill itself
-	// climbs that high.
-	private static List<int> FamilyCandidates(DataTable npcs, string familyFile, bool expectOutpost, int npcSkill, HashSet<int> seen)
+	// client's getNpcForPlayer candidate loops (pass 2 libg 0x2f0684, pass 3
+	// 0x2f07ec, pass 4 0x2f095c): BaseLevelFile == the node's
+	// RequiredBaseLevelFile cell, IsOutpost gate against the node kind, the
+	// band (pass 2/4 inclusive [lo, hi]; pass 3 strict (lo, W) exclusive —
+	// the caller passes W as hi and strictLowerBand drops both endpoints,
+	// libg 0x2f0800 bge-skip / 0x2f080a ble-skip), the artifact piece gate,
+	// IsEvent == 0 (the client tests the u16[0xc8] low byte) and — pass 2
+	// only — not in `seen`. The ~300 TID_PLACEHOLDER rows carry skill ~2000+
+	// and stay unreachable until the skill itself climbs that high.
+	private static List<int> FamilyCandidates(DataTable npcs, string familyFile, bool expectOutpost, bool isUniqueNode, HashSet<int> seen, int lo, int hi, bool strictLowerBand)
 	{
-		return FamilyCandidates(npcs, familyFile, expectOutpost, npcSkill, seen, isUniqueNpcNode: false);
-	}
-
-	// The piece gate (libg 0x2f05a4-0x2f05d2, identical in all three passes):
-	// a row carrying Common or Rare pieces is only drawable for a type-8
-	// (unique_npc) node; a pieceless row only for a NON-type-8 node, and off
-	// type-8 the row's Epic pieces must also be zero. All NpcRowForTile call
-	// sites see npc_base/npc_outpost nodes (never 8), so the mirror keeps only
-	// pieceless, Epic-less rows there.
-	private static List<int> FamilyCandidates(DataTable npcs, string familyFile, bool expectOutpost, int npcSkill, HashSet<int> seen, bool isUniqueNpcNode)
-	{
-		NpcSkillBand(npcSkill, out int skillLo, out int skillHi);
 		List<int> rows = new List<int>();
 		for (int i = 0; i < npcs.Datas.Count; i++)
 		{
 			Npcs candidate = (Npcs)npcs.Datas[i];
-			if (candidate.BaseLevelFile != familyFile || candidate.IsOutpost != expectOutpost)
+			if (candidate.IsOutpost != expectOutpost)
 			{
 				continue;
 			}
-			if (candidate.MatchmakingSkill < skillLo || candidate.MatchmakingSkill > skillHi)
+			if (strictLowerBand)
+			{
+				if (candidate.MatchmakingSkill <= lo || candidate.MatchmakingSkill >= hi)
+				{
+					continue;
+				}
+			}
+			else if (candidate.MatchmakingSkill < lo || candidate.MatchmakingSkill > hi)
 			{
 				continue;
 			}
-			bool hasCommonOrRare = candidate.CommonArtifactPiecesFromTownHall > 0 || candidate.RareArtifactPiecesFromTownHall > 0;
-			if (hasCommonOrRare != isUniqueNpcNode)
-			{
-				continue;
-			}
-			if (!isUniqueNpcNode && candidate.EpicArtifactPiecesFromTownHall != 0)
+			if (!PieceGate(candidate, isUniqueNode))
 			{
 				continue;
 			}
@@ -828,32 +872,44 @@ internal sealed class PlayerMapState
 			{
 				continue;
 			}
+			if (!RegionCellEquals(candidate.BaseLevelFile, familyFile))
+			{
+				continue;
+			}
 			rows.Add(i);
 		}
 		return rows;
 	}
 
-	// The client's npc matchmaking band (libg 0x2f0418-0x2f047c, decoded from
-	// the ARM disassembly): W = min(globals[0x234] + skill,
-	// NPC_MAX_MATCHMAKING_SKILL) — the [0x234] addend live-dumped as 0, so W
-	// is the player's npc skill capped — and band = max(W *
-	// NPC_MATCHMAKING_RANDOM / 100, NPC_MATCHMAKING_RANDOM); a row is a
-	// candidate iff W-band <= MatchmakingSkill <= W+band. The caller
-	// (LogicExploreTileCommand::makeExplore, libg 0x2b18d6) passes
-	// globals[NPC_MATCHMAKING_RANDOM] itself as the percent argument, which is
-	// why the band never falls below it. For the skill start value 0
+	// The client's npc matchmaking band for one recursion level (libg
+	// 0x2f0418-0x2f047c, decoded from the ARM disassembly): W =
+	// min(globals[0x234] + skill, NPC_MAX_MATCHMAKING_SKILL) — the [0x234]
+	// addend live-dumped as 0, so W is the player's npc skill capped — and
+	// band = max(W * percent / 100, percent) with percent starting at
+	// NPC_MATCHMAKING_RANDOM (makeExplore passes that global itself, libg
+	// 0x2b1978) and doubling per recursion; a row is a candidate iff
+	// W-band <= MatchmakingSkill <= W+band. For the skill start value 0
 	// (NPC_SKILL_START_VALUE) this collapses to skill <= 12 — the pool all
 	// four observed reveal flashes (mainland_a_01, small_a_61, mainland_b_34,
 	// med_a_63 "Unsustainable") rolled from; the XP level never enters the
 	// pick, which is why binding with AvatarLevel (46) flashed the wrong row
 	// (255 "Woodshed War" instead of 274) on r20.
-	private static void NpcSkillBand(int npcSkill, out int skillLo, out int skillHi)
+	private static void NpcBand(int npcSkill, int percent, out int skillLo, out int skillHi)
 	{
-		int randomBand = GlobalsNumber("NPC_MATCHMAKING_RANDOM", 12);
-		int w = Math.Min(npcSkill, GlobalsNumber("NPC_MAX_MATCHMAKING_SKILL", 3100));
-		int band = Math.Max(w * randomBand / 100, randomBand);
+		int w = NpcSkillW(npcSkill);
+		int band = Math.Max(w * percent / 100, percent);
 		skillLo = w - band;
 		skillHi = w + band;
+	}
+
+	// W itself — pass 3's strict upper bound: W = min(NPC_LOOSE_SKILL_DECREASE
+	// + skill, NPC_MAX_MATCHMAKING_SKILL) (libg 0x2f0418; globals [0x234] and
+	// [0x418]). The live dump has the decrease global at 0, so W is the
+	// player's npc skill (the row-0 commodity, 17000000) capped.
+	private static int NpcSkillW(int npcSkill)
+	{
+		return Math.Min(GlobalsNumber("NPC_LOOSE_SKILL_DECREASE", 0) + npcSkill,
+			GlobalsNumber("NPC_MAX_MATCHMAKING_SKILL", 3100));
 	}
 
 	private static int GlobalsNumber(string name, int fallback)
@@ -1250,7 +1306,35 @@ internal sealed class PlayerMapState
 		{
 			long opponentId = PvpTargetStore.OpponentFor(playerId, tileIndex);
 			bool destroyed = PvpTargetStore.IsDestroyed(playerId, tileIndex);
-			EncodePvpTargetNode(list, regionIndex, nodeIndex, opponentId, destroyed);
+			EncodePvpTargetNode(list, regionIndex, nodeIndex, opponentId, destroyed, MapNodeType.PlayerBase);
+			return;
+		}
+		// regions.csv player tiles (r11/r13/r17… are full of them): the
+		// client's own reveal can never fill these — getNpcForPlayer's
+		// expectedOutpost gate empties their "layout/playerbase.level" family
+		// (no IsOutpost rows), and makeExplore's type-1/2 cases only register
+		// the node locally (libg 0x2b1ad0) — the owner is the SERVER's to
+		// place. Every player_base/player_outpost node of an explored region
+		// therefore encodes exactly like the placed PvP target above: a real
+		// saved avatar as the owner id (+0x60 — what AttackTileMessage and the
+		// 24113 scout resolve to that avatar's base) and the marker law in
+		// +0x44 (nodeIndex alive, -2 destroyed = the client's "Find new
+		// opponent" arming). The label is NOT the owner's name: it is a fixed
+		// game-valid string the client understands (see RegionPlayerTileLabel).
+		// No 24101 is sent when the reveal happens — the client's makeExplore
+		// type-1 case registers the node locally (libg 0x2b1ab6) and the label
+		// first rides the NEXT login blob.
+		// Bisect verdict (10/15): this encode is NOT the map-open crash — the
+		// crash reproduced with it compiled out, and the same build ran clean
+		// with a login blob of [0..8]. The blob-content crash family traced to
+		// the megabase event arming (24351), now disabled.
+		if (IsPlayerTileNode(nodeName))
+		{
+			long tileOwner = PvpTargetStore.EnsureRegionTile(playerId, tileIndex);
+			bool tileDestroyed = PvpTargetStore.IsDestroyed(playerId, tileIndex);
+			EncodePvpTargetNode(list, regionIndex, nodeIndex, tileOwner, tileDestroyed,
+				string.Equals(nodeName, "player_outpost", StringComparison.Ordinal) ? MapNodeType.PlayerOutpost : MapNodeType.PlayerBase,
+				RegionPlayerTileLabel);
 			return;
 		}
 		// npc tiles carry their bound npcs row's TID as the node string:
@@ -1267,10 +1351,11 @@ internal sealed class PlayerMapState
 		int boundRow;
 		if (isNpcTile)
 		{
-			// Persisted reveal binding first (stable across pool depletion);
-			// unbound tiles (explored pre-mirror) derive seen-ignored, which is
-			// equally stable and matches what the migration seed computed.
-			if (!tileNpcBindings.TryGetValue(tileIndex, out boundRow))
+			// Session reveal pick first (the client's own map holds its reveal
+			// binding for the session); otherwise the stateless derive with the
+			// current skill, seen ignored — stable for this skill value. This
+			// encode runs at login, where the session pick map is empty.
+			if (!sessionNpcPicks.TryGetValue(tileIndex, out boundRow))
 			{
 				boundRow = NpcRowForTile(region, regionIndex, nodeIndex, nodeName, npcSkill, null, out boundNpc, out _);
 			}
@@ -1425,26 +1510,27 @@ internal sealed class PlayerMapState
 		list.AddInt(0);
 	}
 
-	// The login-blob face of the placed PvP target. Field order is
+	// The login-blob face of a placed player tile — the designated PvP target
+	// AND every regions.csv player_base/player_outpost node. Field order is
 	// LogicMapNode::decode (0x2eea8a), the same list the normal node path
-	// writes, with the type-1 overrides:
-	//   * node type 1 (PlayerBase) — the patched client renders the tile as an
-	//     enemy player base and offers scout/attack;
+	// writes, with the player-tile overrides:
+	//   * node type 1 (PlayerBase) / 2 (PlayerOutpost) — the patched client
+	//     renders the tile as an enemy player base and offers scout/attack;
 	//   * node+0x44 = the try_23 marker law: the node's position inside its
 	//     region while alive, -2 once destroyed. -2 is exactly what arms the
 	//     map popup's "Find new opponent" button (LogicRematchMakePlayerCommand,
 	//     client command 598);
-	//   * node+0x60 = the owner's real user id — the target id the client sends
-	//     in AttackPlayerCommand (14106) when the tile is attacked, served from
-	//     the owner's pp save by EnemyHomeDataMessage;
+	//   * node+0x60 = the owner's real user id — the id AttackTileMessage and
+	//     the 24113 scout resolve through PvpTargetStore to the owner's pp
+	//     save;
 	//   * node+0x0c = the owner's display name — the same string the
 	//     rematch's AddMapTileCommand sends as TileName, so the map label and
 	//     the mid-session replacement label agree.
 	// The bundle stays zeroed (PvP loot display is the defender's business, not
 	// the tile's) and the bonus-roll seed +0x58 stays 0 (no npc generation).
-	private static void EncodePvpTargetNode(List<byte> list, int regionIndex, int nodeIndex, long opponentId, bool destroyed)
+	private static void EncodePvpTargetNode(List<byte> list, int regionIndex, int nodeIndex, long opponentId, bool destroyed, MapNodeType nodeType, string labelOverride = null)
 	{
-		string ownerName = PvpTargetStore.OpponentName(opponentId);
+		string ownerName = labelOverride ?? PvpTargetStore.OpponentName(opponentId);
 		list.AddInt(regionIndex);
 		list.AddInt(nodeIndex);
 		list.AddString(ownerName ?? string.Empty);
@@ -1452,7 +1538,7 @@ internal sealed class PlayerMapState
 		{
 			list.AddInt(0);
 		}
-		list.AddInt((int)MapNodeType.PlayerBase);
+		list.AddInt((int)nodeType);
 		list.AddInt(destroyed ? -2 : nodeIndex);
 		list.AddBool(false);
 		list.AddInt(0);
@@ -1460,9 +1546,69 @@ internal sealed class PlayerMapState
 		list.AddInt(0);
 		list.AddString(null);
 		list.AddInt((int)opponentId);
-		Logger.Write($"[PvpTarget] login blob: tile {(regionIndex << 8) | nodeIndex} encoded as a " +
-			$"{(destroyed ? "DESTROYED (marker -2, Find-new-opponent armed)" : "live")} player base of " +
+		Logger.WriteDebug($"[PvpTarget] login blob: tile {(regionIndex << 8) | nodeIndex} encoded as a " +
+			$"{(destroyed ? "DESTROYED (marker -2, Find-new-opponent armed)" : "live")} player tile of " +
 			$"{opponentId} '{ownerName}'.");
+	}
+
+	// The label every regions.csv player_base/player_outpost tile carries:
+	// the raw node name "player_base" - the same placeholder string the
+	// client's own local reveal shows for an ownerless player tile, and
+	// getString passes non-TID strings through verbatim, so it renders
+	// literally on the map. NOT the owner's name - live testing showed
+	// owner-name labels ('ccc', '100019'...) read as unrelated junk.
+	internal const string RegionPlayerTileLabel = "player_base";
+
+	// The tile indices of a region's player_base/player_outpost nodes — the
+	// tiles whose client-side reveal stays pending (makeExplore's type-1/2
+	// cases register locally with no owner, libg 0x2b1ab6) until the server
+	// delivers the owner via AddMapTileCommand.
+	internal List<int> RegionPlayerTiles(int regionId)
+	{
+		List<int> tiles = new List<int>();
+		int[] validIndices = GetOrBuildValidRegionRowIndices();
+		if (regionId < 0 || regionId >= validIndices.Length)
+		{
+			return tiles;
+		}
+		int csvRow = validIndices[regionId];
+		if (!(CSVManager.Tables.Get(38)?.Datas[csvRow] is Regions region))
+		{
+			return tiles;
+		}
+		for (int j = 0; j < (region.Nodes?.Length ?? 0); j++)
+		{
+			if (IsPlayerTileNode(region.Nodes[j] ?? string.Empty))
+			{
+				tiles.Add((csvRow << 8) | j);
+			}
+		}
+		return tiles;
+	}
+
+	// The AddMapTile NodeType for a player tile: 2 for player_outpost nodes,
+	// 1 for everything else the reveal places.
+	internal static MapNodeType PlayerNodeTypeOf(int tileIndex)
+	{
+		if (CSVManager.Tables.Get(38)?.Datas[tileIndex >> 8] is Regions region)
+		{
+			string nodeName = region.Nodes != null && (tileIndex & 255) < region.Nodes.Length ? region.Nodes[tileIndex & 255] : null;
+			if (string.Equals(nodeName, "player_outpost", StringComparison.Ordinal))
+			{
+				return MapNodeType.PlayerOutpost;
+			}
+		}
+		return MapNodeType.PlayerBase;
+	}
+
+	// The regions.csv node names that are a PLAYER's to own: type 1 player
+	// bases (player_base/playerbase) and type 2 player outposts — the same two
+	// types the client's rematch validation accepts (libg 0x2b393d).
+	private static bool IsPlayerTileNode(string nodeName)
+	{
+		return string.Equals(nodeName, "player_base", StringComparison.Ordinal) ||
+			string.Equals(nodeName, "playerbase", StringComparison.Ordinal) ||
+			string.Equals(nodeName, "player_outpost", StringComparison.Ordinal);
 	}
 
 	private static int GetNodeSubtype(Regions region, int nodeIndex, string nodeName)

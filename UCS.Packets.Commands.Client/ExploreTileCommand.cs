@@ -3,6 +3,8 @@ using UCS.Core;
 using UCS.Core.Network;
 using UCS.Helpers.Binary;
 using UCS.Logic;
+using UCS.Logic.Manager;
+using UCS.Packets.Commands.Server;
 using UCS.Packets.Messages.Server;
 
 namespace UCS.Packets.Commands.Client;
@@ -33,10 +35,11 @@ internal class ExploreTileCommand : Command
 		// region contains the player's target tile; npcSkill drives the
 		// mirrored getNpcForPlayer band (W centered on the npc matchmaking
 		// skill — NOT the avatar level; see PlayerMapState.NpcSkillBand).
-		// By ref: each reveal of an already-seen npc bumps the skill
-		// (NPC_EXPLORE_SKILL_INCREASE, mirrored from makeExplore 0x2b1a12),
-		// and the evolved value must reach the avatar before the save or the
-		// next region's band window silently reverts.
+		// By ref: every npc node the reveal lands on bumps the skill by
+		// NPC_WIN_SKILL_INCREASE (= 1, mirrored from makeExplore's
+		// unconditional setCustomCommodity tail, libg 0x2b1a12), and the
+		// evolved value must reach the avatar before the save or the next
+		// region's band window silently reverts.
 		int npcSkill = Device.Player.Avatar.NpcSkill;
 		if (!playerMapState.TryExploreRegion(RegionId, Device.Player.homeBaseManager, Device.Player.Avatar.UserID, ref npcSkill, out bool revealsPlayerBases))
 		{
@@ -45,27 +48,40 @@ internal class ExploreTileCommand : Command
 		}
 		Device.Player.Avatar.NpcSkill = npcSkill;
 		PlayerSaveMysqlMirror.Save(Device.Player);
-		// No blanket home-data refresh here. The server binds each new tile
-		// with the same row the client's own reveal rolls (mirrored
-		// getNpcForPlayer: same candidate filter, same seen list, same fixed
-		// LogicRandom roll from the home JSON's "seed"), so the reveal flash
-		// label already IS the server binding — the refresh only re-sent the
-		// identical map and flooded the client with ~20 PresetCost/
-		// ArtifactEffect log lines per explore. NpcDataMessage resolves
-		// battles through the persisted binding, so label and battle keep
-		// agreeing without it.
-		// EXCEPT regions with player tiles: a player_base/player_outpost
-		// reveal has no client-local resolution (the opponent is the server's
-		// to assign), and without a message following the explore the client
-		// wedges input-dead mid-reveal — live-tested 10/14: r17
-		// [player_base, npc_base, player_base, npc_base] explored with no
-		// refresh froze the client (keepalives continued, only a force-quit
-		// recovered), while npc-only regions (r10/r20/r23) and the same
-		// player_base regions with the refresh all revealed fine. So the
-		// refresh rides along only when the new region contains player tiles.
+		// No OwnHomeData on explore, ever. The ONE follow-up a player-tile
+		// reveal gets is the smallest message the client accepts for exactly
+		// this: AddMapTileCommand (server command 7 inside a 24111), the same
+		// wire as the live-tested rematch replacement. The client's makeExplore
+		// registers player tiles locally with no owner (libg 0x2b1ab6) and the
+		// reveal stays pending — live 10/14 + 10/16: without this the map UI
+		// goes input-dead. npc/treasure/megabase explores still get NOTHING:
+		// their reveal resolves entirely client-side.
 		if (revealsPlayerBases)
 		{
-			new OwnHomeDataMessage(Device).Send();
+			foreach (int tile in playerMapState.RegionPlayerTiles(RegionId))
+			{
+				long owner = PvpTargetStore.EnsureRegionTile(Device.Player.Avatar.UserID, tile);
+				PvpTargetStore.OpponentProfile(owner, out int level, out int victoryPoints);
+				new AvailableServerCommandMessage(Device)
+				{
+					server_command = new AddMapTileCommand(Device)
+					{
+						TileIndex = tile,
+						PlayerID = owner,
+						TileName = PlayerMapState.RegionPlayerTileLabel,
+						NodeType = (int)PlayerMapState.PlayerNodeTypeOf(tile),
+						// node+0x44 marker: the node's position inside its
+						// region = alive (never -2 here, the tile is fresh).
+						Param_17 = tile & 255,
+						Param_18 = -1,
+						TileLevel = level,
+						Param_22 = -1,
+						VictoryPoint = victoryPoints
+					}
+				}.Send();
+				Logger.Write($"[Explore] AddMapTile sent for tile {tile}: '{PlayerMapState.RegionPlayerTileLabel}' " +
+					$"owned by {owner} (level {level}, {victoryPoints} vp).");
+			}
 		}
 	}
 }

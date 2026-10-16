@@ -130,17 +130,18 @@ internal class GoHomeMessage : Message
 	}
 
 	// Destroys the placed player base only when the confirmed battle was
-	// actually fought against THIS player's stored target on the stored tile —
+	// actually fought against an opponent THIS player has stored on a tile —
 	// any other PvP opponent (leaderboard visit, rematch replacement not yet
-	// re-seeded, …) is untouched.
+	// re-seeded, …) is untouched. By opponent, not by tile: the beaten rival
+	// may sit on the designated PvP target OR on any of the explored regions'
+	// player_base/player_outpost nodes, all of which are PvpTargetStore
+	// placements now.
 	private void MarkPvpTargetDestroyed()
 	{
-		long playerId = Device.Player.Avatar.UserID;
 		long targetId = Device.PendingBattleTargetId;
-		int tile = PvpTargetStore.TileFor(playerId);
-		if (tile >= 0 && targetId > 0 && PvpTargetStore.OpponentFor(playerId, tile) == targetId)
+		if (targetId > 0)
 		{
-			PvpTargetStore.MarkDestroyed(playerId, tile);
+			PvpTargetStore.MarkDestroyedWhereOpponent(Device.Player.Avatar.UserID, targetId);
 		}
 	}
 
