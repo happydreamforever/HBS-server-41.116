@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Newtonsoft.Json.Linq;
@@ -45,19 +46,18 @@ internal class MegabaseEventInfoMessage : Message
 		// persisted megabase progress; the "x / y" attacks row is the energy
 		// pair divided by EnergyPerAttack, not the stage.
 		int completedStages = Device.Player.Avatar.MegabaseCompletedStageCount;
-		// ALWAYS inactive for now — both arming paths kill the client:
-		// state 2 with NO megabase node on the map SIGSEGVs spawnEventNpc at
-		// login (10/15 fresh account qqww/100031), and state 2 WITH the node
-		// (regions.csv has exactly one megabase_event node, region 10's) breaks
-		// the client during map load — every 10/15 crash session had region 10
-		// in the login blob, every clean one didn't, and the first active-armed
-		// login (5:1x PM) died mid-load with the command stream desynced
-		// ("Tried to decrypt an incomplete message" spam, loading never
-		// completed). Re-arming needs the megabase spawn/stage data worked out
-		// first — flip ArmMegabaseEvent back to the HasMegabaseEventNode guard.
-		const bool ArmMegabaseEvent = false;
-		if (ArmMegabaseEvent && Device.Player.Avatar.EnsurePlayerMapState().HasMegabaseEventNode())
+		// State 2 (active) shows the megabase popup and arms the map tile. The
+		// two 10/15 crash families are closed: (1) state 2 with NO megabase
+		// node SIGSEGVs LogicEventManager::spawnEventNpc — the
+		// HasMegabaseEventNode guard below holds those accounts at state 0;
+		// (2) the "with node" abort was never this payload — the tick's fleet
+		// spawn was following the avatar's event commodity into an UNEXPLORED
+		// region (kkk told E=8, Dr. T at region 23), since fixed on main by
+		// ClientAvatar.ResolveSafeCurrentEventIndex (4e38cc8): every avatar
+		// now carries an event whose spawn tile is explored for it.
+		if (Device.Player.Avatar.EnsurePlayerMapState().HasMegabaseEventNode())
 		{
+			Console.WriteLine($"[Megabase] armed for uid {Device.Player.Avatar.UserID}: state 2, stage {completedStages + 1}, rewardLevel {completedStages}, energy {EnergyMax}/{EnergyMax}, {SecondsUntilStateChange}s");
 			Data.AddInt(2);                          // state: 2 = active (0 hidden, 1 teaser, 3 end result)
 			Data.AddInt(SecondsUntilStateChange);    // seconds until state change, counted down client-side
 			Data.AddInt(1);                          // eventIndex
@@ -69,6 +69,10 @@ internal class MegabaseEventInfoMessage : Message
 			Data.AddInt(completedStages);            // rewardLevel: stages already rewarded
 			return;
 		}
+		// No megabase_event node in any EXPLORED region — the client cannot
+		// host the spawn, so keep the event hidden (live-proven shape: the
+		// trailing ints are unread when the state field is 0).
+		Console.WriteLine($"[Megabase] hidden for uid {Device.Player.Avatar.UserID}: no megabase_event node in an explored region");
 		Data.AddInt(0);                          // state: 0 = hidden
 		Data.AddInt(0);                          // seconds until state change
 		Data.AddInt(0);                          // eventIndex

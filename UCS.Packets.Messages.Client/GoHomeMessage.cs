@@ -1,3 +1,4 @@
+using System;
 using UCS.Core;
 using UCS.Core.Network;
 using UCS.Helpers.Binary;
@@ -24,6 +25,16 @@ internal class GoHomeMessage : Message
 	internal override void Decode()
 	{
 		UnknownBool = Reader.ReadBoolean();
+		long remaining = Reader.BaseStream.Length - Reader.BaseStream.Position;
+		if (remaining > 0)
+		{
+			// Megabase battle-end shapes are still being mapped: dump the raw
+			// tail so a live win/loss tells us whether the client reports an
+			// outcome there at all (it sends none of the 24-word CGT blocks).
+			byte[] tail = Reader.ReadBytes((int)remaining);
+			Logger.WriteDebug($"[GoHome] trailing payload: {tail.Length} bytes, hex={BitConverter.ToString(tail)}");
+			Reader = new UCS.Helpers.Binary.Reader(tail);
+		}
 		if (Reader.BaseStream.Length - Reader.BaseStream.Position == 12)
 		{
 			HammermanResultMarker = Reader.ReadInt32();
@@ -122,6 +133,15 @@ internal class GoHomeMessage : Message
 		else
 		{
 			Logger.WriteDebug($"[GoHome] battle settle for tile {tile}: won={won}, no victory material reward.");
+		}
+		// Megabase battles end with a bare GoHome — no CGT bonus block, so
+		// `won` stays False even for a victory: the client computes, displays
+		// and grants the stage reward itself (LogicLevel::lootMegabase at the
+		// moment the megabase falls). The stage reward is deterministic from
+		// the level json, so print the mirrored list at battle end.
+		if (!string.IsNullOrEmpty(Device.PendingMegabaseLevelFile))
+		{
+			MegabaseRewards.LogBattleEndReward(attacker.UserID, Device.PendingMegabaseLevelFile);
 		}
 		Device.ClearPendingBattle();
 		Device.PlayerState = State.LOGGED;

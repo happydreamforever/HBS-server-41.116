@@ -81,6 +81,12 @@ internal class Device
 	// of the battle commands so the fight can be replayed by alliance members.
 	internal bool   PendingBattleIsCoop = false;
 
+	// Megabase ("super crab") battle in progress: the level json path served
+	// for this fight (octobase.json or level/megabase/stageN.json).
+	// MissionProgressCommand reads it to print the client-mirrored win reward;
+	// the megabase mission completing IS the win.
+	internal string PendingMegabaseLevelFile = null;
+
 	// The coop recording being captured for this device's in-flight battle.
 	// Held on the Device (not a static table) so it lives exactly as long as
 	// the other PendingBattle* state of the same fight; consumed by Finish.
@@ -105,6 +111,7 @@ internal class Device
 		PendingBattleBonusEligible = false;
 		PendingBattleIsHammermanDefence = false;
 		PendingBattleIsCoop = false;
+		PendingMegabaseLevelFile = null;
 		PendingCoopRecording = null;
 		PendingHammermanActionCount = 0;
 		PendingHammermanLastTick = 0;

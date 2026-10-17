@@ -326,6 +326,16 @@ internal class NpcDataMessage : Message
 			}
 		}
 
+		// Megabase ("super crab") battle: remember the level json this fight
+		// loads, so the win print can mirror the client reward from the exact
+		// generation_seed/rewardsLevel the client will read from it. Scouting
+		// must not arm it (ClearPendingBattle above already ran for scouts).
+		if (!ScoutMode &&
+			(text == "level/generate/octobase.json" || text.StartsWith("level/megabase/stage")))
+		{
+			Device.PendingMegabaseLevelFile = text;
+			Logger.WriteDebug($"[Megabase] battle armed on level file {text}");
+		}
 		Logger.WriteDebug("level_file_path: " + text);
 		List<Data> datas = CSVManager.Tables.DataTables[17].Datas;
 		int num8 = NpcGlobalIdOverride > 0 ? NpcGlobalIdOverride : 17000000;
