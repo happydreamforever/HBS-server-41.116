@@ -565,6 +565,50 @@ public static class AllianceManager
 		}
 	}
 
+	// TEST HOOK (sabotage cheat): re-arms a coop base drained by earlier
+	// sabotages. State 2 ("destroyed") is what TryRegisterCoopSabotage
+	// answers NothingLeft on - the client's "No more defensive buildings
+	// left to sabotage" toast - even with intel to spend. Resets the HP and
+	// defense counters to what a fresh operation would seed (via the npc
+	// row's DefenseValue) and keeps SabotageCount, so the escalating intel
+	// cost keeps climbing like a real operation would.
+	public static bool HealCoopBase(long allianceId, int baseIndex, out Alliance alliance, out CoopBase coopBase)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			alliance = null;
+			coopBase = null;
+			if (_alliances == null || !_alliances.TryGetValue(allianceId, out alliance))
+			{
+				return false;
+			}
+			CoopMissionState mission = alliance.CoopMission;
+			if (mission?.Bases == null || mission.Bases.Count == 0)
+			{
+				return false;
+			}
+			int resolved = CoopMissionCatalog.ResolveBaseIndex(mission.Bases, baseIndex);
+			if (resolved < 0)
+			{
+				return false;
+			}
+			coopBase = mission.Bases[resolved];
+			int defenses = CoopMissionCatalog.GetDefenseValue(coopBase.NpcGlobalId);
+			if (defenses <= 0)
+			{
+				defenses = Math.Max(1, coopBase.RemainingDefenses);
+			}
+			coopBase.State = 0;
+			coopBase.RemainingDefenses = defenses;
+			coopBase.RemainingHp = defenses * 100;
+			coopBase.RemainingHpPercent = 100;
+			mission.State = 1;
+			Save();
+			return true;
+		}
+	}
+
 	public static bool TryMarkCoopSummaryReported(long allianceId, out Alliance alliance)
 	{
 		lock (_lock)

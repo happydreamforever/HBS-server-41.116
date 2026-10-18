@@ -90,7 +90,11 @@ internal class ResourcesManager : IDisposable
 		{
 			Device value = null;
 			m_vClients.TryRemove(socketHandle, out value);
-			if (value?.Player != null)
+			// Only the socket that still owns the player may log them out:
+			// after a relog (LogPlayerIn supersedes the old socket and points
+			// level.Client at the new device) the dying OLD socket must not
+			// save its stale Level twin over the live session.
+			if (value?.Player != null && value.Player.Client == value)
 			{
 				LogPlayerOut(value.Player);
 			}
@@ -105,7 +109,7 @@ internal class ResourcesManager : IDisposable
 		try
 		{
 			m_vClients.TryRemove(client.SocketHandle);
-			if (client.Player != null)
+			if (client.Player != null && client.Player.Client == client)
 			{
 				LogPlayerOut(client.Player);
 			}
@@ -177,6 +181,47 @@ internal class ResourcesManager : IDisposable
 	{
 		lock (GetPlayerLock(l.Avatar.UserID))
 		{
+			// The client sometimes opens a second socket without closing the
+			// first (observed live 10/17: two full logins, the old socket never
+			// dropped). GetPlayer builds a fresh Level per login, so without
+			// this the online list holds TWO Level twins for one player and
+			// m_vInMemoryLevels keeps answering with the stale one - keepalive,
+			// WebAPI and exit-saves would all act on the dead twin. Supersede:
+			// unregister and close the previous socket WITHOUT saving its twin
+			// (the new Level was just loaded from the same disk state).
+			Level stale = null;
+			lock (OnlinePlayersLock)
+			{
+				foreach (Level online in m_vOnlinePlayers)
+				{
+					if (online != l && online.Avatar != null && online.Avatar.UserID == l.Avatar.UserID)
+					{
+						stale = online;
+						break;
+					}
+				}
+				if (stale != null)
+				{
+					m_vOnlinePlayers.Remove(stale);
+				}
+			}
+			if (stale != null)
+			{
+				m_vInMemoryLevels.TryRemove(stale.Avatar.UserID, out Level _);
+				if (stale.Client != null)
+				{
+					m_vClients.TryRemove(stale.Client.SocketHandle);
+					stale.Client.Player = null;
+					try
+					{
+						stale.Client.Socket.Close(2);
+					}
+					catch (Exception)
+					{
+					}
+				}
+				Logger.Write($"[Login] player {l.Avatar.UserID} re-logged from a new socket; the previous socket was closed.");
+			}
 			l.Client = c;
 			c.Player = l;
 			lock (OnlinePlayersLock)

@@ -10,8 +10,11 @@ using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
+using UCS.Core.Network;
 using UCS.Helpers;
 using UCS.Logic.Clan;
+using UCS.Packets;
+using UCS.Packets.Messages.Server;
 
 namespace UCS.WebAPI;
 
@@ -327,6 +330,39 @@ internal class API
 			}
 			Dictionary<string, string> query = ParseQueryString(queryString);
 			WriteResponse(stream, 200, "application/json; charset=utf-8", BuildAlliancesJson(query));
+			return;
+		}
+
+		if (route == "sabotage" && request.Method == "GET")
+		{
+			Dictionary<string, string> query = ParseQueryString(queryString);
+			if (!query.TryGetValue("player", out string playerText) || !long.TryParse(playerText, out long sabotagePlayerId))
+			{
+				WriteJson(stream, 400, new JObject { { "error", "player query parameter required (e.g. ?player=100026)" } });
+				return;
+			}
+			int sabotageBase = ParseIntOrDefault(query, "base", 0);
+			bool sabotageHeal = ParseIntOrDefault(query, "heal", 0) != 0;
+			// Server-side sabotage cheat: push the full success sequence to an
+			// online client's socket without the client pressing the button.
+			// Trigger it from the PC while the phone is VIEWING the coop base -
+			// the effect command's tile must match the viewed level or the
+			// client drops it silently. heal=1 re-arms a drained base first
+			// (State 2 bases answer NothingLeft otherwise).
+			Device sabotageDevice = ResourcesManager.m_vClients.Values.FirstOrDefault(d => d.Player != null && d.Player.Avatar != null && d.Player.Avatar.UserID == sabotagePlayerId);
+			if (sabotageDevice == null)
+			{
+				WriteJson(stream, 404, new JObject { { "error", "player not online" } });
+				return;
+			}
+			string sabotageOutcome = CoopSabotagePush.CheatSabotage(sabotageDevice, sabotageBase, sabotageHeal);
+			WriteJson(stream, 200, new JObject
+			{
+				{ "player", sabotagePlayerId.ToString() },
+				{ "base", sabotageBase.ToString() },
+				{ "heal", sabotageHeal },
+				{ "result", sabotageOutcome }
+			});
 			return;
 		}
 

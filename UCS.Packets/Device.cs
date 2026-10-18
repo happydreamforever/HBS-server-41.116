@@ -122,6 +122,19 @@ internal class Device
 	// Used to notify the client app that gameplay has started and loading is done.
 	internal bool FirstExecuteCommandsProcessed = false;
 
+	// Consecutive client frames that failed to decrypt even after the nonce
+	// resync probe. A session whose key line is truly foreign (observed after
+	// the client re-logged on a second socket while keeping the first) can
+	// never recover - Device.Process drops it after a few misses so the client
+	// reconnects immediately instead of tapping against a dead session until
+	// its own timeout.
+	internal int ConsecutiveDecryptFailures;
+
+	// Serialized server->client sends: Gateway drains this queue with exactly
+	// one outstanding SendAsync on the socket (see Gateway.PumpSends).
+	internal readonly System.Collections.Concurrent.ConcurrentQueue<Message> PendingSends = new System.Collections.Concurrent.ConcurrentQueue<Message>();
+	internal bool SendChainActive;
+
 	// The activity replay fixture is pushed once after gameplay finishes loading.
 	// Sending it during authentication is too early for the native activity UI.
 	internal bool ActivityReplayEntrySent = false;
@@ -211,6 +224,44 @@ internal class Device
 						message.Decrypt();
 						message.Decode();
 						message.Process();
+					}
+					catch (System.Security.Cryptography.CryptographicException ex)
+					{
+						// A frame the resync probe could not open. Log the first
+						// miss of a streak in full, then one line each; after a
+						// handful the session is cryptographically dead - kill the
+						// socket so the client reconnects with fresh keys (its
+						// relogin is clean; only the superseded session is lost).
+						ConsecutiveDecryptFailures++;
+						if (ConsecutiveDecryptFailures == 1)
+						{
+							Logger.WriteDebug("接收来自客户端的消息时发生异常！");
+							Logger.WriteDebug("【异常类型】 " + ex.ToString());
+							Logger.WriteDebug("【异常来源】 " + ex.Message);
+						}
+						Logger.Write($"[Crypto] player {Player?.Avatar?.UserID}: undecryptable frame #{identifier} " +
+							$"({ConsecutiveDecryptFailures} consecutive, len={length}).");
+						if (ConsecutiveDecryptFailures >= 6)
+						{
+							Logger.Write($"[Crypto] player {Player?.Avatar?.UserID}: {ConsecutiveDecryptFailures} consecutive undecryptable frames - " +
+								"dropping the socket so the client reconnects with fresh keys.");
+							Token.Aborting = true;
+							try
+							{
+								Resources.Gateway.Disconnect(Token.Args);
+							}
+							catch
+							{
+							}
+							try
+							{
+								Socket.Close(2);
+							}
+							catch
+							{
+							}
+							return;
+						}
 					}
 					catch (Exception ex)
 					{

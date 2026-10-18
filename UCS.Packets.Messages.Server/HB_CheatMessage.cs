@@ -490,6 +490,23 @@ internal class HB_CheatMessage : Message
 				Device.SendCommandFeedback("/setboat <boat_index> <character_global_id> <count>");
 			}
 			break;
+		case "sabotage":
+		{
+			// Test hook: push a full sabotage to this client without
+			// pressing the button - the same sequence the real 14311 flow
+			// sends. /sabotage [<base>] [heal]: no base picks the alliance's
+			// first alive base; "heal" re-arms a drained base first (State 2
+			// bases answer NothingLeft - the "No more defensive buildings
+			// left to sabotage" toast). The defense only blows up while the
+			// client is VIEWING that base; fired from the home map the
+			// effect command drops client-side (tile mismatch) and only the
+			// server-side counters move.
+			int cheatBase = (array.Length >= 2 && int.TryParse(array[1], out int cheatBaseValue)) ? cheatBaseValue : 0;
+			bool cheatHeal = array.Length >= 3 && array[2].Equals("heal", StringComparison.OrdinalIgnoreCase);
+			string cheatOutcome = CoopSabotagePush.CheatSabotage(Device, cheatBase, cheatHeal);
+			Device.SendCommandFeedback("/sabotage -> " + cheatOutcome);
+			break;
+		}
 		case "hmstage":
 		case "hmwave":
 		case "hammerman":

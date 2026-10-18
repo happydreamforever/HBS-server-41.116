@@ -159,43 +159,109 @@ internal class Gateway
 
 	internal void Send(Message Message)
 	{
-		SocketAsyncEventArgs e = WritePool.Dequeue();
-		if (e != null)
+		Device device = Message.Device;
+		lock (device.SendSyncRoot)
 		{
-			e.SetBuffer(Message.ToBytes, Message.Offset, Message.Length + 7 - Message.Offset);
-			e.AcceptSocket = Message.Device.Socket;
-			e.RemoteEndPoint = Message.Device.Socket.RemoteEndPoint;
-			if (!Message.Device.Socket.SendAsync(e))
+			device.PendingSends.Enqueue(Message);
+			if (device.SendChainActive)
 			{
-				ProcessSend(Message, e);
+				return;
 			}
-			return;
+			device.SendChainActive = true;
 		}
-		e = new SocketAsyncEventArgs();
-		e.SetBuffer(Message.ToBytes, Message.Offset, Message.Length + 7 - Message.Offset);
-		e.AcceptSocket = Message.Device.Socket;
-		e.RemoteEndPoint = Message.Device.Socket.RemoteEndPoint;
-		if (!Message.Device.Socket.SendAsync(e))
-		{
-			ProcessSend(Message, e);
-		}
+		SocketAsyncEventArgs args = WritePool.Dequeue() ?? new SocketAsyncEventArgs();
+		args.UserToken = null;
+		PumpSends(device, args);
 	}
 
-	internal void ProcessSend(Message Message, SocketAsyncEventArgs Args)
+	// Drains the device's send queue with exactly ONE outstanding SendAsync on
+	// the socket. The old path fired one SendAsync per message with nothing
+	// serializing the async completions: two overlapping sends on one socket
+	// can interleave their bytes, and OnSendCompleted recycled the args without
+	// ever finishing a partially-sent message - both corrupt the client's
+	// receive stream, and a client that sees a corrupt stream re-logs on a
+	// second socket while keeping the first, which desyncs the session nonces
+	// ("Tried to decrypt an incomplete message" storm, live 10/17).
+	private void PumpSends(Device device, SocketAsyncEventArgs args)
 	{
-		Message.Offset += Args.BytesTransferred;
-		if (Message.Length + 7 > Message.Offset && Message.Device.Connected)
+		while (true)
 		{
-			Args.SetBuffer(Message.Offset, Message.Length + 7 - Message.Offset);
-			if (!Message.Device.Socket.SendAsync(Args))
+			Message message = args.UserToken as Message;
+			if (message == null || message.Device != device || message.SendBytes == null || message.Offset >= message.SendBytes.Length)
 			{
-				ProcessSend(Message, Args);
+				// No half-sent message to finish: take the next queued one.
+				lock (device.SendSyncRoot)
+				{
+					if (!device.PendingSends.TryDequeue(out Message next))
+					{
+						device.SendChainActive = false;
+						WritePool.Enqueue(args);
+						return;
+					}
+					message = next;
+				}
+				message.Offset = 0;
+				message.SendBytes = message.ToBytes;
+				args.UserToken = message;
+				args.AcceptSocket = device.Socket;
+				try
+				{
+					args.RemoteEndPoint = device.Socket.RemoteEndPoint;
+				}
+				catch (Exception)
+				{
+					// socket already dead - fall through, SendAsync will fail
+				}
+			}
+			else if (args.SocketError == SocketError.Success && args.BytesTransferred > 0)
+			{
+				// Resumed from an async completion: credit its bytes.
+				message.Offset += args.BytesTransferred;
+			}
+			else
+			{
+				// Completion carried an error: the socket is gone, drop the queue.
+				WritePool.Enqueue(args);
+				return;
+			}
+			if (message.Offset < message.SendBytes.Length)
+			{
+				try
+				{
+					bool sentAll = false;
+					while (!sentAll)
+					{
+						args.SetBuffer(message.SendBytes, message.Offset, message.SendBytes.Length - message.Offset);
+						if (device.Socket.SendAsync(args))
+						{
+							return; // continues in OnSendCompleted
+						}
+						if (args.SocketError != SocketError.Success || args.BytesTransferred <= 0)
+						{
+							WritePool.Enqueue(args);
+							return;
+						}
+						message.Offset += args.BytesTransferred;
+						sentAll = message.Offset >= message.SendBytes.Length;
+					}
+				}
+				catch (Exception)
+				{
+					WritePool.Enqueue(args);
+					return;
+				}
 			}
 		}
 	}
 
 	internal void OnSendCompleted(object Sender, SocketAsyncEventArgs AsyncEvent)
 	{
-		WritePool.Enqueue(AsyncEvent);
+		Message message = AsyncEvent.UserToken as Message;
+		if (message?.Device == null)
+		{
+			WritePool.Enqueue(AsyncEvent);
+			return;
+		}
+		PumpSends(message.Device, AsyncEvent);
 	}
 }

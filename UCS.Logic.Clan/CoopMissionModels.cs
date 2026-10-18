@@ -452,6 +452,20 @@ internal static class CoopMissionCatalog
 		}
 	}
 
+	// Defense count of a coop npc row - the number CreateBases seeds
+	// RemainingDefenses/RemainingHp from. The sabotage heal cheat uses it to
+	// re-arm a drained base with the same counters a fresh operation would
+	// carry. 0 = no such row (caller keeps a sane fallback).
+	public static int GetDefenseValue(int npcGlobalId)
+	{
+		lock (_lock)
+		{
+			EnsureLoaded();
+			Npcs npc = _coopNpcs?.FirstOrDefault((Npcs n) => n.Id == npcGlobalId);
+			return npc != null ? Math.Max(1, npc.DefenseValue) : 0;
+		}
+	}
+
 	public static string GetLevelJson(CoopBase coopBase)
 	{
 		if (coopBase == null)

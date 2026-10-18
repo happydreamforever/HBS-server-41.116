@@ -554,6 +554,37 @@ internal class ParserThread
 						}
 						break;
 					}
+				case "sabotage":
+					{
+						// Console twin of the WebAPI cheat (GET /api/sabotage).
+						// The client never sends 14315, so the only other way to
+						// trigger CoopSabotagePush from outside the game is here.
+						// The target player must be ONLINE - the push rides their
+						// live socket, and the effect command only applies while
+						// the client is VIEWING the coop base.
+						if (array.Length >= 2 && array.Length <= 4)
+						{
+							long player_id7 = Convert.ToInt64(array[1]);
+							int cheatBase = array.Length >= 3 ? Convert.ToInt32(array[2]) : 0;
+							bool cheatHeal = array.Length >= 4 && (array[3] == "heal" || array[3] == "1");
+							Level level7 = ResourcesManager.FindOnlinePlayer(player_id7);
+							if (level7 != null && level7.Client != null)
+							{
+								string outcome = CoopSabotagePush.CheatSabotage(level7.Client, cheatBase, cheatHeal);
+								level7.Client.SendCommandFeedback("/sabotage -> " + outcome);
+								Logger.Say($"/sabotage -> {outcome}");
+							}
+							else
+							{
+								Logger.Say($"/sabotage -> player {player_id7} is not online (the push needs their live socket).");
+							}
+						}
+						else
+						{
+							Logger.Say("/sabotage <playerId> [base] [heal]   (base 0 = first alive base; heal re-arms a drained base)");
+						}
+						break;
+					}
 				default:
 					Logger.Say("Unknown command, type \"/help\" for a list containing all available commands.");
 					break;

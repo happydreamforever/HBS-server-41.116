@@ -1,11 +1,9 @@
-using System;
 using UCS.Core;
 using UCS.Core.Network;
 using UCS.Helpers.Binary;
 using UCS.Logic.Clan.StreamEntry.Entries;
 using UCS.Logic;
 using UCS.Logic.Clan;
-using UCS.Packets.Commands.Server;
 using UCS.Packets.Messages.Server;
 
 namespace UCS.Packets.Messages.Client;
@@ -19,8 +17,6 @@ namespace UCS.Packets.Messages.Client;
 internal class SabotageMessage : Message
 {
 	internal int CoopBaseIndex;
-
-	private static readonly Random SeedRandom = new Random();
 
 	public SabotageMessage(Device device, Reader reader)
 		: base(device, reader)
@@ -42,28 +38,15 @@ internal class SabotageMessage : Message
 			new SabotageResultMessage(Device) { Result = result }.Send();
 			return;
 		}
-		new CoopBaseStatusMessage(Device)
-		{
-			CoopBase = coopBase
-		}.Send();
-		new IntelMessage(Device).Send();
-		new SabotageCostMessage(Device)
-		{
-			SabotageCost = CoopMissionCatalog.GetSabotageCost(alliance.CoopMission)
-		}.Send();
-		// Command 9 LogicSabotageCommand decodes two ints: int1 must equal the
-		// viewed level's coop tile index (makeSabotage requires
-		// [cmd+0xc] == [level+0xd0], which NpcDataMessage.CoopBaseTileIndex
-		// set) or the command silently drops; int2 seeds the client-side
-		// Random(...) that picks which defense gets destroyed.
-		new AvailableServerCommandMessage(Device)
-		{
-			server_command = new SabotageCommand(Device)
-			{
-				DataId = coopBase.TileIndex,
-				UnknownInt = SeedRandom.Next()
-			}
-		}.Send();
+		// The whole success sequence - refreshed base card, updated intel,
+		// the next (escalated) sabotage cost, then the effect command - is
+		// shared with the cheat path in CoopSabotagePush, which is also
+		// where the sequence's wire laws are documented. ForceExecute MUST
+		// stay true on the 24111: the client is in a coop-base visit state
+		// here, where an unforced command parks in the MessageManager buffer
+		// that only drains at the end of a loading transition (the
+		// explore-freeze law), and a parked sabotage never applies.
+		CoopSabotagePush.SendSuccessSequence(Device, alliance, coopBase);
 		if (alliance.CoopMission?.Bases != null && alliance.CoopMission.Bases.Count > 0 && alliance.CoopMission.Bases.TrueForAll((CoopBase b) => b.State == 2) && AllianceManager.TryMarkCoopSummaryReported(alliance.AllianceId, out Alliance completedAlliance))
 		{
 			int attackCount = 0;
