@@ -6,6 +6,7 @@ using Newtonsoft.Json.Linq;
 using UCS.Core;
 using UCS.Files;
 using UCS.Files.CSV_Logic;
+using UCS.Helpers;
 
 namespace UCS.Logic.Manager;
 
@@ -386,6 +387,17 @@ internal static class DeepseaMissionManager
 
 	private static int CalculateDurationSeconds(int requiredDepth)
 	{
+		// Test hook (deepseaDurationSeconds in Config/server.properties): 0 = the
+		// real depth->hours formula; >0 replaces every mission's duration with
+		// this many seconds. The client's mission picker still shows the formula
+		// duration (it regenerates the list locally from the node seed) - the
+		// ACTUAL dive runs for this long, because the post-start countdown comes
+		// from the server's encoded end time, not from the picker.
+		int overrideSeconds = GetSettingInt("deepseaDurationSeconds", 0);
+		if (overrideSeconds > 0)
+		{
+			return overrideSeconds;
+		}
 		int parameter1 = GetGlobal("DEEPSEA_TIME_PARAMETER_1", 360000);
 		int parameter2 = GetGlobal("DEEPSEA_TIME_PARAMETER_2", 2080);
 		int hours = IntegerSqrt(checked(requiredDepth * parameter1)) / 100 - parameter2 / 100;
@@ -493,6 +505,16 @@ internal static class DeepseaMissionManager
 	private static int NormalizeArtifactType(int artifactType)
 	{
 		return artifactType >= 1 && artifactType <= 4 ? artifactType : 1;
+	}
+
+	private static int GetSettingInt(string key, int fallback)
+	{
+		Dictionary<string, string> settings = ConfigurationManager.AppSettings;
+		if (settings != null && settings.TryGetValue(key, out string value) && int.TryParse(value, out int parsed))
+		{
+			return parsed;
+		}
+		return fallback;
 	}
 
 	private static int GetGlobal(string name, int fallback)

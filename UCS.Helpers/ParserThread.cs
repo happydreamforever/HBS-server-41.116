@@ -585,6 +585,49 @@ internal class ParserThread
 						}
 						break;
 					}
+				case "deepsea":
+					{
+						// Submarine dive test hook: "/deepsea <playerId> finish"
+						// completes the player's ACTIVE dive immediately so the
+						// rewards become claimable without waiting out the timer;
+						// without "finish" it prints the dive status. New dives
+						// pick up deepseaDurationSeconds from
+						// Config/server.properties (0 = real depth-based duration).
+						if (array.Length >= 2 && array.Length <= 3)
+						{
+							long player_id8 = Convert.ToInt64(array[1]);
+							bool finishDive = array.Length == 3 && array[2] == "finish";
+							Level level8 = ResourcesManager.FindOnlinePlayer(player_id8);
+							PlayerMapState map8 = level8?.Avatar?.EnsurePlayerMapState();
+							if (map8 == null)
+							{
+								Logger.Say($"/deepsea -> player {player_id8} is not online (the dive state lives on their live session).");
+								break;
+							}
+							if (map8.DeepseaMissionTileIndex < 0)
+							{
+								Logger.Say($"/deepsea -> player {player_id8} has no active dive.");
+								break;
+							}
+							int serverNow8 = ClientTimeManager.GetServerUnixTime();
+							int clientNow8 = ClientTimeManager.GetClientUnixTime(player_id8);
+							if (!finishDive)
+							{
+								Logger.Say($"/deepsea -> player {player_id8}: tile={map8.DeepseaMissionTileIndex}, mission={map8.DeepseaMissionIndex}, {map8.GetDeepseaRemainingSeconds(clientNow8, serverNow8)}s remain.");
+								break;
+							}
+							map8.FinishDeepseaMissionImmediately(clientNow8, serverNow8);
+							DeepseaMissionManager.Persist(level8);
+							new OwnHomeDataMessage(level8.Client).Send();
+							Logger.Say($"/deepsea -> dive finished for player {player_id8} (tile {map8.DeepseaMissionTileIndex}); the rewards are claimable now.");
+							level8.Client.SendCommandFeedback("/deepsea -> dive finished; claim your rewards!");
+						}
+						else
+						{
+							Logger.Say("/deepsea <playerId> [finish]   (finish = complete the active dive now)");
+						}
+						break;
+					}
 				default:
 					Logger.Say("Unknown command, type \"/help\" for a list containing all available commands.");
 					break;
