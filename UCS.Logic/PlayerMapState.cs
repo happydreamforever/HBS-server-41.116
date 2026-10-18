@@ -142,6 +142,27 @@ internal sealed class PlayerMapState
 	// sessions re-derive statelessly with the current skill. NOT persisted.
 	private readonly Dictionary<int, int> sessionNpcPicks = new Dictionary<int, int>();
 
+	// The megabase_event node's intro-tutorial phase key (tile -> key). The
+	// client mirrors every phase step to us as SetMegabaseIntroPhaseCommand
+	// (586: UV1 = tile 2563, UV2 = key) and reads the key back from node+0x48
+	// on every map rebuild — PlayerMapItem::getMegabaseTutorialPhase (0x258655)
+	// takes key/100 as the language index and key%100 as the phase, and any
+	// value that does not match reads as phase 0 (intro not seen). Keys are
+	// persisted VERBATIM (observed 0 -> 100 -> 101 -> 102; the language index
+	// is baked in), so the login blob re-arms the tutorial exactly where the
+	// player left it. EncodeNode writes this into node+0x48.
+	private readonly Dictionary<int, int> eventNodePhaseKeys = new Dictionary<int, int>();
+
+	internal void SetEventNodePhase(int tileIndex, int phaseKey)
+	{
+		eventNodePhaseKeys[tileIndex] = phaseKey;
+	}
+
+	internal int EventNodePhase(int tileIndex)
+	{
+		return eventNodePhaseKeys.TryGetValue(tileIndex, out int phaseKey) ? phaseKey : 0;
+	}
+
 	internal static PlayerMapState LoadOrCreate(JObject avatarJson, HomeBaseManager homeBaseManager, long playerId, ClientAvatar avatar = null)
 	{
 		// The placed PvP target is per-player state in its own save file, not in
@@ -182,6 +203,16 @@ internal sealed class PlayerMapState
 					if (int.TryParse(property.Name, out int tileIndex) && property.Value.Type == JTokenType.Integer)
 					{
 						playerMapState.deepseaCompletedMissionMasks[tileIndex] = property.Value.Value<int>() & 63;
+					}
+				}
+			}
+			if (jObject["EventNodePhaseKeys"] is JObject eventPhases)
+			{
+				foreach (JProperty property in eventPhases.Properties())
+				{
+					if (int.TryParse(property.Name, out int tileIndex) && property.Value.Type == JTokenType.Integer)
+					{
+						playerMapState.eventNodePhaseKeys[tileIndex] = property.Value.Value<int>();
 					}
 				}
 			}
@@ -232,6 +263,14 @@ internal sealed class PlayerMapState
 		{
 			exhaustedTiles.Add(tileIndex);
 		}
+		JObject eventNodePhases = new JObject();
+		foreach (KeyValuePair<int, int> entry in eventNodePhaseKeys)
+		{
+			if (entry.Value != 0)
+			{
+				eventNodePhases[entry.Key.ToString()] = entry.Value;
+			}
+		}
 		return new JObject
 		{
 			{ "ExploredRegions", jArray },
@@ -248,7 +287,8 @@ internal sealed class PlayerMapState
 			{ "DeepseaMissionServerEndUnix", DeepseaMissionServerEndUnix },
 			{ "DeepseaCompletedMissionMasks", completedMasks },
 			{ "DeepseaExhaustedTiles", exhaustedTiles },
-			{ "DeepseaUpgrading", DeepseaUpgrading }
+			{ "DeepseaUpgrading", DeepseaUpgrading },
+			{ "EventNodePhaseKeys", eventNodePhases }
 		};
 	}
 
@@ -435,11 +475,12 @@ internal sealed class PlayerMapState
 				continue;
 			}
 			revealsPlayerBases = true;
-			// Assign the attack-resolvable owner now; the caller answers the
-			// reveal with one AddMapTileCommand per tile (see
-			// ExploreTileCommand). EncodeNode's EnsureRegionTile is the lazy
-			// safety net for regions explored before this rule existed.
-			PvpTargetStore.EnsureRegionTile(playerId, (csvRow << 8) | j);
+			// Assign the attack-resolvable owner now — a random REAL saved
+			// avatar per tile, no duplicates while the pool allows; the caller
+			// answers the reveal with one AddMapTileCommand per tile (see
+			// ExploreTileCommand). EncodeNode's EnsureTile is the lazy safety
+			// net for regions explored before this rule existed.
+			PvpTargetStore.EnsureTile(playerId, (csvRow << 8) | j);
 		}
 		// Mirror the client's own reveal (makeExplore) for every npc node of
 		// the region, in regions.csv node order: the exact getNpcForPlayer
@@ -566,9 +607,9 @@ internal sealed class PlayerMapState
 			}
 			if (IsPlayerTileNode(nodeName))
 			{
-				long tileOwner = PvpTargetStore.EnsureRegionTile(playerId, tileIndex);
-				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> client_ui_name: '{RegionPlayerTileLabel}' " +
-					$"(player tile of {tileOwner}; the reveal is answered with an AddMapTileCommand carrying this label)");
+				long tileOwner = PvpTargetStore.EnsureTile(playerId, tileIndex);
+				Logger.Write($"[Explore]   tile {tileIndex} (node {j}): {nodeName} -> client_ui_name: '{PvpTargetStore.OpponentName(tileOwner)}' " +
+					$"(player tile of random real owner {tileOwner}; the reveal is answered with an AddMapTileCommand carrying the owner's name)");
 				continue;
 			}
 			if (string.Equals(nodeName, "treasure", StringComparison.Ordinal))
@@ -1315,26 +1356,27 @@ internal sealed class PlayerMapState
 		// (no IsOutpost rows), and makeExplore's type-1/2 cases only register
 		// the node locally (libg 0x2b1ad0) — the owner is the SERVER's to
 		// place. Every player_base/player_outpost node of an explored region
-		// therefore encodes exactly like the placed PvP target above: a real
-		// saved avatar as the owner id (+0x60 — what AttackTileMessage and the
-		// 24113 scout resolve to that avatar's base) and the marker law in
+		// therefore encodes exactly like the placed PvP target above: a random
+		// REAL saved avatar as the owner id (+0x60 — what AttackTileMessage and
+		// the 24113 scout resolve to that avatar's base) and the marker law in
 		// +0x44 (nodeIndex alive, -2 destroyed = the client's "Find new
-		// opponent" arming). The label is NOT the owner's name: it is a fixed
-		// game-valid string the client understands (see RegionPlayerTileLabel).
+		// opponent" arming). The label is the owner's display name — the same
+		// string the reveal's AddMapTileCommand sends, so the mid-session
+		// label and this login-blob label always agree.
 		// No 24101 is sent when the reveal happens — the client's makeExplore
 		// type-1 case registers the node locally (libg 0x2b1ab6) and the label
-		// first rides the NEXT login blob.
+		// first rides the reveal's AddMapTileCommand.
 		// Bisect verdict (10/15): this encode is NOT the map-open crash — the
 		// crash reproduced with it compiled out, and the same build ran clean
 		// with a login blob of [0..8]. The blob-content crash family traced to
-		// the megabase event arming (24351), now disabled.
+		// the megabase event arming (24351), since re-armed safely behind the
+		// spawn guard (MegabaseEventInfoMessage).
 		if (IsPlayerTileNode(nodeName))
 		{
-			long tileOwner = PvpTargetStore.EnsureRegionTile(playerId, tileIndex);
+			long tileOwner = PvpTargetStore.EnsureTile(playerId, tileIndex);
 			bool tileDestroyed = PvpTargetStore.IsDestroyed(playerId, tileIndex);
 			EncodePvpTargetNode(list, regionIndex, nodeIndex, tileOwner, tileDestroyed,
-				string.Equals(nodeName, "player_outpost", StringComparison.Ordinal) ? MapNodeType.PlayerOutpost : MapNodeType.PlayerBase,
-				RegionPlayerTileLabel);
+				string.Equals(nodeName, "player_outpost", StringComparison.Ordinal) ? MapNodeType.PlayerOutpost : MapNodeType.PlayerBase);
 			return;
 		}
 		// npc tiles carry their bound npcs row's TID as the node string:
@@ -1395,7 +1437,19 @@ internal sealed class PlayerMapState
 		list.AddInt(GetNodeSubtype(region, nodeIndex, nodeName));
 		list.AddBool(false);
 		list.AddInt(0);
-		list.AddInt(isDeepsea ? GetDeepseaCompletedMissionMask(tileIndex) : regionIndex);
+		// node+0x48 is a per-type aux slot, not "the region": deepsea keeps its
+		// completed-mission mask here, and the megabase_event node carries its
+		// INTRO TUTORIAL PHASE KEY (PlayerMapItem::getMegabaseTutorialPhase
+		// 0x258655: key/100 = language index, key%100 = phase 0..5, anything
+		// else reads as phase 0). Sending regionIndex (10 for r10's tile 2563)
+		// made 10 % 100 = 10 > 5 read as phase 0 on EVERY login, so the intro
+		// cinematic re-armed on every map open — the 586(2563,100)x2 clusters
+		// bracketing the scout/explore freezes all over the 10/17 logs. Echo
+		// the persisted phase key instead (0 = never seen = plays once, then
+		// SetMegabaseIntroPhaseCommand persists the client's progress).
+		list.AddInt(nodeType == MapNodeType.MegabaseEvent
+			? EventNodePhase(tileIndex)
+			: (isDeepsea ? GetDeepseaCompletedMissionMask(tileIndex) : regionIndex));
 		// Native node+0x58 is the per-building bonus-roll seed. A constant zero
 		// repeated identical drops on every base. Keep the encounter's existing
 		// procedural seed stable across scouting/retries and change it on a win.
@@ -1523,14 +1577,14 @@ internal sealed class PlayerMapState
 	//   * node+0x60 = the owner's real user id — the id AttackTileMessage and
 	//     the 24113 scout resolve through PvpTargetStore to the owner's pp
 	//     save;
-	//   * node+0x0c = the owner's display name — the same string the
-	//     rematch's AddMapTileCommand sends as TileName, so the map label and
-	//     the mid-session replacement label agree.
+	//   * node+0x0c = the owner's display name — the same string the reveal's
+	//     and the rematch's AddMapTileCommand send as TileName, so the map
+	//     label and the mid-session replacement label agree.
 	// The bundle stays zeroed (PvP loot display is the defender's business, not
 	// the tile's) and the bonus-roll seed +0x58 stays 0 (no npc generation).
-	private static void EncodePvpTargetNode(List<byte> list, int regionIndex, int nodeIndex, long opponentId, bool destroyed, MapNodeType nodeType, string labelOverride = null)
+	private static void EncodePvpTargetNode(List<byte> list, int regionIndex, int nodeIndex, long opponentId, bool destroyed, MapNodeType nodeType)
 	{
-		string ownerName = labelOverride ?? PvpTargetStore.OpponentName(opponentId);
+		string ownerName = PvpTargetStore.OpponentName(opponentId);
 		list.AddInt(regionIndex);
 		list.AddInt(nodeIndex);
 		list.AddString(ownerName ?? string.Empty);
@@ -1550,14 +1604,6 @@ internal sealed class PlayerMapState
 			$"{(destroyed ? "DESTROYED (marker -2, Find-new-opponent armed)" : "live")} player tile of " +
 			$"{opponentId} '{ownerName}'.");
 	}
-
-	// The label every regions.csv player_base/player_outpost tile carries:
-	// the raw node name "player_base" - the same placeholder string the
-	// client's own local reveal shows for an ownerless player tile, and
-	// getString passes non-TID strings through verbatim, so it renders
-	// literally on the map. NOT the owner's name - live testing showed
-	// owner-name labels ('ccc', '100019'...) read as unrelated junk.
-	internal const string RegionPlayerTileLabel = "player_base";
 
 	// The tile indices of a region's player_base/player_outpost nodes — the
 	// tiles whose client-side reveal stays pending (makeExplore's type-1/2

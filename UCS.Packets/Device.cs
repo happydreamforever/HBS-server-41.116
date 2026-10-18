@@ -170,56 +170,65 @@ internal class Device
 	{
 		lock (GetProcessingLock())
 		{
-			if (Buffer.Length < 7)
+			// Consume complete frames from the front of the accumulated bytes
+			// and leave any partial tail in Token.Packet for the next arrival.
+			// The previous recursive version returned early on a partial frame
+			// WITHOUT clearing the token, so a client burst split across TCP
+			// segments re-processed every already-handled message on the next
+			// arrival — each pass bumped Keys.SNonce again and every following
+			// message failed "Tried to decrypt an incomplete message" for the
+			// rest of the session (live 10/17, 11:12 session: all taps lost).
+			int offset = 0;
+			while (Buffer.Length - offset >= 7)
 			{
-				return;
-			}
-			int[] array = new int[3];
-			using Reader reader = new Reader(Buffer);
-			array[0] = reader.ReadUInt16();
-			array[1] = reader.ReadInt24();
-			array[2] = reader.ReadUInt16();
-			if (Buffer.Length - 7 < array[1])
-			{
-				return;
-			}
-			if (MessageFactory.Messages.ContainsKey(array[0]))
-			{
-				Message message = Activator.CreateInstance(MessageFactory.Messages[array[0]], this, reader) as Message;
-				message.Identifier = (ushort)array[0];
-				message.Length = array[1];
-				message.Version = (ushort)array[2];
-				message.Reader = reader;
-				try
+				Reader header = new Reader(Buffer);
+				header.BaseStream.Position = offset;
+				int identifier = header.ReadUInt16();
+				int length = header.ReadInt24();
+				int version = header.ReadUInt16();
+				if (Buffer.Length - offset - 7 < length)
 				{
-					Logger.Write($"Message {message.GetType().Name} ({array[0]}) is handled");
-					message.Decrypt();
-					message.Decode();
-					message.Process();
+					break; // the frame's tail is still in flight
 				}
-				catch (Exception ex)
+				offset += 7 + length;
+				// Hand each message a reader positioned AT ITS PAYLOAD with the
+				// rest of the buffer still visible — the exact contract the
+				// old whole-buffer reader had (Decrypt reads Length bytes;
+				// a Decode that overreads past its declared length still sees
+				// the following bytes instead of hitting a sliced stream).
+				using Reader reader = new Reader(Buffer);
+				reader.BaseStream.Position = offset - length;
+				if (MessageFactory.Messages.ContainsKey(identifier))
 				{
-					Logger.WriteDebug("接收来自客户端的消息时发生异常！");
-					Logger.WriteDebug("【异常类型】 " + ex.ToString());
-					Logger.WriteDebug("【异常来源】 " + ex.Message);
-					Logger.WriteDebug("【错误源】 " + ex.Source);
-					Logger.WriteDebug("【堆栈信息】 " + ex.StackTrace);
+					Message message = Activator.CreateInstance(MessageFactory.Messages[identifier], this, reader) as Message;
+					message.Identifier = (ushort)identifier;
+					message.Length = length;
+					message.Version = (ushort)version;
+					message.Reader = reader;
+					try
+					{
+						Logger.Write($"Message {message.GetType().Name} ({identifier}) is handled");
+						message.Decrypt();
+						message.Decode();
+						message.Process();
+					}
+					catch (Exception ex)
+					{
+						Logger.WriteDebug("接收来自客户端的消息时发生异常！");
+						Logger.WriteDebug("【异常类型】 " + ex.ToString());
+						Logger.WriteDebug("【异常来源】 " + ex.Message);
+						Logger.WriteDebug("【错误源】 " + ex.Source);
+						Logger.WriteDebug("【堆栈信息】 " + ex.StackTrace);
+					}
+				}
+				else
+				{
+					byte[] unhandledPayload = reader.ReadBytes(length);
+					Logger.Write($"Message {identifier} is unhandled (len={length}, hex={BitConverter.ToString(unhandledPayload).Replace("-", "")})");
+					Keys.SNonce.Increment();
 				}
 			}
-			else
-			{
-				byte[] unhandledPayload = reader.ReadBytes(array[1]);
-				Logger.Write($"Message {array[0]} is unhandled (len={array[1]}, hex={BitConverter.ToString(unhandledPayload).Replace("-", "")})");
-				Keys.SNonce.Increment();
-			}
-			if (Buffer.Length - 7 - array[1] >= 7)
-			{
-				Process(reader.ReadBytes(Buffer.Length - 7 - array[1]));
-			}
-			else
-			{
-				Token.Reset();
-			}
+			Token.KeepTail(Buffer, offset);
 		}
 	}
 

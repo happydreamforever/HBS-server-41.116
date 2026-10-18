@@ -34,6 +34,26 @@ internal static class PlayerSaveMysqlMirror
 		}
 		lock (ResourcesManager.GetPlayerLock(playerId))
 		{
+			// The disk pp/level files are the single source of truth: the game
+			// LOGIN loads Saves/pp/<id>.json (ClientAvatar
+			// LoadFromJSONHBSimple), while the MySQL rows are only a copy.
+			// UpsertJsonFile below writes a DB ROW keyed by the path, not the
+			// file — live 10/17 showed explore-time saves therefore never
+			// reaching disk, and a relogin reverting exploredRegions to a
+			// months-old [0..9] while pvp_targets.json (a plain disk file)
+			// survived. Write the files here too so every save path (explore,
+			// battle settle, logout, admin) lands on disk.
+			try
+			{
+				Directory.CreateDirectory("Saves/pp");
+				Directory.CreateDirectory("Saves/level");
+				File.WriteAllText($"Saves/pp/{playerId}.json", avatarJson);
+				File.WriteAllText($"Saves/level/{playerId}.json", homeJson);
+			}
+			catch (Exception ex)
+			{
+				Logger.WriteError($"PlayerSaveMysqlMirror.Save disk write failed for PlayerID {playerId}: {ex.Message}");
+			}
 			PlayerSaveRepository repository = new PlayerSaveRepository();
 			repository.Upsert(playerId, avatarJson, homeJson);
 			repository.UpsertAvatarRows(playerId, avatarJson);

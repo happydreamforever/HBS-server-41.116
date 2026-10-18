@@ -46,4 +46,17 @@ internal class Token
 		Offset = 0;
 		Packet.Clear();
 	}
+
+	// After Device.Process consumed every complete frame, replace the
+	// accumulated bytes with the unconsumed tail (a frame still in flight).
+	// Device.Process is the only consumer and runs under the device's
+	// processing lock, so the swap cannot race an in-flight SetData append.
+	internal void KeepTail(byte[] consumed, int offset)
+	{
+		Packet.Clear();
+		for (int i = offset; i < consumed.Length; i++)
+		{
+			Packet.Add(consumed[i]);
+		}
+	}
 }

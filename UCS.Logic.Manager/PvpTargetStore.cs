@@ -43,45 +43,73 @@ internal static class PvpTargetStore
 	// 'ccc' on its own), while per-tile random owners read as unrelated names
 	// on the map. The designated primary target (DefaultTile) keeps its own
 	// random opponent.
+	// RETIRED pin, kept only for the un-pin migration below: an earlier era
+	// forced every regions.csv player_base/player_outpost node to one fixed
+	// face, player 100003 'ccc'. Region player tiles now carry a random REAL
+	// saved avatar each (see EnsureTile); UnpinFixedFaces re-rolls the rows
+	// this pin still owns the first time the player logs in after that change.
 	internal const long RegionTileOwner = 100003;
 
-	// Makes sure a REGION player tile carries the fixed face and returns it,
-	// normalizing earlier random placements (100019/ffff…) back to 100003 so the
-	// whole archipelago shows 'ccc' again after one login. The destroyed flag
-	// resets with the owner — the fixed face never arms "Find new opponent"
-	// off a stale row.
-	public static long EnsureRegionTile(long playerId, int tile)
+	// One-time un-pin, run from EnsurePlayer at login: every tile row still
+	// owned by the retired fixed face is re-rolled to a fresh random real
+	// avatar (preferring owners the player does not already have) and brought
+	// back alive. Idempotent — the picker excludes the pin, so after one pass
+	// no row carries it and later logins do nothing.
+	private static bool UnpinFixedFaces(long playerId, JObject tiles)
 	{
-		if (playerId <= 0 || tile < 0)
+		HashSet<long> used = UsedOpponents(tiles);
+		used.Add(RegionTileOwner); // the pin itself must not come back
+		bool changed = false;
+		foreach (JProperty property in tiles.Properties())
 		{
-			return 0;
-		}
-		lock (Lock)
-		{
-			EnsurePlayer(playerId);
-			JObject tiles = Entry(playerId)["tiles"] as JObject;
-			if (tiles?[tile.ToString()] is JObject row)
+			if (!(property.Value is JObject row) || (row.Value<long?>("opponent") ?? 0) != RegionTileOwner)
 			{
-				if ((row.Value<long?>("opponent") ?? 0) == RegionTileOwner)
-				{
-					return RegionTileOwner;
-				}
-				row["opponent"] = RegionTileOwner;
-				row["destroyed"] = false;
-				Save();
-				Logger.Write($"[PvpTarget] player {playerId}: tile {tile} normalized to the fixed region face {RegionTileOwner} '{OpponentName(RegionTileOwner)}'.");
-				return RegionTileOwner;
+				continue;
 			}
-			tiles[tile.ToString()] = TileEntry(RegionTileOwner, false);
-			Save();
-			Logger.Write($"[PvpTarget] player {playerId}: tile {tile} carries the fixed region face {RegionTileOwner} '{OpponentName(RegionTileOwner)}'.");
-			return RegionTileOwner;
+			long opponent = PickOpponent(playerId, used);
+			row["opponent"] = opponent;
+			row["destroyed"] = false;
+			used.Add(opponent);
+			changed = true;
+			Logger.Write($"[PvpTarget] player {playerId}: tile {property.Name} un-pinned from the retired fixed face " +
+				$"{RegionTileOwner} -> random opponent {opponent} '{OpponentName(opponent)}' (alive).");
 		}
+		return changed;
+	}
+
+	// The owners this player already has on some tile — EnsureTile and the
+	// un-pin migration pass it to PickOpponent so one archipelago never shows
+	// the same rival twice while the pool allows it.
+	private static HashSet<long> UsedOpponents(JObject tiles)
+	{
+		HashSet<long> used = new HashSet<long>();
+		foreach (JProperty property in tiles.Properties())
+		{
+			long usedId = ((JObject)property.Value).Value<long?>("opponent") ?? 0;
+			if (usedId > 0)
+			{
+				used.Add(usedId);
+			}
+		}
+		return used;
 	}
 
 
 	private static readonly object Lock = new object();
 	private static JObject _store;
+
+	// One shared generator: a fresh Random() per call can land in the same
+	// tick window (its seed has ~15 ms resolution on net48) and return the
+	// SAME opponent for every tile of one login's un-pin migration.
+	private static readonly Random Rng = new Random();
+
+	private static int RandomIndex(int count)
+	{
+		lock (Rng)
+		{
+			return Rng.Next(count);
+		}
+	}
 
 	private static string Path => "Saves/pvp_targets.json";
 
@@ -155,7 +183,11 @@ internal static class PvpTargetStore
 			JObject players = (JObject)Store()["players"];
 			if (players[playerId.ToString()] != null)
 			{
-				_ = Entry(playerId); // runs the single-tile migration for old saves
+				JObject existing = Entry(playerId); // runs the single-tile migration for old saves
+				if (existing?["tiles"] is JObject tiles && UnpinFixedFaces(playerId, tiles))
+				{
+					Save();
+				}
 				return;
 			}
 			long opponent = PickOpponent(playerId);
@@ -191,16 +223,7 @@ internal static class PvpTargetStore
 			}
 			// Prefer an owner this player does not already have on another
 			// tile, so one archipelago never shows the same rival twice.
-			HashSet<long> used = new HashSet<long>();
-			foreach (JProperty property in tiles.Properties())
-			{
-				long usedId = ((JObject)property.Value).Value<long?>("opponent") ?? 0;
-				if (usedId > 0)
-				{
-					used.Add(usedId);
-				}
-			}
-			long opponent = PickOpponent(playerId, used);
+			long opponent = PickOpponent(playerId, UsedOpponents(tiles));
 			tiles[tile.ToString()] = TileEntry(opponent, false);
 			Save();
 			Logger.Write($"[PvpTarget] player {playerId}: placed opponent {opponent} '{OpponentName(opponent)}' " +
@@ -319,7 +342,11 @@ internal static class PvpTargetStore
 			foreach (string file in Directory.GetFiles(dir, "*.json"))
 			{
 				string name = System.IO.Path.GetFileNameWithoutExtension(file);
-				if (long.TryParse(name, out long id) && id >= 100000 && id != excludeId)
+				// The retired fixed face is a real save and would pass the id
+				// filter — exclude it so a FRESH pick can never land on the
+				// pin (live 10/17: tile 10753 picked 'ccc' and the un-pin
+				// migration had to re-roll it mid-explore).
+				if (long.TryParse(name, out long id) && id >= 100000 && id != excludeId && id != RegionTileOwner)
 				{
 					fallback.Add(id);
 					if (alreadyUsed == null || !alreadyUsed.Contains(id))
@@ -331,11 +358,11 @@ internal static class PvpTargetStore
 		}
 		if (candidates.Count > 0)
 		{
-			return candidates[new Random().Next(candidates.Count)];
+			return candidates[RandomIndex(candidates.Count)];
 		}
 		if (fallback.Count > 0)
 		{
-			return fallback[new Random().Next(fallback.Count)];
+			return fallback[RandomIndex(fallback.Count)];
 		}
 		return excludeId;
 	}

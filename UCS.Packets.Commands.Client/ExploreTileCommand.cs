@@ -60,15 +60,31 @@ internal class ExploreTileCommand : Command
 		{
 			foreach (int tile in playerMapState.RegionPlayerTiles(RegionId))
 			{
-				long owner = PvpTargetStore.EnsureRegionTile(Device.Player.Avatar.UserID, tile);
+				// A random REAL saved avatar per revealed player tile (no
+				// duplicates while the pool allows) — the tile carries their
+				// name, level and victory points, and an attack resolves to
+				// their saved base.
+				long owner = PvpTargetStore.EnsureTile(Device.Player.Avatar.UserID, tile);
+				string ownerName = PvpTargetStore.OpponentName(owner);
 				PvpTargetStore.OpponentProfile(owner, out int level, out int victoryPoints);
 				new AvailableServerCommandMessage(Device)
 				{
+					// ForceExecute = the trailing 24111 bool the client reads
+					// into msg+0x34 (readBoolean via 0x39ec34). Its ONLY reader
+					// in libg is the 24111 handler at 0x282a82: a non-forced
+					// command parks in MessageManager's buffer unless
+					// LogicGameMode state==1, and the buffer drains solely at
+					// GameMode::updateLoading end. After scout -> back to map
+					// the mode stays in scout state (never 1, nothing loads),
+					// so the reveal would sit parked forever: clouds stay,
+					// input dead. This byte is the client's built-in bypass
+					// (direct addCommand when ModeManager is idle).
+					ForceExecute = true,
 					server_command = new AddMapTileCommand(Device)
 					{
 						TileIndex = tile,
 						PlayerID = owner,
-						TileName = PlayerMapState.RegionPlayerTileLabel,
+						TileName = ownerName,
 						NodeType = (int)PlayerMapState.PlayerNodeTypeOf(tile),
 						// node+0x44 marker: the node's position inside its
 						// region = alive (never -2 here, the tile is fresh).
@@ -79,8 +95,8 @@ internal class ExploreTileCommand : Command
 						VictoryPoint = victoryPoints
 					}
 				}.Send();
-				Logger.Write($"[Explore] AddMapTile sent for tile {tile}: '{PlayerMapState.RegionPlayerTileLabel}' " +
-					$"owned by {owner} (level {level}, {victoryPoints} vp).");
+				Logger.Write($"[Explore] AddMapTile sent for tile {tile}: '{ownerName}' " +
+					$"owned by {owner} (level {level}, {victoryPoints} vp, force=1).");
 			}
 		}
 	}
