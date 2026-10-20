@@ -4,6 +4,7 @@ using System.Linq;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
 using UCS.Core.Network;
+using UCS.Helpers.List;
 using UCS.Logic;
 using UCS.Logic.Clan;
 using UCS.Packets;
@@ -84,6 +85,11 @@ internal static class CoopSpectateManager
 				$"tile={coopBase.TileIndex} attacker={coopBase.AttackerName}{(attacker == null ? " (mock)" : "")}");
 			return session;
 		}
+	}
+
+	internal static bool HasSpectators(LiveSession session)
+	{
+		lock (Lock) return session != null && Sessions.Contains(session) && session.Spectators.Count > 0;
 	}
 
 	internal static bool IsActive(LiveSession session)
@@ -232,7 +238,36 @@ internal static class CoopSpectateManager
 
 	internal static void Finish(Device attacker)
 	{
-		lock (Lock) CloseSession(FindByAttacker(attacker), "battle ended");
+		lock (Lock)
+		{
+			LiveSession session = FindByAttacker(attacker);
+			FinishSession(session, session?.StreamEndSubtick ?? 0, "battle ended");
+		}
+	}
+
+	// Native appendLiveReplayCommands marks the stream finished only when it
+	// receives command 603. Queue it before removing recipients/clearing the
+	// map marker; a 24127 failure or registry cleanup is not a battle ending.
+	internal static void FinishSession(LiveSession session, int subTick, string why)
+	{
+		lock (Lock)
+		{
+			if (session == null || !Sessions.Contains(session)) return;
+			int endTick = Math.Max(session.StreamEndSubtick, subTick);
+			// An empty session is a cancelled scout/preparation, where native
+			// EndCombat would be rejected. Preserve cleanup for that path.
+			if (session.Commands.Count > 0 && !session.Commands.Any(command => command.Type == 603))
+			{
+				List<byte> payload = new List<byte>();
+				payload.AddInt(endTick);
+				StreamCommand(session, endTick, 603, payload.ToArray());
+			}
+			else
+			{
+				AdvanceSession(session, endTick);
+			}
+			CloseSession(session, why);
+		}
 	}
 
 	internal static void OnDeviceGone(Device device)

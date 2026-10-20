@@ -18,7 +18,7 @@ namespace UCS.Logic.Manager;
 // the tester's alliance: it opens a normal spectate session per base
 // (under-attack marker + 24165/24166 broadcasts), then per-base script
 // threads deploy four small rifleman boats once, then advance the clock
-// through the REAL CoopSpectateManager pipeline. The tester's client
+// for a 30-second battle through the REAL CoopSpectateManager pipeline. The tester's client
 // taps Spectate on ANY base and watches — the spectator side cannot tell a
 // mock from a live attacker.
 //
@@ -45,6 +45,7 @@ internal static class CoopSpectateMock
 	private const int MockShipGid = 28000000;
 	private const int MockUnitGid = 4000000; // riflemen: zero deployment energy
 	internal const int MockBoatCount = 4;
+	internal const int BattleDurationSubticks = 30 * SubticksPerSecond;
 
 	private static readonly object Lock = new object();
 	private static readonly List<CoopSpectateManager.LiveSession> Sessions =
@@ -179,8 +180,13 @@ internal static class CoopSpectateMock
 	internal static void StreamScriptStep(CoopSpectateManager.LiveSession session, int step)
 	{
 		if (step < 0) throw new ArgumentOutOfRangeException(nameof(step));
+		if (!CoopSpectateManager.IsActive(session)) return;
 		int tick = checked((step + 1) * SubticksPerCommand);
-		if (step < MockBoatCount)
+		if (tick >= BattleDurationSubticks)
+		{
+			CoopSpectateManager.FinishSession(session, BattleDurationSubticks, "30-second mock battle ended");
+		}
+		else if (step < MockBoatCount)
 		{
 			if (!TryGetDeployPoint(session.Recording.BaseLevelFile, out int x, out int y)) return;
 			CoopSpectateManager.StreamCommand(session, tick, 605, Deploy(x, y, MockShipGid, step, tick));
@@ -194,6 +200,13 @@ internal static class CoopSpectateMock
 	private static void RunScript(object state)
 	{
 		CoopSpectateManager.LiveSession session = (CoopSpectateManager.LiveSession)state;
+		// Start on the first spectator, so opening the operation map slowly
+		// cannot consume the entire test battle before anyone can watch it.
+		while (!CoopSpectateManager.HasSpectators(session))
+		{
+			if (!CoopSpectateManager.IsActive(session)) return;
+			Thread.Sleep(100);
+		}
 		int step = 0;
 		while (true)
 		{

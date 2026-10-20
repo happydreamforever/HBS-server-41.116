@@ -13,7 +13,7 @@ internal class Constants
 
 	public static string Version = Assembly.GetExecutingAssembly().GetName().Version.ToString();
 
-	public static string Build = "34";
+	public static string Build = "35";
 
 	public static bool UseCacheServer
 	{

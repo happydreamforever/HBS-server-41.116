@@ -239,7 +239,19 @@ try
     var emptyTurn = new ExecuteCommandsMessage(owner, new Reader(Words(720, 0, 0).Concat(new byte[] { 0 }).Concat(Words(0)).ToArray()));
     emptyTurn.Decode(); emptyTurn.Process();
     Check(((LiveReplayDataMessage)Drain(viewer).Single()).Data.SequenceEqual(Words(720, 0)), "production idle turn not forwarded");
-    Finish(owner); owner.PendingBattleIsCoop = false;
+    Finish(owner);
+    Check(((LiveReplayDataMessage)Drain(viewer).Single()).Data.SequenceEqual(Words(720, 1, 603, 720)),
+          "finishing a real battle omitted the terminal command");
+    Check(!IsActive(live) && live.Spectators.Count == 0, "real finish kept spectators attached");
+    var endFromClient = Open(team, 0, owner); owner.PendingCoopRecording = endFromClient.Recording;
+    Join(viewer, 101); Drain(viewer);
+    byte[] endTurn = Words(780, 0, 0).Concat(new byte[] { 1 }).Concat(Words(1, 603, 780)).ToArray();
+    var endExecute = new ExecuteCommandsMessage(owner, new Reader(endTurn)); endExecute.Decode(); endExecute.Process();
+    Check(((LiveReplayDataMessage)Drain(viewer).Single()).Data.SequenceEqual(Words(780, 1, 603, 780)),
+          "attacker's terminal command was not forwarded verbatim");
+    Finish(owner); Finish(owner);
+    Check(Drain(viewer).Length == 0 && !IsActive(endFromClient), "finish duplicated an existing 603 or repeated shutdown");
+    owner.PendingBattleIsCoop = false;
     ResourcesManager.m_vInMemoryLevels[viewer.Player.Avatar.UserID] = viewer.Player;
     var broadcast = Open(team, 0);
     Message[] status = Drain(viewer);
@@ -259,6 +271,10 @@ try
     Check(team.CoopMission.Bases.All(b => b.AttackerName == "MockAttacker"), "mock did not cover every base");
     var otherViewer = Client(other.AllianceId); CoopSpectateMock.OnClientUp(otherViewer);
     Check(other.CoopMission.Bases.All(b => b.AttackerName == "MockAttacker"), "one alliance blocked another alliance's mock");
+    Thread.Sleep(2100);
+    var waitingMock = typeof(CoopSpectateMock).GetField("Sessions", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!
+        .GetValue(null) as List<LiveSession>;
+    Check(waitingMock.All(session => session.Commands.Count == 0 && session.StreamEndSubtick == 0), "unwatched mock consumed its test duration");
     Join(viewer, 101); var mockHeader = DecodeHeader((LiveReplayHeaderMessage)Drain(viewer).Single(), 0, 0);
     Check(mockHeader.Value<string>("base_level") == "layout/harbor.level", "mock terrain does not match coop layout");
     Check(((JArray)mockHeader["attacker"]["units"]).Count == 8 &&
@@ -281,9 +297,9 @@ try
     var manual = CreateSession(team.AllianceId, 101, team.CoopMission.Bases[0], manualRecording, null, "Manual mock");
     opened.Add(manual);
     Join(viewer, 101); Drain(viewer);
-    for (int step = 0; step < 20; step++) CoopSpectateMock.StreamScriptStep(manual, step);
+    for (int step = 0; step < 14; step++) CoopSpectateMock.StreamScriptStep(manual, step);
     Message[] script = Drain(viewer);
-    Check(script.Length == 20 && manual.Commands.Count == 4 && manual.StreamEndSubtick == 2400,
+    Check(script.Length == 14 && manual.Commands.Count == 4 && manual.StreamEndSubtick == 1680,
           "mock repeated actions or stopped advancing after its initial deploys");
     var mockBoats = manual.Commands.Select(c => BinaryPrimitives.ReadInt32BigEndian(c.Payload.AsSpan(12))).ToArray();
     Check(manual.Commands.All(c => c.Type == 605) && mockBoats.SequenceEqual(new[] { 0, 1, 2, 3 }),
@@ -298,7 +314,19 @@ try
     Check(CoopSpectateMock.TryGetDeployPoint(factoryRecording.BaseLevelFile, out int factoryX, out int factoryY) && factoryX == 42752 && factoryY == 28928,
           "factory landing point does not match native terrain");
     Check(!CoopSpectateMock.TryGetDeployPoint("layout/unknown.level", out _, out _), "unknown terrain silently received an invalid landing");
-    CloseSession(manual, "manual script test complete");
+    ResourcesManager.m_vInMemoryLevels[viewer.Player.Avatar.UserID] = viewer.Player;
+    CoopSpectateMock.StreamScriptStep(manual, 14);
+    Message[] ending = Drain(viewer);
+    Check(ending.Select(m => (int)m.Identifier).SequenceEqual(new[] { 24119, 24165, 24166 }),
+          "battle end was missing or sent after marker cleanup");
+    Check(ending[0].Data.SequenceEqual(Words(1800, 1, 603, 1800)), "mock did not send 603 exactly at 30 seconds");
+    Check(!IsActive(manual) && manual.CoopBase.AttackerName == null && manual.Spectators.Count == 0,
+          "completed mock kept its marker, session or recipients");
+    CoopSpectateMock.StreamScriptStep(manual, 15); FinishSession(manual, 9999, "repeated end");
+    Check(Drain(viewer).Length == 0 && manual.StreamEndSubtick == 1800, "completed mock kept streaming or ended twice");
+    Join(viewer, 101);
+    Check(((LiveReplayFailedMessage)Drain(viewer).Single()).Reason == 1, "completed mock remained joinable");
+    ResourcesManager.m_vInMemoryLevels.Clear();
     if (export != null)
     {
         Directory.CreateDirectory(export);
@@ -348,7 +376,7 @@ try
             var mockRecording = CoopSpectateMock.CreateRecording(realAlliance, mockBase, realAvatar, realHome.jsonObject["buildings"] as JArray);
             var mockSession = CreateSession(realAlliance.AllianceId, mockBase.BaseId, mockBase, mockRecording, null, "Mock fixture");
             opened.Add(mockSession);
-            for (int step = 0; step < 20; step++) CoopSpectateMock.StreamScriptStep(mockSession, step);
+            for (int step = 0; step < 14; step++) CoopSpectateMock.StreamScriptStep(mockSession, step);
             JObject mockJson = CoopReplayManager.BuildLiveReplayJson(mockRecording);
             mockJson["end_tick"] = mockSession.StreamEndSubtick + LiveEndTickSlack;
             var mockPacket = new LiveReplayHeaderMessage(realDevice)
@@ -358,7 +386,10 @@ try
             };
             mockPacket.Encode(); File.WriteAllBytes(Path.Combine(export, "kkk-mock-" + terrain + "-24118.bin"), mockPacket.Data.ToArray());
             File.WriteAllText(Path.Combine(export, "kkk-mock-" + terrain + "-header.json"), mockJson.ToString(Formatting.Indented));
-            CloseSession(mockSession, "export complete");
+            mockSession.Spectators.Add(realDevice);
+            CoopSpectateMock.StreamScriptStep(mockSession, 14);
+            var mockEnd = Drain(realDevice).OfType<LiveReplayDataMessage>().Single();
+            File.WriteAllBytes(Path.Combine(export, "kkk-mock-" + terrain + "-end-24119.bin"), mockEnd.Data.ToArray());
         }
         Console.WriteLine($"Exported production kkk packets (no authentication data) to {export}");
     }

@@ -82,7 +82,7 @@ internal class Program
 		Console.ResetColor();
 		Logger.Say();
 		Logger.Say("Preparing Server...\n");
-		Logger.Write("Coop spectate build 11: mock uses native coop terrain, validated landings, four one-time rifleman deploys, then clock-only updates.");
+		Logger.Write("Coop spectate build 12: 30-second mock starts on spectate; command 603 ends the live stream before session cleanup.");
 		Resources.Initialize();
 	}
 
