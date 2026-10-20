@@ -17,8 +17,8 @@ namespace UCS.Logic.Manager;
 // the flag on, the server itself plays a fake attacker on EVERY coop base of
 // the tester's alliance: it opens a normal spectate session per base
 // (under-attack marker + 24165/24166 broadcasts), then per-base script
-// threads stream synthetic battle commands (605 deploys, 604 spell, 606 hero
-// ability) through the REAL CoopSpectateManager pipeline. The tester's client
+// threads deploy four small rifleman boats once, then advance the clock
+// through the REAL CoopSpectateManager pipeline. The tester's client
 // taps Spectate on ANY base and watches — the spectator side cannot tell a
 // mock from a live attacker.
 //
@@ -36,32 +36,15 @@ namespace UCS.Logic.Manager;
 internal static class CoopSpectateMock
 {
 	// Mock battle clock: 60 subticks = 1s of battle time, matching the real
-	// client's subtick grid. The script fires one command every 2s and
-	// advances 120 subticks per command.
+	// client's subtick grid. Commands and later clock-only updates arrive
+	// every 2s, advancing 120 subticks per update.
 	private const int SubticksPerSecond = 60;
 	private const int CommandIntervalMs = 2000;
 	private const int SubticksPerCommand = SubticksPerSecond * CommandIntervalMs / 1000;
 
-	// CastSpell spell gid: the same default the replay recorder stamps into
-	// extraSpell (26000003). If the client has no such spell unlocked the
-	// command degrades to a no-op visual — harmless in a mock.
-	private const int MockSpellGid = 26000003;
-
-	// 605's third wire field is the LANDING SHIP's data gid, resolved through
-	// the client's landing-ship table (ByteStreamHelper 0x191bf8, table 27)
-	// into LogicLandingShipData* (LogicDeployLandingShipCommand::decode
-	// 0x2b1437) — NOT the deployed unit's id. The unit comes from the boat's
-	// own cargo at execute time (execute 0x2b123f walks avatar boat[i]).
-	// 28000000 is the ship gid the live-proven activity-replay fixtures
-	// carry; feeding a unit gid (20000xx) resolved to a bogus object and
-	// SIGSEGV'd the client's sim thread 22s into the backlog (tombstone:
-	// GLThread null deref, fault addr 0x18, 10/19 build 5 test).
 	private const int MockShipGid = 28000000;
-
-	// Deploy point in the client's 1/512-tile coordinate space (>>9 = tile):
-	// the exact tile the proven fixtures deploy on (tile 24,58).
-	private const int DeployX = 12739;
-	private const int DeployY = 30061;
+	private const int MockUnitGid = 4000000; // riflemen: zero deployment energy
+	internal const int MockBoatCount = 4;
 
 	private static readonly object Lock = new object();
 	private static readonly List<CoopSpectateManager.LiveSession> Sessions =
@@ -121,20 +104,42 @@ internal static class CoopSpectateMock
 		}
 	}
 
-	// One session + recording for a single base, exactly the way the real
-	// attack path arms CoopReplayManager. The mock attacker is a clone of the
-	// tester's own army: the header JSON's attacker avatar comes from their
-	// live avatar, so deploys reference units their client knows.
-	// Keep the solo mock on the activity fixtures' terrain and deploy point.
-	// Real attacks use the catalog's native coop terrain: harbor/factory assets
-	// are present in the shipped OBB. The earlier missing-asset hypothesis was
-	// superseded by the native decoder proof of the packed-boolean header bug.
-	private const string MockBaseLevel = "layout/playerbase.level";
-
 	private static CoopSpectateManager.LiveSession CreateMockSession(Alliance alliance, CoopBase coopBase,
 		ClientAvatar avatar, Device device)
 	{
-		CoopReplayManager.Recording recording = new CoopReplayManager.Recording
+		CoopReplayManager.Recording recording = CreateRecording(alliance, coopBase, avatar,
+			device.Player.homeBaseManager?.jsonObject?["buildings"] as JArray);
+		if (!TryGetDeployPoint(recording.BaseLevelFile, out _, out _))
+		{
+			Logger.WriteError("[CoopSpectateMock] no validated landing point for " + recording.BaseLevelFile);
+			return null;
+		}
+		return CoopSpectateManager.CreateSession(
+			alliance.AllianceId, coopBase.BaseId, coopBase, recording, null, "MockAttacker", replaceExisting: false);
+	}
+
+	// Keep the operation's layout AND terrain together. Only the test army is
+	// synthetic; changing it never changes the tester's live avatar or save.
+	internal static CoopReplayManager.Recording CreateRecording(Alliance alliance, CoopBase coopBase,
+		ClientAvatar avatar, JArray homeBuildings)
+	{
+		JObject attacker = CoopReplayManager.BuildAttackerJson(avatar, homeBuildings);
+		JArray units = new JArray();
+		JArray boats = new JArray();
+		for (int boat = 0; boat < 8; boat++)
+		{
+			units.Add(new JObject { ["id"] = MockUnitGid, ["cnt"] = boat < MockBoatCount ? 2 : 0 });
+			boats.Add(new JObject { ["id"] = MockShipGid, ["cnt"] = 0 });
+		}
+		attacker["units"] = units;
+		attacker["landing_boat_levels"] = boats;
+		attacker["unit_upgrades"] = new JArray(new JObject { ["id"] = MockUnitGid, ["cnt"] = 0 });
+		attacker["hero"] = 0;
+		attacker["spell_upgrades"] = new JArray();
+		attacker["hero_ability_upgrades"] = new JArray();
+		attacker["hero_selected_ability"] = new JArray();
+		attacker["artifact_bonuses"] = new JArray();
+		return new CoopReplayManager.Recording
 		{
 			AllianceId = alliance.AllianceId,
 			MissionId = alliance.CoopMission?.MissionId ?? -1,
@@ -142,65 +147,73 @@ internal static class CoopSpectateMock
 			TileIndex = coopBase.TileIndex,
 			BaseName = coopBase.Name ?? "",
 			LevelJson = string.IsNullOrEmpty(coopBase.LevelJson) ? CoopMissionCatalog.GetLevelJson(coopBase) : coopBase.LevelJson,
-			BaseLevelFile = MockBaseLevel,
-			AttackerJson = CoopReplayManager.BuildAttackerJson(avatar, device.Player.homeBaseManager?.jsonObject?["buildings"] as JArray),
+			BaseLevelFile = CoopReplayManager.ResolveReplayBaseLevel(CoopMissionCatalog.GetBaseLevelFile(coopBase)),
+			AttackerJson = attacker,
 			AttackerScore = avatar.m_vScore,
 			AttackerTownHall = avatar.HQLevel
 		};
-		return CoopSpectateManager.CreateSession(
-			alliance.AllianceId, coopBase.BaseId, coopBase, recording, null, "MockAttacker", replaceExisting: false);
 	}
 
-	// The script: cycles deploy/spell/hero commands forever until the flag
-	// goes off or the session is superseded by a real attack. Late spectators
-	// joining mid-loop get the full backlog in the 24118 header, exactly as
-	// with a real attacker. One thread per base.
+	// Landing-strip centers from the client's actual .level logic layers,
+	// after LogicEditorMap's min-active-tile-minus-four origin adjustment.
+	// scripts/terrain_probe.py and native_command_probe.py verify these with
+	// native isValidAttackPos and DeployLandingShipCommand::execute.
+	internal static bool TryGetDeployPoint(string terrain, out int x, out int y)
+	{
+		int tileX, tileY;
+		switch (terrain)
+		{
+			case "layout/harbor.level": tileX = 56; tileY = 89; break;
+			case "layout/factory.level": tileX = 83; tileY = 56; break;
+			case "layout/playerbase.level": tileX = 27; tileY = 63; break;
+			default: x = y = 0; return false;
+		}
+		x = (tileX << 9) + 256;
+		y = (tileY << 9) + 256;
+		return true;
+	}
+
+	// Replay mode treats execute()==0 as replayFailed. Duplicate boat deploys,
+	// an absent hero, or unaffordable spells are failures, not harmless no-ops.
+	// Deploy each populated boat once; empty updates keep playback moving.
+	internal static void StreamScriptStep(CoopSpectateManager.LiveSession session, int step)
+	{
+		if (step < 0) throw new ArgumentOutOfRangeException(nameof(step));
+		int tick = checked((step + 1) * SubticksPerCommand);
+		if (step < MockBoatCount)
+		{
+			if (!TryGetDeployPoint(session.Recording.BaseLevelFile, out int x, out int y)) return;
+			CoopSpectateManager.StreamCommand(session, tick, 605, Deploy(x, y, MockShipGid, step, tick));
+		}
+		else
+		{
+			CoopSpectateManager.AdvanceSession(session, tick);
+		}
+	}
+
 	private static void RunScript(object state)
 	{
 		CoopSpectateManager.LiveSession session = (CoopSpectateManager.LiveSession)state;
-		int boat = 0;
 		int step = 0;
-		int tick = SubticksPerCommand;
 		while (true)
 		{
 			Thread.Sleep(CommandIntervalMs);
-			bool alive;
 			lock (Lock)
 			{
-				alive = Sessions.Contains(session) && CoopSpectateManager.IsActive(session);
-				if (!alive) Sessions.Remove(session);
-			}
-			if (!alive)
-			{
-				return;
+				if (!Sessions.Contains(session) || !CoopSpectateManager.IsActive(session))
+				{
+					Sessions.Remove(session);
+					return;
+				}
 			}
 			try
 			{
-				switch (step % 6)
-				{
-					case 0:
-					case 1:
-					case 2:
-					case 3:
-						CoopSpectateManager.StreamCommand(session, tick, 605,
-							Deploy(DeployX, DeployY, MockShipGid, boat % 4, tick));
-						boat++;
-						break;
-					case 4:
-						CoopSpectateManager.StreamCommand(session, tick, 604,
-							CastSpell(DeployX, DeployY, MockSpellGid, tick));
-						break;
-					case 5:
-						CoopSpectateManager.StreamCommand(session, tick, 606, HeroAbility(tick));
-						break;
-				}
+				StreamScriptStep(session, step++);
 			}
 			catch (Exception ex)
 			{
 				Logger.WriteError($"[CoopSpectateMock] script error: {ex.Message}");
 			}
-			step++;
-			tick += SubticksPerCommand;
 		}
 	}
 
@@ -224,15 +237,7 @@ internal static class CoopSpectateMock
 		}
 	}
 
-	// Raw command payloads, big-endian via the shared Writer helpers — byte
-	// shapes read off the client's own decodes (605: 0x2b1437, 604: 0x2ae831,
-	// 606: tail-calls the base LogicCommand::decode for the subtick alone):
-	//   605 DeployLandingShip [x][y][shipGid][boatIndex][subTick]  (20 bytes)
-	//   604 CastSpell         [x][y][spellGid][subTick]           (16 bytes)
-	//   606 UseHeroAbility    [subTick]                           (4 bytes)
-	// The subtick is the LAST int of every payload (the base-class decode
-	// tail-reads it into LogicCommand+0x4). The command TYPE is written by
-	// the 24118/24119 encoder, not here.
+	// Big-endian 605 payload; the command type is added by the packet encoder.
 	private static byte[] Deploy(int x, int y, int shipGid, int boatIndex, int subTick)
 	{
 		List<byte> writer = new List<byte>();
@@ -240,23 +245,6 @@ internal static class CoopSpectateMock
 		writer.AddInt(y);
 		writer.AddInt(shipGid);
 		writer.AddInt(boatIndex);
-		writer.AddInt(subTick);
-		return writer.ToArray();
-	}
-
-	private static byte[] CastSpell(int x, int y, int spellGid, int subTick)
-	{
-		List<byte> writer = new List<byte>();
-		writer.AddInt(x);
-		writer.AddInt(y);
-		writer.AddInt(spellGid);
-		writer.AddInt(subTick);
-		return writer.ToArray();
-	}
-
-	private static byte[] HeroAbility(int subTick)
-	{
-		List<byte> writer = new List<byte>();
 		writer.AddInt(subTick);
 		return writer.ToArray();
 	}

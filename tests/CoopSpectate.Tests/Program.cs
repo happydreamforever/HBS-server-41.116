@@ -30,6 +30,14 @@ ConfigurationManager.AppSettings = new Dictionary<string, string>
 {
     ["LogLevel"] = "0", ["MaxOnlinePlayers"] = "200", ["spectateMock"] = "false", ["startDebugCommand"] = "false", ["enableBaseCommand"] = "true"
 };
+
+Directory.CreateDirectory("Gamefiles/csv");
+foreach (string file in Directory.GetFiles(Path.Combine(root, "Gamefiles/csv")))
+    File.Copy(file, Path.Combine("Gamefiles/csv", Path.GetFileName(file)));
+Directory.CreateDirectory("Gamefiles/level/generate");
+foreach (string file in Directory.GetFiles(Path.Combine(root, "Gamefiles/level/generate"), "*.json"))
+    File.Copy(file, Path.Combine("Gamefiles/level/generate", Path.GetFileName(file)));
+new CSVManager();
 Resources.Gateway = (Gateway)RuntimeHelpers.GetUninitializedObject(typeof(Gateway));
 var sockets = new List<Socket>();
 var opened = new List<LiveSession>();
@@ -244,16 +252,23 @@ try
 
     CoopSpectateMock.OnClientUp(viewer);
     Check(team.CoopMission.Bases.All(b => b.AttackerName == null), "mock started while disabled");
+    var savedCargo = new List<UCS.Logic.DataSlot> { new(4000008, 20) };
+    viewer.Player.Avatar.BoatsInfo = savedCargo;
     ConfigurationManager.AppSettings["spectateMock"] = "true";
     Task.WaitAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => CoopSpectateMock.OnClientUp(viewer))).ToArray());
     Check(team.CoopMission.Bases.All(b => b.AttackerName == "MockAttacker"), "mock did not cover every base");
     var otherViewer = Client(other.AllianceId); CoopSpectateMock.OnClientUp(otherViewer);
     Check(other.CoopMission.Bases.All(b => b.AttackerName == "MockAttacker"), "one alliance blocked another alliance's mock");
     Join(viewer, 101); var mockHeader = DecodeHeader((LiveReplayHeaderMessage)Drain(viewer).Single(), 0, 0);
-    Check(mockHeader.Value<string>("base_level") == "layout/playerbase.level", "mock used missing terrain");
+    Check(mockHeader.Value<string>("base_level") == "layout/harbor.level", "mock terrain does not match coop layout");
+    Check(((JArray)mockHeader["attacker"]["units"]).Count == 8 &&
+          mockHeader["attacker"]["units"].Take(4).All(unit => unit.Value<int>("id") == 4000000 && unit.Value<int>("cnt") == 2),
+          "mock inherited unaffordable saved cargo");
+    Check(ReferenceEquals(viewer.Player.Avatar.BoatsInfo, savedCargo) && savedCargo[0].Data == 4000008 && savedCargo[0].Value == 20,
+          "mock changed the tester's live army");
     Check(SpinWait.SpinUntil(() => !viewer.PendingSends.IsEmpty, 5000), "mock worker did not stream a command");
     var mockDeploy = ((LiveReplayDataMessage)Drain(viewer).First()).Commands.Single();
-    Check(mockDeploy.Type == 605 && mockDeploy.Payload.SequenceEqual(Words(12739, 30061, 28000000, 0, 120)), "mock deploy ship id/coordinates/subtick regressed");
+    Check(mockDeploy.Type == 605 && mockDeploy.Payload.SequenceEqual(Words(28928, 45824, 28000000, 0, 120)), "mock deploy ship id/terrain coordinates/subtick regressed");
     var oldBases = other.CoopMission.Bases.ToList();
     other.CoopMission.Bases.Clear();
     CoopSpectateMock.OnClientUp(otherViewer);
@@ -262,16 +277,31 @@ try
     CoopSpectateMock.Stop("regression test");
     Check(IsActive(real) && real.CoopBase.AttackerName == "Attacker 雪" && other.CoopMission.Bases.All(b => b.AttackerName == null), "stopping mocks cleared real attacker or left markers");
     Finish(owner);
+    var manualRecording = CoopSpectateMock.CreateRecording(team, team.CoopMission.Bases[0], viewer.Player.Avatar, null);
+    var manual = CreateSession(team.AllianceId, 101, team.CoopMission.Bases[0], manualRecording, null, "Manual mock");
+    opened.Add(manual);
+    Join(viewer, 101); Drain(viewer);
+    for (int step = 0; step < 20; step++) CoopSpectateMock.StreamScriptStep(manual, step);
+    Message[] script = Drain(viewer);
+    Check(script.Length == 20 && manual.Commands.Count == 4 && manual.StreamEndSubtick == 2400,
+          "mock repeated actions or stopped advancing after its initial deploys");
+    var mockBoats = manual.Commands.Select(c => BinaryPrimitives.ReadInt32BigEndian(c.Payload.AsSpan(12))).ToArray();
+    Check(manual.Commands.All(c => c.Type == 605) && mockBoats.SequenceEqual(new[] { 0, 1, 2, 3 }),
+          "mock replay would execute duplicate boats or unavailable abilities");
+    Check(script.Cast<LiveReplayDataMessage>().Skip(4).All(message => message.Commands.Count == 0), "idle mock updates contain actions");
+    Check(manualRecording.AttackerJson.Value<int>("hero") == 0 && ((JArray)manualRecording.AttackerJson["hero_ability_upgrades"]).Count == 0,
+          "mock script/hero snapshot mismatch");
+    var factoryBase = team.CoopMission.Bases[1]; factoryBase.LevelFile = "level/generate/factory_1.json";
+    var factoryRecording = CoopSpectateMock.CreateRecording(team, factoryBase, viewer.Player.Avatar, null);
+    Check(factoryRecording.BaseLevelFile == "layout/factory.level" && factoryRecording.LevelJson == factoryBase.LevelJson,
+          "factory terrain/layout pairing lost");
+    Check(CoopSpectateMock.TryGetDeployPoint(factoryRecording.BaseLevelFile, out int factoryX, out int factoryY) && factoryX == 42752 && factoryY == 28928,
+          "factory landing point does not match native terrain");
+    Check(!CoopSpectateMock.TryGetDeployPoint("layout/unknown.level", out _, out _), "unknown terrain silently received an invalid landing");
+    CloseSession(manual, "manual script test complete");
     if (export != null)
     {
         Directory.CreateDirectory(export);
-        Directory.CreateDirectory("Gamefiles/csv");
-        foreach (string file in Directory.GetFiles(Path.Combine(root, "Gamefiles/csv")))
-            File.Copy(file, Path.Combine("Gamefiles/csv", Path.GetFileName(file)));
-        Directory.CreateDirectory("Gamefiles/level/generate");
-        foreach (string file in Directory.GetFiles(Path.Combine(root, "Gamefiles/level/generate"), "*.json"))
-            File.Copy(file, Path.Combine("Gamefiles/level/generate", Path.GetFileName(file)));
-        new CSVManager();
         Directory.CreateDirectory("Saves/pp");
         File.Copy(Path.Combine(root, "bin/Release/net48/Saves/pp/100026.json"), "Saves/pp/100026.json");
         File.Copy(Path.Combine(root, "bin/Release/net48/Config/alliances.json"), "Config/alliances.json", true);
@@ -305,6 +335,31 @@ try
         realData.Encode(); File.WriteAllBytes(Path.Combine(export, "kkk-24119.bin"), realData.Data.ToArray());
         // Keep the former bad prefix as a regression fixture for native probes.
         File.WriteAllBytes(Path.Combine(export, "kkk-24118-old-framing.bin"), new byte[] { 1, 0, 1 }.Concat(realPacket.Data.Skip(1)).ToArray());
+
+        // Export the actual mock backlog for native execution checks, not just
+        // its packet decoder. The copied kkk save remains unchanged.
+        foreach (string terrain in new[] { "harbor", "factory" })
+        {
+            var mockBase = terrain == "harbor" ? realBase : new CoopBase
+            {
+                BaseId = -1, Name = "Factory fixture", LevelFile = "level/generate/factory_1.json",
+                LevelJson = File.ReadAllText(Path.Combine(root, "Gamefiles/level/generate/factory_1.json"))
+            };
+            var mockRecording = CoopSpectateMock.CreateRecording(realAlliance, mockBase, realAvatar, realHome.jsonObject["buildings"] as JArray);
+            var mockSession = CreateSession(realAlliance.AllianceId, mockBase.BaseId, mockBase, mockRecording, null, "Mock fixture");
+            opened.Add(mockSession);
+            for (int step = 0; step < 20; step++) CoopSpectateMock.StreamScriptStep(mockSession, step);
+            JObject mockJson = CoopReplayManager.BuildLiveReplayJson(mockRecording);
+            mockJson["end_tick"] = mockSession.StreamEndSubtick + LiveEndTickSlack;
+            var mockPacket = new LiveReplayHeaderMessage(realDevice)
+            {
+                HeaderJson = mockJson.ToString(Formatting.None), InitialStreamEndSubtick = mockSession.StreamEndSubtick,
+                ModeStartSubtick = mockSession.StreamEndSubtick, Commands = mockSession.Commands.ToList()
+            };
+            mockPacket.Encode(); File.WriteAllBytes(Path.Combine(export, "kkk-mock-" + terrain + "-24118.bin"), mockPacket.Data.ToArray());
+            File.WriteAllText(Path.Combine(export, "kkk-mock-" + terrain + "-header.json"), mockJson.ToString(Formatting.Indented));
+            CloseSession(mockSession, "export complete");
+        }
         Console.WriteLine($"Exported production kkk packets (no authentication data) to {export}");
     }
     Console.WriteLine($"PASS: {checks} production coop-spectate checks (protocol, ordering, lifecycle, turn capture, terrain and mock)");

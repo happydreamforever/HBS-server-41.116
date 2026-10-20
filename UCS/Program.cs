@@ -82,7 +82,7 @@ internal class Program
 		Console.ResetColor();
 		Logger.Say();
 		Logger.Say("Preparing Server...\n");
-		Logger.Write("Coop spectate build 10: native libg decoder verified; 24118 optional/compressed flags packed into one byte (0x03).");
+		Logger.Write("Coop spectate build 11: mock uses native coop terrain, validated landings, four one-time rifleman deploys, then clock-only updates.");
 		Resources.Initialize();
 	}
 

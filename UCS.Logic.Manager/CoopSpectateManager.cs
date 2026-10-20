@@ -129,10 +129,14 @@ internal static class CoopSpectateManager
 	// ExecuteCommands turns with no player actions still advance battle time.
 	internal static void Advance(Device attacker, int subTick)
 	{
+		lock (Lock) AdvanceSession(FindByAttacker(attacker), subTick);
+	}
+
+	internal static void AdvanceSession(LiveSession session, int subTick)
+	{
 		lock (Lock)
 		{
-			LiveSession session = FindByAttacker(attacker);
-			if (session == null || subTick <= session.StreamEndSubtick) return;
+			if (session == null || !Sessions.Contains(session) || subTick <= session.StreamEndSubtick) return;
 			session.StreamEndSubtick = subTick;
 			session.Recording.LastSubTick = Math.Max(session.Recording.LastSubTick, subTick);
 			PushData(session, new List<RawCommand>());

@@ -27,8 +27,8 @@ npcBaseGeneration=on
 # Solo coop spectate test (mock attackers on every base; restart to change).
 spectateMock=false
 # Optional replay terrain override for client patches lacking coop assets.
-# layout/playerbase.level loads on the try_34 client, but coop coordinates
-# outside its terrain may be skipped. Empty keeps the native coop layout.
+# Terrain must match the layout and command coordinates or replay can fail.
+# Empty keeps the native coop terrain shipped in the client OBB.
 coopReplayBaseLevel=
 
 startingName=Commander
