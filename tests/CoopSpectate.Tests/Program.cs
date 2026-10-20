@@ -1,0 +1,319 @@
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Net.Sockets;
+using System.Runtime.CompilerServices;
+using System.Text;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using UCS.Core;
+using UCS.Core.Network;
+using UCS.Helpers;
+using UCS.Helpers.Binary;
+using UCS.Logic;
+using UCS.Logic.Clan;
+using UCS.Logic.Manager;
+using UCS.Packets;
+using UCS.Packets.Messages.Client;
+using UCS.Packets.Messages.Server;
+using static UCS.Logic.Manager.CoopSpectateManager;
+
+// Run from HBS_src after building the production server. Only the transport
+// drain is paused: Processor still encodes and enqueues real production packets.
+string root = Directory.GetCurrentDirectory();
+string export = args.Length == 2 && args[0] == "--export" ? Path.GetFullPath(args[1]) : null;
+string temp = Path.Combine(Path.GetTempPath(), "coop-spectate-" + Guid.NewGuid());
+Directory.CreateDirectory(Path.Combine(temp, "Config"));
+Directory.CreateDirectory(Path.Combine(temp, "Logs"));
+Directory.CreateDirectory(Path.Combine(temp, "Saves"));
+Directory.SetCurrentDirectory(temp);
+ConfigurationManager.AppSettings = new Dictionary<string, string>
+{
+    ["LogLevel"] = "0", ["MaxOnlinePlayers"] = "200", ["spectateMock"] = "false", ["startDebugCommand"] = "false", ["enableBaseCommand"] = "true"
+};
+Resources.Gateway = (Gateway)RuntimeHelpers.GetUninitializedObject(typeof(Gateway));
+var sockets = new List<Socket>();
+var opened = new List<LiveSession>();
+int checks = 0;
+void Check(bool ok, string why) { if (!ok) throw new Exception(why); checks++; }
+byte[] Words(params int[] values)
+{
+    byte[] result = new byte[values.Length * 4];
+    for (int i = 0; i < values.Length; i++) BinaryPrimitives.WriteInt32BigEndian(result.AsSpan(i * 4), values[i]);
+    return result;
+}
+Device Client(long allianceId)
+{
+    var socket = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+    sockets.Add(socket);
+    var device = new Device(socket) { Player = new Level(), SendChainActive = true, FirstExecuteCommandsProcessed = true };
+    device.Player.Avatar.AllianceId = allianceId;
+    device.Player.Avatar.UserID = sockets.Count;
+    device.Player.Avatar.AvatarName = "Spectator 雪";
+    device.Player.Client = device;
+    return device;
+}
+Message[] Drain(Device d)
+{
+    var result = new List<Message>();
+    while (d.PendingSends.TryDequeue(out Message msg)) result.Add(msg);
+    return result.ToArray();
+}
+Alliance Team(string name)
+{
+    var alliance = AllianceManager.Create(name, "", 0, 0, 0, false, new AllianceMember { AvatarId = 100, Name = name, Role = 2 });
+    alliance.CoopMission = new CoopMissionState
+    {
+        MissionId = 2,
+        Bases = new List<CoopBase>
+        {
+            new CoopBase { BaseId = 101, TileIndex = 11, Name = "Harbor", LevelJson = "{\"buildings\":[],\"seed\":17}" },
+            new CoopBase { BaseId = 202, TileIndex = 22, Name = "Factory", LevelJson = "{\"buildings\":[],\"seed\":23}" }
+        }
+    };
+    return alliance;
+}
+LiveSession Open(Alliance team, int index, Device attacker = null, bool replace = true)
+{
+    var b = team.CoopMission.Bases[index];
+    var recording = new CoopReplayManager.Recording
+    {
+        AllianceId = team.AllianceId, BaseId = b.BaseId, BaseName = b.Name,
+        LevelJson = b.LevelJson, BaseLevelFile = "layout/harbor.level",
+        AttackerJson = new JObject { ["name"] = "Attacker 雪" }
+    };
+    var session = CreateSession(team.AllianceId, b.BaseId, b, recording, attacker, "Attacker 雪", replace);
+    if (session != null) opened.Add(session);
+    return session;
+}
+JObject DecodeHeader(LiveReplayHeaderMessage message, int count, int end)
+{
+    byte[] bytes = message.Data.ToArray();
+    Check(bytes[0] == 3, "24118 optional/compressed flags must share one byte (native readBoolean)");
+    int compressedLength = BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(1)) - 4;
+    int rawLength = BinaryPrimitives.ReadInt32LittleEndian(bytes.AsSpan(5));
+    using var compressed = new MemoryStream(bytes, 9, compressedLength);
+    using var zlib = new ZLibStream(compressed, CompressionMode.Decompress);
+    using var raw = new MemoryStream(); zlib.CopyTo(raw);
+    Check(raw.Length == rawLength, "24118 UTF-8 length and zlib payload disagree");
+    var json = JObject.Parse(Encoding.UTF8.GetString(raw.ToArray()));
+    int p = 9 + compressedLength;
+    Check(BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(p)) == end &&
+          BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(p + 4)) == end, "24118 initial stream/mode ticks");
+    Check(BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(p + 8)) == count, "24118 raw command count");
+    Check(((JArray)json["cmd"]).Count == 0, "header JSON would execute backlog twice");
+    return json;
+}
+try
+{
+    var team = Team("First"); var other = Team("Second");
+    var viewer = Client(team.AllianceId); var owner = Client(team.AllianceId);
+    var first = Open(team, 0, owner);
+    Check(first.CoopBase.AttackerName == "Attacker 雪", "attack marker missing");
+    Check(first.CoopBase.Clone().AttackerName == "Attacker 雪", "base snapshots lost attack marker");
+    Check(!JsonConvert.SerializeObject(first.CoopBase).Contains("AttackerName"), "runtime marker persisted");
+    Check(BinaryPrimitives.ReadInt32BigEndian(first.CoopBase.Encode.AsSpan(24)) == Encoding.UTF8.GetByteCount("Attacker 雪"), "base marker wire string");
+    new MessageFactory();
+    Check(MessageFactory.Messages[15004] == typeof(CoopRequestLiveReplayMessage) &&
+          MessageFactory.Messages[15005] == typeof(CoopStopLiveReplayMessage), "15004/15005 registrations");
+    var join = new CoopRequestLiveReplayMessage(viewer, new Reader(Words(11))); join.Decode(); join.Process();
+    var initial = (LiveReplayHeaderMessage)Drain(viewer).Single();
+    var header = DecodeHeader(initial, 0, 0);
+    Check(header.Value<string>("base_level") == "layout/harbor.level" && header.Value<int>("end_tick") == LiveEndTickSlack, "native terrain/live duration");
+    for (int i = 0; i < 15; i++) { Join(viewer, 101); Drain(viewer); }
+    Check(first.Spectators.Count == 1, "repeated joins consumed slots");
+    Join(Client(other.AllianceId), 101);
+    var foreign = Client(other.AllianceId); Join(foreign, 101);
+    Check(((LiveReplayFailedMessage)Drain(foreign).Single()).Reason == 1, "cross-alliance subscription accepted");
+    Join(owner, 101);
+    Check(((LiveReplayFailedMessage)Drain(owner).Single()).Reason == 0, "attacker spectated own battle");
+    var fighting = Client(team.AllianceId); fighting.PlayerState = UCS.Logic.Enums.State.IN_BATTLE;
+    // Encode the refusal directly afterwards; the battle-state client has no
+    // negotiated sodium keys, so test its membership rather than encryption.
+    Join(fighting, 101); Check(!first.Spectators.Contains(fighting), "fighting player admitted");
+    var missing = new CoopRequestLiveReplayMessage(viewer, new Reader(Array.Empty<byte>())); missing.Decode(); missing.Process();
+    Check(((LiveReplayFailedMessage)Drain(viewer).Single()).Reason == 1, "truncated join silently selected base zero");
+    var invalid = Client(team.AllianceId); Join(invalid, -500);
+    Check(((LiveReplayFailedMessage)Drain(invalid).Single()).Reason == 1, "unknown base accepted");
+
+    byte[] deploy = Words(12739, 30061, 28000000, 0, 120);
+    byte[] spell = Words(12739, 30061, 26000003, 180);
+    var actions = new List<RawCommand>
+    {
+        new() { Type = 605, Payload = deploy, SubTick = 120 },
+        new() { Type = 604, Payload = spell, SubTick = 180 }
+    };
+    ForwardTurn(owner, 240, actions);
+    var batch = (LiveReplayDataMessage)Drain(viewer).Single();
+    Check(batch.Commands.Count == 2 && batch.StreamEndSubtick == 240, "turn streamed before all actions were available");
+    Check(batch.Data.SequenceEqual(Words(240, 2, 605).Concat(deploy).Concat(Words(604)).Concat(spell)), "24119 raw bytes gained length prefixes or changed order");
+    Advance(owner, 360);
+    var idle = (LiveReplayDataMessage)Drain(viewer).Single();
+    Check(idle.Data.SequenceEqual(Words(360, 0)), "idle turns did not advance live replay");
+    Advance(owner, 120); Check(Drain(viewer).Length == 0, "stream clock regressed");
+    var second = Open(team, 1);
+    Join(viewer, 202); Drain(viewer);
+    Check(first.Spectators.Count == 0 && second.Spectators.Count == 1, "device subscribed to two battles");
+    StreamCommand(first, 420, 606, Words(420)); Check(Drain(viewer).Length == 0, "old battle pushed after switch");
+    new CoopStopLiveReplayMessage(viewer, new Reader(Array.Empty<byte>())).Process();
+    StreamCommand(second, 120, 606, Words(120));
+    Check(second.Spectators.Count == 0 && Drain(viewer).Length == 0, "15005 did not unsubscribe");
+
+    var watchers = new List<Device>();
+    for (int i = 0; i < MaxSpectators; i++) { var d = Client(team.AllianceId); watchers.Add(d); Join(d, 202); Drain(d); }
+    Join(watchers[0], 202); Check(Drain(watchers[0]).Single() is LiveReplayHeaderMessage, "full session rejected its current spectator");
+    Join(viewer, 202); Check(((LiveReplayFailedMessage)Drain(viewer).Single()).Reason == 2, "slot cap/failure reason");
+    OnDeviceGone(watchers[0]); Join(viewer, 202); Drain(viewer);
+    Check(second.Spectators.Count == MaxSpectators, "disconnect failed to release a slot");
+    viewer.Player.Avatar.AllianceId = other.AllianceId;
+    StreamCommand(second, 240, 606, Words(240));
+    Check(Drain(viewer).Length == 0 && !second.Spectators.Contains(viewer), "alliance change kept a live subscription");
+    viewer.Player.Avatar.AllianceId = team.AllianceId;
+
+    var replacement = Open(team, 1, owner);
+    Check(!IsActive(first) && !IsActive(second) && first.CoopBase.AttackerName == null, "replacement left prior base marked or active");
+    Check(first.Spectators.Count == 0 && second.Spectators.Count == 0, "replacement retained stale recipients");
+    CloseSession(second, "late mock stop");
+    Check(replacement.CoopBase.AttackerName != null, "old session shutdown cleared replacement marker");
+    StreamCommand(second, 999, 606, Words(999)); Check(second.Commands.Count == 0, "closed session still accepted commands");
+    Check(Open(team, 1, replace: false) == null && IsActive(replacement), "mock superseded a real attacker");
+    Finish(null); Forward(null, 999, 606, Words(999));
+    Check(IsActive(replacement), "null device accidentally owned a mock");
+    OnDeviceGone(owner);
+    Check(!IsActive(replacement) && replacement.CoopBase.AttackerName == null, "attacker disconnect left a zombie marker");
+
+    var longBattle = Open(team, 0);
+    for (int i = 1; i <= 1025; i++) StreamCommand(longBattle, i * 60, 606, Words(i * 60));
+    Join(viewer, 101);
+    Message[] backlog = Drain(viewer);
+    Check(backlog.Length == 3 && backlog[0] is LiveReplayHeaderMessage, "late backlog header/order");
+    DecodeHeader((LiveReplayHeaderMessage)backlog[0], 512, 61500);
+    Check(((LiveReplayDataMessage)backlog[1]).Commands.Count == 512 && ((LiveReplayDataMessage)backlog[2]).Commands.Count == 1, "backlog exceeded 512-command client cap");
+    int commandNumber = 0;
+    foreach (Message message in backlog)
+    {
+        var commands = message is LiveReplayHeaderMessage h ? h.Commands : ((LiveReplayDataMessage)message).Commands;
+        foreach (var command in commands)
+        {
+            commandNumber++;
+            if (BinaryPrimitives.ReadInt32BigEndian(command.Payload) != commandNumber * 60) throw new Exception("backlog lost, duplicated or reordered commands");
+        }
+    }
+    Check(commandNumber == 1025, "incomplete backlog");
+    Leave(viewer);
+    for (int round = 0; round < 20; round++)
+    {
+        using var ready = new Barrier(2);
+        Task joinTask = Task.Run(() => { ready.SignalAndWait(); Join(viewer, 101); });
+        Task pushTask = Task.Run(() => { ready.SignalAndWait(); StreamCommand(longBattle, 62000 + round, 606, Words(62000 + round)); });
+        Task.WaitAll(joinTask, pushTask);
+        Message[] ordered = Drain(viewer);
+        Check(ordered[0] is LiveReplayHeaderMessage, "concurrent stream arrived before 24118");
+        Leave(viewer);
+    }
+    CloseSession(longBattle, "test complete");
+    Check(BinaryPrimitives.ReadInt32BigEndian(longBattle.CoopBase.Encode.AsSpan(24)) == -1, "closed marker must encode null, not empty string");
+
+    ConfigurationManager.AppSettings["coopReplayBaseLevel"] = "layout/playerbase.level";
+    var terrainRecording = new CoopReplayManager.Recording { BaseLevelFile = "layout/factory.level" };
+    Check(CoopReplayManager.BuildReplayJson(terrainRecording).Value<string>("base_level") == "layout/playerbase.level", "real replay ignored terrain policy");
+    File.WriteAllText("Saves/coop_replays.json", "{\"replays\":{\"7\":{\"json\":{\"base_level\":\"layout/harbor.level\",\"cmd\":[]}}}}");
+    Check(CoopReplayManager.TryLoadReplay(7, out string stored) && JObject.Parse(stored).Value<string>("base_level") == "layout/playerbase.level", "stored replay ignored current terrain policy");
+    ConfigurationManager.AppSettings["coopReplayBaseLevel"] = "";
+    Check(CoopReplayManager.BuildReplayJson(terrainRecording).Value<string>("base_level") == "layout/factory.level", "empty terrain override lost native terrain");
+
+    // Real ExecuteCommands decode/capture/stream, including an idle turn.
+    var live = Open(team, 0, owner); owner.PendingBattleIsCoop = true; owner.PendingCoopRecording = live.Recording;
+    new CommandFactory(); Join(viewer, 101); Drain(viewer);
+    byte[] turn = Words(600, 0, 0).Concat(new byte[] { 0 }).Concat(Words(2, 605)).Concat(deploy).Concat(Words(604)).Concat(spell).ToArray();
+    var execute = new ExecuteCommandsMessage(owner, new Reader(turn)); execute.Decode(); execute.Process();
+    var forwarded = (LiveReplayDataMessage)Drain(viewer).Single();
+    Check(forwarded.Commands.Count == 2 && live.Recording.Commands.Count == 2, "production turn did not record and forward both actions");
+    var emptyTurn = new ExecuteCommandsMessage(owner, new Reader(Words(720, 0, 0).Concat(new byte[] { 0 }).Concat(Words(0)).ToArray()));
+    emptyTurn.Decode(); emptyTurn.Process();
+    Check(((LiveReplayDataMessage)Drain(viewer).Single()).Data.SequenceEqual(Words(720, 0)), "production idle turn not forwarded");
+    Finish(owner); owner.PendingBattleIsCoop = false;
+    ResourcesManager.m_vInMemoryLevels[viewer.Player.Avatar.UserID] = viewer.Player;
+    var broadcast = Open(team, 0);
+    Message[] status = Drain(viewer);
+    Check(status.Select(m => (int)m.Identifier).SequenceEqual(new[] { 24165, 24166 }), "session open did not push base and mission status");
+    Check(BinaryPrimitives.ReadInt32BigEndian(status[0].Data.ToArray().AsSpan(24)) > 0, "open broadcast lost attacker marker");
+    CloseSession(broadcast, "broadcast test"); status = Drain(viewer);
+    Check(status.Select(m => (int)m.Identifier).SequenceEqual(new[] { 24165, 24166 }) &&
+          BinaryPrimitives.ReadInt32BigEndian(status[0].Data.ToArray().AsSpan(24)) == -1, "close broadcast failed to clear marker");
+    ResourcesManager.m_vInMemoryLevels.Clear();
+
+    CoopSpectateMock.OnClientUp(viewer);
+    Check(team.CoopMission.Bases.All(b => b.AttackerName == null), "mock started while disabled");
+    ConfigurationManager.AppSettings["spectateMock"] = "true";
+    Task.WaitAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => CoopSpectateMock.OnClientUp(viewer))).ToArray());
+    Check(team.CoopMission.Bases.All(b => b.AttackerName == "MockAttacker"), "mock did not cover every base");
+    var otherViewer = Client(other.AllianceId); CoopSpectateMock.OnClientUp(otherViewer);
+    Check(other.CoopMission.Bases.All(b => b.AttackerName == "MockAttacker"), "one alliance blocked another alliance's mock");
+    Join(viewer, 101); var mockHeader = DecodeHeader((LiveReplayHeaderMessage)Drain(viewer).Single(), 0, 0);
+    Check(mockHeader.Value<string>("base_level") == "layout/playerbase.level", "mock used missing terrain");
+    Check(SpinWait.SpinUntil(() => !viewer.PendingSends.IsEmpty, 5000), "mock worker did not stream a command");
+    var mockDeploy = ((LiveReplayDataMessage)Drain(viewer).First()).Commands.Single();
+    Check(mockDeploy.Type == 605 && mockDeploy.Payload.SequenceEqual(Words(12739, 30061, 28000000, 0, 120)), "mock deploy ship id/coordinates/subtick regressed");
+    var oldBases = other.CoopMission.Bases.ToList();
+    other.CoopMission.Bases.Clear();
+    CoopSpectateMock.OnClientUp(otherViewer);
+    Check(oldBases.All(b => b.AttackerName == null), "operation removal left old mock markers");
+    var real = Open(team, 0, owner);
+    CoopSpectateMock.Stop("regression test");
+    Check(IsActive(real) && real.CoopBase.AttackerName == "Attacker 雪" && other.CoopMission.Bases.All(b => b.AttackerName == null), "stopping mocks cleared real attacker or left markers");
+    Finish(owner);
+    if (export != null)
+    {
+        Directory.CreateDirectory(export);
+        Directory.CreateDirectory("Gamefiles/csv");
+        foreach (string file in Directory.GetFiles(Path.Combine(root, "Gamefiles/csv")))
+            File.Copy(file, Path.Combine("Gamefiles/csv", Path.GetFileName(file)));
+        Directory.CreateDirectory("Gamefiles/level/generate");
+        foreach (string file in Directory.GetFiles(Path.Combine(root, "Gamefiles/level/generate"), "*.json"))
+            File.Copy(file, Path.Combine("Gamefiles/level/generate", Path.GetFileName(file)));
+        new CSVManager();
+        Directory.CreateDirectory("Saves/pp");
+        File.Copy(Path.Combine(root, "bin/Release/net48/Saves/pp/100026.json"), "Saves/pp/100026.json");
+        File.Copy(Path.Combine(root, "bin/Release/net48/Config/alliances.json"), "Config/alliances.json", true);
+        typeof(AllianceManager).GetField("_alliances", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.SetValue(null, null);
+        var realHome = (HomeBaseManager)RuntimeHelpers.GetUninitializedObject(typeof(HomeBaseManager));
+        realHome.jsonObject = JObject.Parse(File.ReadAllText(Path.Combine(root, "bin/Release/net48/Saves/level/100026.json")));
+        var realAvatar = new ClientAvatar { homeBaseManager = realHome };
+        realAvatar.LoadFromJSONHBSimple(100026L, "fixture");
+        realHome.Avatar = realAvatar;
+        SaveSanitizer.SanitizeHomeBase(realHome.jsonObject, 100026L);
+        Check(realAvatar.AvatarName == "kkk" && realAvatar.AllianceId == 1, "kkk fixture did not load its real identity/membership");
+        Check(AllianceManager.TryGetCoopBase(realAvatar.AllianceId, 1, out Alliance realAlliance, out CoopBase realBase), "kkk fixture has no coop base");
+        Check(!string.IsNullOrEmpty(realBase.LevelJson), "production coop layout fallback returned an empty level");
+        var realDevice = Client(realAvatar.AllianceId);
+        realDevice.Player.Avatar = realAvatar;
+        realDevice.Player.homeBaseManager = realHome;
+        CoopReplayManager.Begin(realDevice, realAlliance, realBase);
+        ConfigurationManager.AppSettings["coopReplayBaseLevel"] = "";
+        JObject realHeader = CoopReplayManager.BuildLiveReplayJson(realDevice.PendingCoopRecording);
+        realHeader["end_tick"] = 36240;
+        var realPacket = new LiveReplayHeaderMessage(realDevice)
+        {
+            HeaderJson = realHeader.ToString(Formatting.None),
+            InitialStreamEndSubtick = 240, ModeStartSubtick = 240,
+            Commands = actions.Concat(new[] { new RawCommand { Type = 606, SubTick = 240, Payload = Words(240) } }).ToList()
+        };
+        realPacket.Encode();
+        File.WriteAllBytes(Path.Combine(export, "kkk-24118.bin"), realPacket.Data.ToArray());
+        File.WriteAllText(Path.Combine(export, "kkk-header.json"), realHeader.ToString(Formatting.Indented));
+        var realData = new LiveReplayDataMessage(realDevice) { StreamEndSubtick = 240, Commands = realPacket.Commands };
+        realData.Encode(); File.WriteAllBytes(Path.Combine(export, "kkk-24119.bin"), realData.Data.ToArray());
+        // Keep the former bad prefix as a regression fixture for native probes.
+        File.WriteAllBytes(Path.Combine(export, "kkk-24118-old-framing.bin"), new byte[] { 1, 0, 1 }.Concat(realPacket.Data.Skip(1)).ToArray());
+        Console.WriteLine($"Exported production kkk packets (no authentication data) to {export}");
+    }
+    Console.WriteLine($"PASS: {checks} production coop-spectate checks (protocol, ordering, lifecycle, turn capture, terrain and mock)");
+}
+finally
+{
+    CoopSpectateMock.Stop("test cleanup");
+    foreach (LiveSession session in opened) CloseSession(session, "test cleanup");
+    foreach (var socket in sockets) socket.Dispose();
+    Directory.SetCurrentDirectory(root);
+    Directory.Delete(temp, true);
+}

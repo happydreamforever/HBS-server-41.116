@@ -53,6 +53,10 @@ internal class AttackCoopBaseMessage : Message
 		// the live "recording silently lost" bug.
 		Device.PendingBattleIsCoop = true;
 		CoopReplayManager.Begin(Device, alliance, coopBase);
+		// Opens the spectate session (under-attack marker + 24165 broadcast)
+		// for the fight just armed. Same ordering law as Begin above: the
+		// recording must exist before anything references it.
+		CoopSpectateManager.Register(Device, alliance, coopBase, CoopBaseIndex);
 		// No stream entry is broadcast at attack START: the battle-log entry
 		// for a coop attack is the Watch vehicle itself (its BattleReport
 		// carries the replay id the View battle button needs), and no replay

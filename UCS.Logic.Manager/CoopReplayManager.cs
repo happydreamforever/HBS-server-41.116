@@ -6,6 +6,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
 using UCS.Helpers.Binary;
+using UCS.Helpers;
 using UCS.Logic;
 using UCS.Logic.Clan;
 using UCS.Logic.Clan.StreamEntry.Entries;
@@ -50,20 +51,8 @@ internal static class CoopReplayManager
 	// the closest stock spell.
 	private const int ExtraSpellDefault = 26000003;
 
-	// The replay's base_level must name the coop base's own island terrain
-	// (npcs.csv "BaseLevelFile": layout/harbor.level / layout/factory.level) -
-	// never the generator json ("level/generate/harbor_*.json"), which the
-	// client's replay loader (GameMode::updateLoading after 24114) feeds to a
-	// fresh LogicClientHome and hard-crashed the client on replay entry
-	// (live-bisected by swapping ONLY that string into the known-good
-	// fixture), and never a player island: the recorded command coordinates
-	// address the coop map's tiles, and LogicCastSpellCommand::execute /
-	// LogicDeployLandingShipCommand::execute look up
-	// LogicTileMap::getTile(x >> 9, y >> 9) first - a null tile (open ocean on
-	// the small playerbase island) makes the command return 0 and the whole
-	// replay abort (live round 3: the recording played only after the
-	// terrain matched, while the same commands on layout/playerbase.level
-	// failed with every other field proven good by single-swap bisect).
+	// Use the native coop terrain unless this deployment overrides it for a
+	// client patch that lacks the coop layout assets.
 	private const string CoopBaseLevelDefault = "layout/harbor.level";
 
 	private static readonly object Lock = new object();
@@ -251,13 +240,30 @@ internal static class CoopReplayManager
 		return entry;
 	}
 
+	internal static string ResolveReplayBaseLevel(string nativeBaseLevel)
+	{
+		string configured = Utils.ParseConfigString("coopReplayBaseLevel", "").Trim();
+		return configured.Length > 0 ? configured :
+			(string.IsNullOrEmpty(nativeBaseLevel) ? CoopBaseLevelDefault : nativeBaseLevel);
+	}
+
 	internal static JObject BuildReplayJson(Recording recording)
+	{
+		return BuildReplayJsonCore(recording, includeCommands: true);
+	}
+
+	internal static JObject BuildLiveReplayJson(Recording recording)
+	{
+		return BuildReplayJsonCore(recording, includeCommands: false);
+	}
+
+	private static JObject BuildReplayJsonCore(Recording recording, bool includeCommands)
 	{
 		JObject levelSource = ParseOrEmpty(recording.LevelJson);
 		int seed = levelSource.Value<int?>("seed") ?? 0;
 		JObject replay = new JObject
 		{
-			["base_level"] = string.IsNullOrEmpty(recording.BaseLevelFile) ? CoopBaseLevelDefault : recording.BaseLevelFile,
+			["base_level"] = ResolveReplayBaseLevel(recording.BaseLevelFile),
 			["vp"] = recording.AttackerScore,
 			["er"] = false,
 			["gear"] = false,
@@ -282,7 +288,7 @@ internal static class CoopReplayManager
 			["seed"] = seed,
 			["prep_skip"] = 37,
 			["hid"] = recording.AttackerJson?.Value<long?>("hid") ?? 0L,
-			["cmd"] = new JArray(recording.Commands)
+			["cmd"] = includeCommands ? new JArray(recording.Commands) : new JArray()
 		};
 		return replay;
 	}
@@ -579,7 +585,11 @@ internal static class CoopReplayManager
 			{
 				return false;
 			}
-			replayJson = record["json"]?.ToString(Formatting.None);
+			if (record["json"] is JObject replay)
+			{
+				replay["base_level"] = ResolveReplayBaseLevel(replay.Value<string>("base_level"));
+				replayJson = replay.ToString(Formatting.None);
+			}
 			return replayJson != null;
 		}
 	}

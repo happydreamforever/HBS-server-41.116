@@ -220,6 +220,15 @@ internal class MessageFactory
 			{
 				14312,
 				typeof(WriteCoopBaseNoteMessage)
+			},
+			{
+				// Live coop spectate: the op-map Spectate button and its exit.
+				15004,
+				typeof(CoopRequestLiveReplayMessage)
+			},
+			{
+				15005,
+				typeof(CoopStopLiveReplayMessage)
 			}
 		};
 		if (Convert.ToBoolean(ConfigurationManager.AppSettings["startDebugCommand"]))

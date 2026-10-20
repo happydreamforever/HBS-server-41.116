@@ -55,6 +55,12 @@ public class CoopBase
 	[JsonIgnore]
 	public string LevelJson { get; set; } = "";
 
+	// Runtime-only, like LevelJson: the LIVE attacker's display name while a
+	// coop battle on this base is in flight (CoopSpectateManager sets/clears
+	// it). Persisting it would revive a stale "under attack" after a restart.
+	[JsonIgnore]
+	public string AttackerName;
+
 	public string LevelFile { get; set; } = "";
 
 	public int State { get; set; }
@@ -92,7 +98,11 @@ public class CoopBase
 			list.AddInt(RemainingHpPercent);
 			list.AddInt(SabotageCount);
 			list.AddInt(AttackCount);
-			list.AddString(null);
+			// Null (wire length -1) decodes to a null pointer = no attacker;
+			// a live attack fills the name via CoopSpectateManager and every
+			// 24165/24166 encode then reads "under attack" (tap-lock + the
+			// op map's Spectate button both gate on this string).
+			list.AddString(AttackerName);
 			list.AddBool(false);
 			list.AddString(Name ?? "");
 			list.AddRange(new CoopBaseNote(Note ?? "", NoteEditorName ?? "", 0).Encode);
@@ -108,6 +118,7 @@ public class CoopBase
 			TileIndex = TileIndex,
 			NpcGlobalId = NpcGlobalId,
 			Name = Name,
+			AttackerName = AttackerName,
 			LevelJson = LevelJson,
 			LevelFile = LevelFile,
 			State = State,

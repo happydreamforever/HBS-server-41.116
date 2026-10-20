@@ -510,6 +510,8 @@ Check((int)rejson["buildings"][1]["l2x"]! == 12, "reloaded home still has the sy
 // type-30 entry that survives the offline queue's JObject round-trip -> the
 // file-backed store that the 14366 coop Watch tap reads. Runs in the temp cwd,
 // so Saves/coop_replays.json is a throwaway.
+// Exercise native coop terrain independently of the deployment override.
+((Dictionary<string, string>)Type("UCS.Helpers.ConfigurationManager").GetField("AppSettings", flags)!.GetValue(null)!)["coopReplayBaseLevel"] = "";
 var crm = Type("UCS.Logic.Manager.CoopReplayManager");
 object Invoke(string name, params object[] args) => crm.GetMethod(name, flags)!.Invoke(null, args)!;
 

@@ -10,6 +10,7 @@ using UCS.Helpers;
 using UCS.Logic;
 using UCS.Logic.Clan.StreamEntry;
 using UCS.Logic.Combat;
+using UCS.Logic.Manager;
 using UCS.Packets;
 
 namespace UCS.Core;
@@ -90,6 +91,7 @@ internal class ResourcesManager : IDisposable
 		{
 			Device value = null;
 			m_vClients.TryRemove(socketHandle, out value);
+			CoopSpectateManager.OnDeviceGone(value);
 			// Only the socket that still owns the player may log them out:
 			// after a relog (LogPlayerIn supersedes the old socket and points
 			// level.Client at the new device) the dying OLD socket must not
@@ -108,6 +110,7 @@ internal class ResourcesManager : IDisposable
 	{
 		try
 		{
+			CoopSpectateManager.OnDeviceGone(client);
 			m_vClients.TryRemove(client.SocketHandle);
 			if (client.Player != null && client.Player.Client == client)
 			{
@@ -243,6 +246,16 @@ internal class ResourcesManager : IDisposable
 
 	public static void LogPlayerOut(Level level)
 	{
+		// Every logout path funnels here (socket drop, kick, shutdown): an
+		// attacker dying mid-coop-battle must not leave a zombie spectate
+		// session, and a spectator leaving must free their slot.
+		try
+		{
+			CoopSpectateManager.OnDeviceGone(level?.Client);
+		}
+		catch (Exception)
+		{
+		}
 		lock (GetPlayerLock(level.Avatar.UserID))
 		{
 			if (!level.Avatar.AccountBanned)

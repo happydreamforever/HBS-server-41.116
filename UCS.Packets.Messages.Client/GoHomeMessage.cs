@@ -52,6 +52,7 @@ internal class GoHomeMessage : Message
 	internal override void Process()
 	{
 		Logger.WriteDebug($"GoHomeMessage.UnknownBool -> {UnknownBool}");
+		CoopSpectateManager.Leave(Device);
 
 		if (Device.PendingBattleIsHammermanDefence)
 		{
@@ -67,6 +68,10 @@ internal class GoHomeMessage : Message
 		if (Device.PendingBattleIsCoop)
 		{
 			CoopReplayManager.Finish(Device, confirmed && BonusLoot?.Won == 1);
+			// Closes the spectate session and clears the under-attack marker
+			// while the pending-battle state is still armed (same window the
+			// replay Finish above relies on).
+			CoopSpectateManager.Finish(Device);
 		}
 		bool settledAttack = SettleNpcAttackBattle(confirmed && BonusLoot.Won == 1);
 		if (confirmed && BonusLoot.Won == 1 && !Device.PendingBattleIsNpc && !Device.PendingBattleIsHammermanDefence)

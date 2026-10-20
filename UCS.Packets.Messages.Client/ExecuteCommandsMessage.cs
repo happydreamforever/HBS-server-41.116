@@ -52,8 +52,13 @@ internal class ExecuteCommandsMessage : Message
 			ActivityReplayManager.SendTestEntriesAfterClientLoad(Device);
 			CoopReplayManager.SendPendingEntries(Device);
 			RestateHammermanEvent();
+			// Solo-test hook: with spectateMock on, the server plays a fake
+			// attacker on the alliance's coop bases so a single
+			// client can exercise the Spectate flow end to end.
+			CoopSpectateMock.OnClientUp(Device);
 		}
 		Device.Player.Tick();
+		List<CoopSpectateManager.RawCommand> spectateCommands = new List<CoopSpectateManager.RawCommand>();
 		if (Count > -1 && Count <= 400)
 		{
 			using Reader reader = new Reader(Commands);
@@ -76,7 +81,14 @@ internal class ExecuteCommandsMessage : Message
 						else if (Device.PendingBattleIsCoop)
 						{
 							reader.BaseStream.Position = payloadStart;
-							CoopReplayManager.Capture(Device, SubTick, num, reader.ReadBytes((int)(payloadEnd - payloadStart)));
+							// One read serves both consumers: the JSON replay
+							// recorder and the live-spectate forwarder, which
+							// re-emits these exact bytes to spectators (the
+							// client decodes spectate commands with the same
+							// LogicCommand decoder as live battle commands).
+							byte[] rawPayload = reader.ReadBytes((int)(payloadEnd - payloadStart));
+							CoopReplayManager.Capture(Device, SubTick, num, rawPayload);
+							spectateCommands.Add(new CoopSpectateManager.RawCommand { SubTick = SubTick, Type = num, Payload = rawPayload });
 						}
 						command.Process();
 						LCommands.Add(command);
@@ -90,6 +102,10 @@ internal class ExecuteCommandsMessage : Message
 					break;
 				}
 			}
+		}
+		if (Device.PendingBattleIsCoop && Count >= 0 && Count <= 400 && LCommands.Count == Count)
+		{
+			CoopSpectateManager.ForwardTurn(Device, SubTick, spectateCommands);
 		}
 		if (Device.PlayerState == State.IN_BATTLE &&
 			(Device.PendingBattleIsHammermanDefence ? BattleEnded : Count == 0 && SubTick % 60 != 0))

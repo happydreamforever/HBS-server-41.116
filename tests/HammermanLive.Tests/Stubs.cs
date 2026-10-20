@@ -126,8 +126,10 @@ namespace UCS.Logic.Manager
     // Inert stand-in for the placed-PvP store (Saves/pvp_targets.json): the
     // hammerman suite's GoHome paths are all hammerman-defence battles, which
     // never reach the destroyed-marking branch.
+    internal static class MegabaseRewards { internal static void LogBattleEndReward(long id, string file) { } }
     internal static class PvpTargetStore
     {
+        internal static void MarkDestroyedWhereOpponent(long playerId, long opponentId) { }
         internal static int TileFor(long playerId) => -1;
         internal static long OpponentFor(long playerId, int tile) => 0;
         internal static void MarkDestroyed(long playerId, int tile) { }
@@ -147,6 +149,16 @@ namespace UCS.Logic.Manager
     internal static class ActivityReplayManager { internal static void SendTestEntriesAfterClientLoad(Device d) { } }
     // Stand-in for the coop replay recorder that records the message-order
     // chain it is called in (the hammerman battles never hit these paths).
+    internal static class CoopSpectateManager
+    {
+        internal static void Register(Device d, UCS.Logic.Clan.Alliance a, UCS.Logic.Clan.CoopBase b, int index) { }
+        internal sealed class RawCommand { internal int SubTick, Type; internal byte[] Payload; }
+        internal static void ForwardTurn(Device d, int tick, List<RawCommand> commands) { }
+        internal static void Advance(Device d, int tick) { }
+        internal static void Leave(Device d) { }
+        internal static void Finish(Device d) { }
+    }
+    internal static class CoopSpectateMock { internal static void OnClientUp(Device d) { } }
     internal static class CoopReplayManager
     {
         internal static readonly List<string> Log = new();
@@ -197,6 +209,7 @@ namespace UCS.Packets
         internal UCS.Logic.Enums.State PlayerState;
         internal int PendingOutpostLevelId, PendingOutpostRes, PendingOutpostProduction;
         internal string PendingOutpostNpcName, PendingOutpostLevelFile;
+        internal string PendingMegabaseLevelFile;
         internal long PendingBattleTargetId;
         internal bool PendingBattleIsHammermanDefence, PendingBattleIsNpc, PendingBattleBonusEligible, PendingBattleIsCoop;
         internal bool FirstExecuteCommandsProcessed;
