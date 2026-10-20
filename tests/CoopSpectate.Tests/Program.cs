@@ -240,7 +240,7 @@ try
     emptyTurn.Decode(); emptyTurn.Process();
     Check(((LiveReplayDataMessage)Drain(viewer).Single()).Data.SequenceEqual(Words(720, 0)), "production idle turn not forwarded");
     Finish(owner);
-    Check(((LiveReplayDataMessage)Drain(viewer).Single()).Data.SequenceEqual(Words(720, 1, 603, 720)),
+    Check(((LiveReplayDataMessage)Drain(viewer).Single()).Data.SequenceEqual(Words(1320, 1, 603, 720)),
           "finishing a real battle omitted the terminal command");
     Check(!IsActive(live) && live.Spectators.Count == 0, "real finish kept spectators attached");
     var endFromClient = Open(team, 0, owner); owner.PendingCoopRecording = endFromClient.Recording;
@@ -250,7 +250,8 @@ try
     Check(((LiveReplayDataMessage)Drain(viewer).Single()).Data.SequenceEqual(Words(780, 1, 603, 780)),
           "attacker's terminal command was not forwarded verbatim");
     Finish(owner); Finish(owner);
-    Check(Drain(viewer).Length == 0 && !IsActive(endFromClient), "finish duplicated an existing 603 or repeated shutdown");
+    Check(((LiveReplayDataMessage)Drain(viewer).Single()).Data.SequenceEqual(Words(1380, 0)) && !IsActive(endFromClient),
+          "finish duplicated an existing 603 or omitted its retreat playback time");
     owner.PendingBattleIsCoop = false;
     ResourcesManager.m_vInMemoryLevels[viewer.Player.Avatar.UserID] = viewer.Player;
     var broadcast = Open(team, 0);
@@ -319,14 +320,18 @@ try
     Message[] ending = Drain(viewer);
     Check(ending.Select(m => (int)m.Identifier).SequenceEqual(new[] { 24119, 24165, 24166 }),
           "battle end was missing or sent after marker cleanup");
-    Check(ending[0].Data.SequenceEqual(Words(1800, 1, 603, 1800)), "mock did not send 603 exactly at 30 seconds");
+    Check(ending[0].Data.SequenceEqual(Words(2400, 1, 603, 1800)), "mock did not retreat at 30 seconds with 10 seconds of playable retreat time");
     Check(!IsActive(manual) && manual.CoopBase.AttackerName == null && manual.Spectators.Count == 0,
           "completed mock kept its marker, session or recipients");
     CoopSpectateMock.StreamScriptStep(manual, 15); FinishSession(manual, 9999, "repeated end");
-    Check(Drain(viewer).Length == 0 && manual.StreamEndSubtick == 1800, "completed mock kept streaming or ended twice");
+    Check(Drain(viewer).Length == 0 && manual.StreamEndSubtick == 2400, "completed mock kept streaming or ended twice");
     Join(viewer, 101);
     Check(((LiveReplayFailedMessage)Drain(viewer).Single()).Reason == 1, "completed mock remained joinable");
     ResourcesManager.m_vInMemoryLevels.Clear();
+    var cancelledScout = Open(team, 0, owner);
+    Join(viewer, 101); Drain(viewer); Finish(owner);
+    Check(Drain(viewer).Length == 0 && cancelledScout.StreamEndSubtick == 0 && !IsActive(cancelledScout),
+          "cancelled preparation acquired an invalid terminal command or retreat tail");
     if (export != null)
     {
         Directory.CreateDirectory(export);

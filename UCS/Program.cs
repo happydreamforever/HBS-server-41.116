@@ -82,7 +82,7 @@ internal class Program
 		Console.ResetColor();
 		Logger.Say();
 		Logger.Say("Preparing Server...\n");
-		Logger.Write("Coop spectate build 12: 30-second mock starts on spectate; command 603 ends the live stream before session cleanup.");
+		Logger.Write("Coop spectate build 13: retreat at 30s, then 10s of playable retreat time before live replay completion.");
 		Resources.Initialize();
 	}
 

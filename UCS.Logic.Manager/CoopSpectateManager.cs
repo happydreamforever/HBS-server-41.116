@@ -21,6 +21,7 @@ internal static class CoopSpectateManager
 	internal const int MaxSpectators = 10;
 	internal const int MaxCommandsPerMessage = 512;
 	internal const int LiveEndTickSlack = 36000;
+	internal const int BattleEndPlaybackSubticks = 600; // 10s for troops to retreat before replay completion
 
 	// Registry mutations and enqueueing headers/data share this lock. Taking
 	// a recipient snapshot and sending later lets an old stream batch arrive
@@ -253,13 +254,17 @@ internal static class CoopSpectateManager
 		lock (Lock)
 		{
 			if (session == null || !Sessions.Contains(session)) return;
-			int endTick = Math.Max(session.StreamEndSubtick, subTick);
+			int commandTick = Math.Max(session.StreamEndSubtick, subTick);
+			// GameMode::isPaused stops simulation at streamEnd. Finishing at
+			// the same tick as 603 prevents the troop retreat from being shown.
+			int endTick = session.Commands.Count == 0 ? commandTick :
+				(int)Math.Min(int.MaxValue, (long)commandTick + BattleEndPlaybackSubticks);
 			// An empty session is a cancelled scout/preparation, where native
 			// EndCombat would be rejected. Preserve cleanup for that path.
 			if (session.Commands.Count > 0 && !session.Commands.Any(command => command.Type == 603))
 			{
 				List<byte> payload = new List<byte>();
-				payload.AddInt(endTick);
+				payload.AddInt(commandTick);
 				StreamCommand(session, endTick, 603, payload.ToArray());
 			}
 			else
