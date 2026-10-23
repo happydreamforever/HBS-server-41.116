@@ -188,7 +188,9 @@ internal class API
 				{
 					try
 					{
-						TcpClient client = Listener.AcceptTcpClient();
+						// Stop must cancel the accept on Core 3.1/Linux; a synchronous
+						// native accept can keep Socket.Close blocked during shutdown.
+						TcpClient client = Listener.AcceptTcpClientAsync().GetAwaiter().GetResult();
 						ThreadPool.QueueUserWorkItem(delegate(object c)
 						{
 							HandleClient((TcpClient)c);

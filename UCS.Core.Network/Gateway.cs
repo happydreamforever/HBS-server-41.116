@@ -9,8 +9,10 @@ using UCS.Packets;
 
 namespace UCS.Core.Network;
 
-internal class Gateway
+internal class Gateway : IDisposable
 {
+	private readonly GameTlsOptions _tls;
+	private int _stopping;
 	internal int ConnectedSockets;
 
 	internal Socket Listener;
@@ -23,8 +25,9 @@ internal class Gateway
 
 	internal SocketAsyncEventArgsPool WritePool;
 
-	internal Gateway()
+	internal Gateway(GameTlsOptions tls)
 	{
+		_tls = tls;
 		ReadPool = new SocketAsyncEventArgsPool();
 		WritePool = new SocketAsyncEventArgsPool();
 		Initialize();
@@ -38,7 +41,7 @@ internal class Gateway
 		Listener.Bind(new IPEndPoint(IPAddress.Any, Utils.ParseConfigInt("ServerPort")));
 		Listener.Listen(200);
 		Logger.Say();
-		Logger.Say($"UBS has been started on {Listener.LocalEndPoint} in {Program._Stopwatch.ElapsedMilliseconds} Milliseconds !");
+		Logger.Say($"UBS has been started on {Listener.LocalEndPoint} ({(_tls.Enabled ? "TLS 1.2" : "TCP")}) in {Program._Stopwatch.ElapsedMilliseconds} Milliseconds !");
 		Program._Stopwatch.Stop();
 		SocketAsyncEventArgs e = new SocketAsyncEventArgs();
 		e.Completed += OnAcceptCompleted;
@@ -61,15 +64,24 @@ internal class Gateway
 
 	internal void StartAccept(SocketAsyncEventArgs AcceptEvent)
 	{
+		if (Volatile.Read(ref _stopping) != 0)
+			return;
 		AcceptEvent.AcceptSocket = null;
-		if (!Listener.AcceptAsync(AcceptEvent))
+		try
 		{
-			ProcessAccept(AcceptEvent);
+			if (!Listener.AcceptAsync(AcceptEvent))
+				ProcessAccept(AcceptEvent);
 		}
+		catch (ObjectDisposedException) when (Volatile.Read(ref _stopping) != 0) { }
 	}
 
 	internal void ProcessAccept(SocketAsyncEventArgs AsyncEvent)
 	{
+		if (Volatile.Read(ref _stopping) != 0)
+		{
+			AsyncEvent.AcceptSocket?.Dispose();
+			return;
+		}
 		Socket Socket = AsyncEvent.AcceptSocket;
 		if (Socket.Connected && AsyncEvent.SocketError == SocketError.Success)
 		{
@@ -84,21 +96,33 @@ internal class Gateway
 				Token token = new Token(ReadEvent, device);
 				Interlocked.Increment(ref ConnectedSockets);
 				ResourcesManager.AddClient(device);
-				Task.Run(delegate
+				if (_tls.Enabled)
 				{
-					try
+					var connection = new TlsConnection(Socket, _tls, device.Process,
+						message => Logger.WriteWarning($"TLS connection {device.IPAddress}: {message}"),
+						() => Disconnect(ReadEvent));
+					device.TlsConnection = connection;
+					_ = Task.Run(() => connection.RunAsync());
+				}
+				else
+				{
+					Task.Run(delegate
 					{
-						if (!Socket.ReceiveAsync(ReadEvent))
+						try
 						{
-							ProcessReceive(ReadEvent);
+							if (!Socket.ReceiveAsync(ReadEvent))
+								ProcessReceive(ReadEvent);
 						}
-					}
-					catch (Exception)
-					{
-						Logger.WriteDebug("fkajsdfkjashfjashfjksafkjashjkasjk!!!!!!!");
-						Disconnect(ReadEvent);
-					}
-				});
+						catch (Exception)
+						{
+							Disconnect(ReadEvent);
+						}
+					});
+				}
+			}
+			else
+			{
+				Socket.Dispose();
 			}
 		}
 		else
@@ -148,8 +172,20 @@ internal class Gateway
 	internal void Disconnect(SocketAsyncEventArgs AsyncEvent)
 	{
 		Token token = AsyncEvent.UserToken as Token;
-		ResourcesManager.DropClient(token.Device);
-		ReadPool.Enqueue(AsyncEvent);
+		if (token == null || Interlocked.Exchange(ref token.Disconnected, 1) != 0)
+			return;
+		token.Aborting = true;
+		try
+		{
+			token.Device.TlsConnection?.Dispose();
+			token.Device.Socket.Dispose();
+			ResourcesManager.DropClient(token.Device);
+		}
+		finally
+		{
+			Interlocked.Decrement(ref ConnectedSockets);
+			ReadPool.Enqueue(AsyncEvent);
+		}
 	}
 
 	internal void OnAcceptCompleted(object Sender, SocketAsyncEventArgs AsyncEvent)
@@ -159,6 +195,11 @@ internal class Gateway
 
 	internal void Send(Message Message)
 	{
+		if (Message.Device.TlsConnection != null)
+		{
+			Message.Device.TlsConnection.Send(Message.ToBytes);
+			return;
+		}
 		Device device = Message.Device;
 		lock (device.SendSyncRoot)
 		{
@@ -263,5 +304,15 @@ internal class Gateway
 			return;
 		}
 		PumpSends(message.Device, AsyncEvent);
+	}
+
+	public void Dispose()
+	{
+		if (Interlocked.Exchange(ref _stopping, 1) != 0)
+			return;
+		Listener?.Dispose();
+		foreach (Device device in ResourcesManager.GetConnectedClients())
+			Disconnect(device.Token.Args);
+		_tls.Dispose();
 	}
 }

@@ -1,5 +1,17 @@
 # Copy to Config/server.properties and adjust for your environment.
 ServerPort=9339
+# Native TLS on ServerPort. Disabled by default for existing clients.
+# PFX/PKCS#12 must contain the server certificate and private key.
+GameTlsEnabled=false
+GameTlsCertificatePath=Config/server.pfx
+# Set this environment variable before launching; there are no password prompts.
+GameTlsCertificatePasswordEnv=HBS_TLS_CERT_PASSWORD
+GameTlsCertificatePassword=
+GameTlsHandshakeTimeoutSeconds=10
+GameTlsMaxPacketBytes=1048576
+# Optional overrides when running a second server instance for verification.
+ReadyNotifierPort=9877
+AdminChatNotifierPort=9878
 APIPort=88
 UseWebAPI=false
 MysqlConnectionString=server=localhost;port=3306;user id=root;password=;CharSet=utf8mb4;database=ubsdb
