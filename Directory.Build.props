@@ -4,7 +4,13 @@
          still runs on .NET Core 3.1, so SDK 3.1.426 can build this source. -->
     <LangVersion>10.0</LangVersion>
   </PropertyGroup>
-  <ItemGroup Condition="$([System.String]::Copy('$(NETCoreSdkVersion)').StartsWith('3.1.'))">
+  <ItemGroup Condition="'$(MSBuildRuntimeType)' == 'Full' Or $([System.String]::Copy('$(NETCoreSdkVersion)').StartsWith('3.1.'))">
+    <!-- C# 10 source, but Visual Studio 2019's in-box compiler stops at C# 9:
+         the IDE loads the sln, and its MSBuild (runtime type Full) builds it
+         with this packaged C# 10 compiler. Editor IntelliSense still shows
+         C# 10 syntax as errors (the IDE parser is fixed at C# 9) — builds
+         succeed regardless. dotnet CLI builds keep their own newer compiler,
+         so only VS (and SDK 3.1, which predates C# 10) pay for the toolset. -->
     <PackageReference Include="Microsoft.Net.Compilers.Toolset" Version="4.0.1" PrivateAssets="all" />
   </ItemGroup>
 </Project>
