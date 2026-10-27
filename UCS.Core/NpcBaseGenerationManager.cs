@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using Newtonsoft.Json.Linq;
 using UCS.Helpers;
+using UCS.Database;
 using UCS.Logic.Manager;
 
 namespace UCS.Core;
@@ -137,41 +137,38 @@ internal static class NpcBaseGenerationManager
         {
             return;
         }
-        _generations = new Dictionary<long, int>();
-        try
+        var loaded = new Dictionary<long, int>();
+        if (GameStateStore.TryReadAllText(StorePath, out string json))
         {
-            if (File.Exists(StorePath))
+            JObject obj = JObject.Parse(json);
+            if (obj["generations"] is JObject generations)
             {
-                JObject obj = JObject.Parse(File.ReadAllText(StorePath));
-                if (obj["generations"] is JObject generations)
+                foreach (JProperty property in generations.Properties())
                 {
-                    foreach (JProperty property in generations.Properties())
+                    if (long.TryParse(property.Name, out long tileId))
                     {
-                        if (long.TryParse(property.Name, out long tileId))
-                        {
-                            _generations[tileId] = property.Value.Value<int>();
-                        }
+                        loaded[tileId] = property.Value.Value<int>();
                     }
                 }
             }
         }
-        catch
-        {
-        }
+        _generations = loaded;
     }
 
     private static void Save()
     {
+        JObject obj = new JObject
+        {
+            { "generations", JObject.FromObject(_generations) }
+        };
         try
         {
-            JObject obj = new JObject
-            {
-                { "generations", JObject.FromObject(_generations) }
-            };
-            File.WriteAllText(StorePath, obj.ToString());
+            GameStateStore.WriteAllText(StorePath, obj.ToString());
         }
         catch
         {
+            _generations = null;
+            throw;
         }
     }
 }

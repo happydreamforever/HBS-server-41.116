@@ -5,6 +5,7 @@ using System.Linq;
 using System.Threading;
 using Newtonsoft.Json.Linq;
 using UCS.Files;
+using UCS.Database;
 using UCS.Logic;
 using UCS.Logic.Enums;
 using UCS.Logic.Manager;
@@ -41,42 +42,18 @@ internal class ObjectManager : IDisposable
 	{
 		get
 		{
-			Logger.WriteDebug("test before creating player_level");
-			Level result = new Level(m_vAvatarSeed + 1, null);
-			Logger.WriteDebug($"m_vAvatarSeed(before ++): {m_vAvatarSeed}");
-			m_vAvatarSeed++;
+			long playerId = GameStateStore.NextId("player");
+			JObject avatar = JObject.Parse(GameStateStore.ReadAssetOrState("Gamefiles/starting_pp.json"));
+			avatar["PlayerID"] = playerId;
+			GameStateStore.EnsurePlayer(playerId, avatar.ToString(),
+				GameStateStore.ReadAssetOrState("Gamefiles/level/starting_home.json"));
+			Level result = new Level(playerId, null);
+			lock (m_vDatabase)
+			{
+				m_vAvatarSeed = Math.Max(m_vAvatarSeed, playerId);
+				MaxPlayerID = (int)Math.Min(int.MaxValue, Math.Max(MaxPlayerID, playerId));
+			}
 			return result;
-		}
-	}
-
-	private static long GetMaxPlayerId(string directory_path)
-	{
-		try
-		{
-			string[] files = Directory.GetFiles(directory_path, "*.json");
-			if (files.Length == 0)
-			{
-				Console.WriteLine("没有找到任何文件。");
-				return 0L;
-			}
-			long num = 0L;
-			string text = "";
-			string[] array = files;
-			foreach (string text2 in array)
-			{
-				if (long.TryParse(Path.GetFileNameWithoutExtension(text2), out var result) && result > num)
-				{
-					num = result;
-					text = text2;
-				}
-			}
-			Logger.WriteDebug($"MaxPlayerID: {num}");
-			return num;
-		}
-		catch (Exception ex)
-		{
-			Console.WriteLine("发生错误: " + ex.Message);
-			return 0L;
 		}
 	}
 
@@ -86,35 +63,38 @@ internal class ObjectManager : IDisposable
 		m_vDatabase = new DatabaseManager();
 		NpcLevels = new Dictionary<int, string>();
 		FingerPrint = new FingerPrint();
-		string baseDirectory = AppDomain.CurrentDomain.BaseDirectory;
-		Directory.CreateDirectory("Saves/pp");
-		MaxPlayerID = (int)GetMaxPlayerId("Saves/pp");
+		long maximumPlayerId = GameStateStore.GetMaximumPlayerId();
+		MaxPlayerID = (int)Math.Min(int.MaxValue, maximumPlayerId);
 		MaxAllianceID = 0;
-		m_vAvatarSeed = MaxPlayerID;
+		m_vAvatarSeed = maximumPlayerId;
 		m_vAllianceSeed = MaxAllianceID;
-		HomeDefault = File.ReadAllText("Gamefiles/level/starting_home.json");
-		if (UCS.Core.Settings.Constants.UseCacheServer)
-		{
-			TimerReferenceRedis = new System.Threading.Timer(SaveRedis, null, 10000, 40000);
-		}
+		HomeDefault = GameStateStore.ReadAssetOrState("Gamefiles/level/starting_home.json");
 		TimerReferenceMysql = new System.Threading.Timer(SaveHBSimple, null, 300000, 60000);
-		Logger.Say($"HBSimple Database has been successfully loaded.({Convert.ToInt32(MaxPlayerID)} players)");
+		Logger.Say($"MongoDB player persistence initialized (maximum player ID {maximumPlayerId}).");
 	}
 
 	private static void SaveRedis(object state)
 	{
-		if (!UCS.Core.Settings.Constants.UseCacheServer || UCS.Database.Redis.Players == null)
-		{
-			return;
-		}
-		m_vDatabase.Save(ResourcesManager.m_vInMemoryLevels.Values.ToList(), Save.Redis);
+		SaveHBSimple(state);
 	}
 
-	private static async void SaveHBSimple(object state)
+	private static int _saveInProgress;
+
+	private static void SaveHBSimple(object state)
 	{
-		m_vDatabase.Save(ResourcesManager.m_vInMemoryLevels.Values.ToList()).Wait();
-		DateTime now_local = DateTime.Now;
-		Logger.Write($"[{now_local.Hour}:{now_local.Minute}:{now_local.Second}] 已自动保存 {ResourcesManager.m_vInMemoryLevels.Count} 个在线玩家的存档。");
+		if (Interlocked.Exchange(ref _saveInProgress, 1) != 0) return;
+		try
+		{
+			ResourcesManager.RetryPendingPlayerSaves();
+			m_vDatabase.Save(ResourcesManager.m_vInMemoryLevels.Values.ToList()).GetAwaiter().GetResult();
+			Logger.Write($"[MongoDB] autosaved {ResourcesManager.m_vInMemoryLevels.Count} online player(s).");
+		}
+		catch (Exception ex)
+		{
+			// No fallback: online/dirty levels stay in memory for the next retry.
+			Logger.WriteError("[MongoDB] autosave failed; unsaved player state retained: " + ex.Message);
+		}
+		finally { Volatile.Write(ref _saveInProgress, 0); }
 	}
 
 	public static Level GetRandomOnlinePlayer()
@@ -145,26 +125,18 @@ internal class ObjectManager : IDisposable
 
 	public void Dispose()
 	{
-		if (TimerReferenceRedis != null && TimerReferenceMysql != null)
-		{
-			TimerReferenceRedis.Dispose();
-			TimerReferenceMysql.Dispose();
-			TimerReferenceRedis = null;
-			TimerReferenceMysql = null;
-		}
+		TimerReferenceRedis?.Dispose();
+		TimerReferenceMysql?.Dispose();
+		TimerReferenceRedis = null;
+		TimerReferenceMysql = null;
 	}
 
 	public static JObject getRankingList()
 	{
 		JArray jArray = new JArray();
-		for (int i = 0; i <= MaxPlayerID; i++)
+		int order = 0;
+		foreach (long num in GameStateStore.GetPlayerIds())
 		{
-			int num = i;
-			if (!File.Exists($"Saves/pp/{num}.json"))
-			{
-				Logger.WriteDebug($"ObjectManager.getRankingList: PlayerID {num} 不存在！");
-				num = 0;
-			}
 			ClientAvatar clientAvatar = new ClientAvatar();
 			clientAvatar.homeBaseManager = new HomeBaseManager(num, "testtesttoken");
 			clientAvatar.LoadFromJSONHBSimple(num, "testtesttoken");
@@ -172,7 +144,7 @@ internal class ObjectManager : IDisposable
 			{
 				{ "PlayerID", clientAvatar.UserID },
 				{ "PlayerName", clientAvatar.AvatarName },
-				{ "Order", i },
+				{ "Order", order++ },
 				{ "Score", clientAvatar.m_vScore },
 				{ "PreviousOrder", clientAvatar.m_vScore },
 				{ "Level", clientAvatar.AvatarLevel },

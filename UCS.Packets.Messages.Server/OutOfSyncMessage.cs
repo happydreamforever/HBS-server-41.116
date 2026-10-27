@@ -1,4 +1,3 @@
-using System.IO;
 using UCS.Core;
 using UCS.Helpers.List;
 
@@ -14,8 +13,7 @@ internal class OutOfSyncMessage : Message
 
 	internal override void Encode()
 	{
-		File.WriteAllText($"Saves/pp/{Device.Player.Avatar.UserID}.json", Device.Player.Avatar.SaveTOJSONHBVer);
-		Device.Player.homeBaseManager.ProcessAndSave();
+		Device.Player.homeBaseManager.ProcessHomeBase();
 		PlayerSaveMysqlMirror.Save(Device.Player);
 		Data.AddInt(0);
 		Data.AddInt(0);

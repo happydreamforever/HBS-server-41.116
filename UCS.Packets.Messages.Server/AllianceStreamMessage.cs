@@ -1,3 +1,4 @@
+using UCS.Database;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -51,9 +52,21 @@ internal class AllianceStreamMessage : Message
 		return Enumerable.ToArray(list);
 	}
 
+    private static readonly object StreamStoreLock = new object();
+
+    internal static void UpdateStoredStream(Action<JObject> update)
+    {
+        lock (StreamStoreLock)
+        {
+            JObject stream = JObject.Parse(GameStateStore.ReadAssetOrState("Config/alliance_stream.json"));
+            update(stream);
+            GameStateStore.WriteAllText("Config/alliance_stream.json", stream.ToString());
+        }
+    }
+
 	internal override void Encode()
 	{
-		JObject jObject = JObject.Parse(File.ReadAllText("Config/alliance_stream.json"));
+		JObject jObject = JObject.Parse(GameStateStore.ReadAssetOrState("Config/alliance_stream.json"));
 		JArray jArray = jObject.Value<JArray>("entries");
 		int num = 0;
 		List<byte> list = new List<byte>();

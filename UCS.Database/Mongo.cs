@@ -10,13 +10,19 @@ namespace UCS.Database;
 internal class Mongo
 {
     internal static IMongoDatabase Database;
+    internal static MongoClient Client;
 
     static Mongo()
     {
         var connectionString = Utils.ParseConfigString("MongoConnectionString", "mongodb://localhost:27017");
         var databaseName = Utils.ParseConfigString("MongoDatabaseName", "ubsdb");
-        var client = new MongoClient(connectionString);
-        Database = client.GetDatabase(databaseName);
+        var settings = MongoClientSettings.FromConnectionString(connectionString);
+        // Bound failures when the URI does not provide a selection deadline.
+        if (connectionString.IndexOf("serverSelectionTimeoutMS=", StringComparison.OrdinalIgnoreCase) < 0)
+            settings.ServerSelectionTimeout = TimeSpan.FromSeconds(10);
+        Client = new MongoClient(settings);
+        Database = Client.GetDatabase(databaseName).WithWriteConcern(WriteConcern.WMajority)
+            .WithReadPreference(ReadPreference.Primary);
         Logger.Say("MongoDB Database has been succesfully loaded.");
     }
 

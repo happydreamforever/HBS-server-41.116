@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -12,7 +11,7 @@ using UCS.Database;
 namespace UCS.Logic.Combat;
 
 // P4: per-player combat state (shield / guard / revenge window / war participation).
-// Persisted to Config/combat_state.json so timers survive server restarts.
+// Persisted to MongoDB under Config/combat_state.json so timers survive restarts.
 internal static class CombatStateManager
 {
     private const string StorePath = "Config/combat_state.json";
@@ -123,7 +122,7 @@ internal static class CombatStateManager
         {
             EnsureLoaded();
             if (_states.TryGetValue(playerId, out CombatState s) && s.GuardUntil > DateTime.UtcNow)
-                return (long)(s.GuardUntil - new DateTime(1970, 1, 0, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
+                return (long)(s.GuardUntil - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalSeconds;
             return 0L;
         }
     }
@@ -168,25 +167,30 @@ internal static class CombatStateManager
     private static void EnsureLoaded()
     {
         if (_states != null) return;
-        _states = new Dictionary<long, CombatState>();
-        try
+        var loaded = new Dictionary<long, CombatState>();
+        if (GameStateStore.TryReadAllText(StorePath, out string json))
         {
-            if (File.Exists(StorePath))
+            List<CombatState> list = JsonConvert.DeserializeObject<List<CombatState>>(json)
+                ?? throw new JsonSerializationException("Combat state must contain an array.");
+            foreach (CombatState s in list)
             {
-                List<CombatState> list = JsonConvert.DeserializeObject<List<CombatState>>(File.ReadAllText(StorePath));
-                if (list != null)
-                {
-                    foreach (CombatState s in list) _states[s.PlayerId] = s;
-                }
+                loaded[s.PlayerId] = s;
             }
         }
-        catch { }
+        _states = loaded;
     }
 
     private static void Save()
     {
-        try { File.WriteAllText(StorePath, JsonConvert.SerializeObject(_states.Values, Formatting.Indented)); }
-        catch { }
+        try
+        {
+            GameStateStore.WriteAllText(StorePath, JsonConvert.SerializeObject(_states.Values, Formatting.None));
+        }
+        catch
+        {
+            _states = null;
+            throw;
+        }
     }
 }
 
@@ -233,7 +237,8 @@ internal static class WarManager
         lock (_lock)
         {
             EnsureLoaded();
-            long id = _nextWarId++;
+            long id = GameStateStore.NextId("war", _nextWarId - 1);
+            _nextWarId = checked(id + 1);
             WarState w = new WarState
             {
                 WarId = id,
@@ -358,40 +363,43 @@ internal static class WarManager
     private static void EnsureLoaded()
     {
         if (_wars != null) return;
-        _wars = new Dictionary<long, WarState>();
-        try
+        var loaded = new Dictionary<long, WarState>();
+        long nextWarId = 1;
+        if (GameStateStore.TryReadAllText(StorePath, out string json))
         {
-            if (File.Exists(StorePath))
+            JObject obj = JObject.Parse(json);
+            JToken next = obj["next_war_id"];
+            if (next != null) nextWarId = next.Value<long>();
+            if (obj["wars"] is JArray arr)
             {
-                JObject obj = JObject.Parse(File.ReadAllText(StorePath));
-                JToken next = obj["next_war_id"];
-                if (next != null) _nextWarId = next.Value<long>();
-                JArray arr = obj["wars"] as JArray;
-                if (arr != null)
+                foreach (JToken t in arr)
                 {
-                    foreach (JToken t in arr)
-                    {
-                        WarState w = t.ToObject<WarState>();
-                        _wars[w.WarId] = w;
-                    }
+                    WarState w = t.ToObject<WarState>();
+                    loaded[w.WarId] = w;
+                    nextWarId = Math.Max(nextWarId, checked(w.WarId + 1));
                 }
             }
         }
-        catch { }
+        _nextWarId = nextWarId;
+        _wars = loaded;
     }
 
     private static void Save()
     {
+        JObject obj = new JObject
+        {
+            { "next_war_id", _nextWarId },
+            { "wars", JArray.FromObject(_wars.Values) }
+        };
         try
         {
-            JObject obj = new JObject
-            {
-                { "next_war_id", _nextWarId },
-                { "wars", JArray.FromObject(_wars.Values) }
-            };
-            File.WriteAllText(StorePath, obj.ToString(Formatting.Indented));
+            GameStateStore.WriteAllText(StorePath, obj.ToString(Formatting.None));
         }
-        catch { }
+        catch
+        {
+            _wars = null;
+            throw;
+        }
     }
 }
 

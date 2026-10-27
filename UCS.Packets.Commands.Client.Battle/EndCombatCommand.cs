@@ -1,3 +1,4 @@
+using UCS.Database;
 using System.IO;
 using UCS.Core;
 using UCS.Core.Network;
@@ -39,11 +40,18 @@ internal class EndCombatCommand : Command
 
 		// Copy the original NPC layout as the player's starting defense if not already saved.
 		string savePath = OutpostManager.GetSavePath(playerId, levelId);
-		if (!File.Exists(savePath))
+		if (!GameStateStore.Exists(savePath))
 		{
 			string srcPath = "Gamefiles/" + Device.PendingOutpostLevelFile;
-			if (File.Exists(srcPath))
-				File.Copy(srcPath, savePath);
+			if (GameStateStore.Exists(srcPath) || File.Exists(srcPath))
+			{
+				try { GameStateStore.CreateAllText(savePath, GameStateStore.ReadAssetOrState(srcPath)); }
+				catch (IOException) when (GameStateStore.Exists(savePath))
+				{
+					// Another capture already initialized this player's layout.
+					GameStateStore.ReadAllText(savePath);
+				}
+			}
 		}
 
 		// Record ownership.

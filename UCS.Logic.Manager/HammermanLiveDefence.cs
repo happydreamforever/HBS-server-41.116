@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
 using UCS.Files.CSV_Logic;
@@ -60,6 +59,9 @@ internal static class HammermanLiveDefence
             endTick > 0 && endTick <= 20000 && endTick >= device.PendingHammermanLastTick &&
             device.PendingHammermanActionCount > 0;
         bool held = reported && result == 1;
+        // Keep pending actions intact if the authoritative write fails. The
+        // caller must not report completion while dropping the battle record.
+        SaveRecording(device, stage, reported, held, marker, result, endTick);
         if (held)
         {
             GrantRewards(avatar, stage);
@@ -69,9 +71,8 @@ internal static class HammermanLiveDefence
         avatar.HammermanPendingWins = false;
         Logger.Write($"[Hammerman] LIVE native report: marker=0x{marker:X8}, result={result}, " +
             $"endTick={endTick}, actions={device.PendingHammermanActionCount}, lastActionTick={device.PendingHammermanLastTick}");
-        SaveRecording(device, stage, reported, held, marker, result, endTick);
-        device.ClearPendingBattle();
         VictoryPointManager.PersistAvatar(avatar);
+        device.ClearPendingBattle();
         Logger.Write($"[Hammerman] LIVE result: stage {stage}, " +
             $"{(reported ? (held ? "held" : "lost") : "unconfirmed/aborted")}, next {avatar.HammermanStage}, " +
             $"complete={avatar.HammermanEventCompleted}. VP and home layout preserved.");
@@ -100,18 +101,13 @@ internal static class HammermanLiveDefence
 
     private static void SaveRecording(Device device, int stage, bool reported, bool held, int marker, int result, int tick)
     {
-        try
+        var audit = new JObject
         {
-            Directory.CreateDirectory("Saves/hammerman");
-            var audit = new JObject
-            {
-                ["stage"] = stage, ["reported"] = reported, ["held"] = held, ["end_tick"] = tick,
-                ["native_marker"] = marker, ["native_result"] = result,
-                ["actions"] = new JArray(device.PendingHammermanActions ?? new List<JObject>())
-            };
-            File.WriteAllText($"Saves/hammerman/{device.Player.Avatar.UserID}_stage{stage}_{DateTime.UtcNow.Ticks}.json",
-                audit.ToString(Newtonsoft.Json.Formatting.Indented));
-        }
-        catch (Exception ex) { Logger.WriteWarning($"[Hammerman] action recording failed: {ex.Message}"); }
+            ["stage"] = stage, ["reported"] = reported, ["held"] = held, ["end_tick"] = tick,
+            ["native_marker"] = marker, ["native_result"] = result,
+            ["actions"] = new JArray(device.PendingHammermanActions ?? new List<JObject>())
+        };
+        UCS.Database.GameStateStore.WriteAllText($"Saves/hammerman/{device.Player.Avatar.UserID}_stage{stage}_{DateTime.UtcNow.Ticks}.json",
+            audit.ToString(Newtonsoft.Json.Formatting.Indented));
     }
 }

@@ -173,9 +173,7 @@ internal class ParserThread
 					break;
 				case "migratejsonsavesmysql":
 				{
-					Logger.Say("Starting migration of JSON player saves to MySQL player_saves...");
-					var result = PlayerSaveMysqlMirror.MigrateJsonSavesToMysql();
-					Logger.Say($"Finished JSON -> MySQL migration. saved={result.Saved}, skipped={result.Skipped}, failed={result.Failed}");
+					Logger.Say("MySQL saves are disabled. Stop the server and run HBS --import-json-to-mongo <legacy-root> to migrate existing saves.");
 					break;
 				}
 				case "getdebug":

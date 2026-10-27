@@ -5,6 +5,7 @@ using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
+using UCS.Database;
 using UCS.Files.CSV_Logic;
 using UCS.Helpers;
 using UCS.Helpers.List;
@@ -423,7 +424,7 @@ internal class ClientAvatar : Avatar
 			list.AddRange(CharacterLevel.EncodeDataSlotList());
 			list.AddRange(SpellLevel.EncodeDataSlotList());
 			list.AddRange(HeroAbilityLevel.EncodeDataSlotList());
-			JObject jObject = JObject.Parse(File.ReadAllText("Config/test_values.json"));
+			JObject jObject = JObject.Parse(GameStateStore.ReadAssetOrState("Config/test_values.json"));
 			// The npc-seen slot list (LogicClientAvatar::decode loop into +0x24,
 			// libg 0x2a7926) sits between hero-ability-upgrade and trap-upgrade.
 			// The old non-test-player branch wrote NOTHING here when the runtime
@@ -1131,28 +1132,15 @@ internal class ClientAvatar : Avatar
 	public void LoadFromJSONHBSimple(long id, string token)
 	{
 		PPFilePath = $"Saves/pp/{id}.json";
-		JObject jObject;
-		try
-		{
-			string json = File.ReadAllText(PPFilePath);
-			jObject = JObject.Parse(json);
-		}
-		catch (JsonReaderException)
-		{
-			string json = File.ReadAllText("Gamefiles/starting_pp.json");
-			jObject = JObject.Parse(json);
-			jObject["AccountBanned"] = true;
-			jObject["AccountBanTime"] = 0;
-			jObject["AccountBanReason"] = "账号文件已损坏！";
-		}
-		catch (FileNotFoundException)
-		{
-			string json = File.ReadAllText("Gamefiles/starting_pp.json");
-			jObject = JObject.Parse(json);
-			jObject["AccountBanned"] = true;
-			jObject["AccountBanTime"] = 0;
-			jObject["AccountBanReason"] = "";
-		}
+		string json = homeBaseManager?.UserID == id ? homeBaseManager.LoadedAvatarJson : null;
+		if (json != null) homeBaseManager.LoadedAvatarJson = null;
+		else if (!GameStateStore.TryReadPlayer(id, out json, out _))
+			throw new InvalidOperationException($"MongoDB player {id} does not exist");
+		JObject jObject = JObject.Parse(json);
+		if (jObject.Value<long>("PlayerID") != id)
+			throw new InvalidDataException($"MongoDB player {id} has a mismatched avatar ID");
+		if (homeBaseManager != null && homeBaseManager.UserID == id)
+			homeBaseManager.Avatar = this;
 		UserID = jObject.Value<long>("PlayerID");
 		AvatarName = jObject.Value<string>("PlayerName");
 		AccountBanned = jObject.Value<bool>("AccountBanned");

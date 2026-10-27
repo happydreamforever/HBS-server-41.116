@@ -10,6 +10,7 @@ using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
+using UCS.Database;
 using UCS.Core.Network;
 using UCS.Helpers;
 using UCS.Logic.Clan;
@@ -171,12 +172,7 @@ internal class API
 					URL = BuildUrl();
 				}
 
-				string authConn = Utils.ParseConfigString("MysqlConnectionString", "server=localhost;port=3306;user id=root;password=;CharSet=utf8mb4;database=ubsdb");
-				if (string.IsNullOrEmpty(authConn))
-				{
-					authConn = "server=localhost;port=3306;user id=root;password=;CharSet=utf8mb4;database=ubsdb";
-				}
-				_auth = new AuthService(authConn);
+				_auth = new AuthService(string.Empty);
 
 				if (!TryStartListener())
 				{
@@ -249,7 +245,12 @@ internal class API
 
 				if (segments.Length >= 2 && segments[0].Equals("api", StringComparison.OrdinalIgnoreCase))
 				{
-					HandleApi(stream, request, segments, remoteIp, queryString);
+					try { HandleApi(stream, request, segments, remoteIp, queryString); }
+					catch (Exception ex)
+					{
+						Logger.WriteError("WebAPI persistence request failed: " + ex.Message);
+						WriteJson(stream, 503, new JObject { { "error", "server_error" } });
+					}
 					return;
 				}
 
@@ -285,7 +286,7 @@ internal class API
 		}
 		if (route == "player")
 		{
-			if (segments.Length < 3 || !long.TryParse(segments[2], out long playerId) || !File.Exists($"Saves/pp/{playerId}.json"))
+			if (segments.Length < 3 || !long.TryParse(segments[2], out long playerId) || !GameStateStore.Exists($"Saves/pp/{playerId}.json"))
 			{
 				WriteJson(stream, 404, new JObject { { "error", "not_found" } });
 				return;
@@ -293,7 +294,7 @@ internal class API
 			JObject shaped;
 			try
 			{
-				JObject raw = JObject.Parse(File.ReadAllText($"Saves/pp/{playerId}.json"));
+				JObject raw = JObject.Parse(GameStateStore.ReadAllText($"Saves/pp/{playerId}.json"));
 				shaped = ProjectPlayer(playerId, raw);
 				shaped["stats"] = new JObject
 				{
@@ -417,16 +418,7 @@ internal class API
 		int pageSize = Math.Min(200, Math.Max(1, ParseIntOrDefault(query, "pageSize", 50)));
 		JArray result = new JArray();
 		string dir = "Saves/pp";
-		if (!Directory.Exists(dir))
-		{
-			return result.ToString(Formatting.None);
-		}
-
-		IEnumerable<long> ids = Directory.GetFiles(dir, "*.json")
-			.Select(f => Path.GetFileNameWithoutExtension(f))
-			.Select(name => long.TryParse(name, out long parsed) ? (long?)parsed : null)
-			.Where(id => id.HasValue)
-			.Select(id => id.Value)
+		IEnumerable<long> ids = GameStateStore.GetPlayerIds()
 			.OrderBy(id => id)
 			.Skip((page - 1) * pageSize)
 			.Take(pageSize);
@@ -435,10 +427,10 @@ internal class API
 		{
 			try
 			{
-				JObject raw = JObject.Parse(File.ReadAllText($"{dir}/{id}.json"));
+				JObject raw = JObject.Parse(GameStateStore.ReadAllText($"{dir}/{id}.json"));
 				result.Add(ProjectPlayer(id, raw));
 			}
-			catch (Exception ex)
+			catch (Exception ex) when (ex is JsonException || ex is FileNotFoundException)
 			{
 				Logger.WriteDebug($"WebAPI: failed to read player {id}: {ex.Message}");
 			}

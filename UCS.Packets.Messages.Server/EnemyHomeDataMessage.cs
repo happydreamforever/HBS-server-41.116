@@ -1,3 +1,4 @@
+using UCS.Database;
 using System;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -28,7 +29,7 @@ internal class EnemyHomeDataMessage : Message
 		Device.PendingBattleIsNpc = false;
 		Device.Player.Avatar.CalculateAvatarExp();
 		Data.AddInt(0);
-		if (!File.Exists($"Saves/pp/{EnemyPlayerID}.json"))
+		if (!GameStateStore.Exists($"Saves/pp/{EnemyPlayerID}.json"))
 		{
 			Logger.WriteDebug($"EnemyHomeDataMessage: EnemyPlayerID {EnemyPlayerID} 不存在！");
 			EnemyPlayerID = 0L;

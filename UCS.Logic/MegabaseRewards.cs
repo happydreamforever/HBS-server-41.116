@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using Newtonsoft.Json.Linq;
+using UCS.Database;
 
 namespace UCS.Logic;
 
@@ -272,12 +273,12 @@ internal static class MegabaseRewards
         try
         {
             string path = Path.Combine("Gamefiles", levelFile);
-            if (!File.Exists(path))
+            if (!GameStateStore.Exists(path) && !File.Exists(path))
             {
                 Console.WriteLine($"[Megabase] uid {userId} battle ended, but level file {levelFile} is missing — cannot mirror the reward");
                 return;
             }
-            JObject json = JObject.Parse(File.ReadAllText(path));
+            JObject json = JObject.Parse(GameStateStore.ReadAssetOrState(path));
             int? level = json.Value<int?>("rewardsLevel");
             int? seed = json.Value<int?>("generation_seed");
             if (level == null || seed == null)

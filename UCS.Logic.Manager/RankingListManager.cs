@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using UCS.Database;
 using UCS.Logic.Clan;
 
 namespace UCS.Logic.Manager;
@@ -106,26 +108,22 @@ internal static class RankingListManager
 		return entries;
 	}
 
-	// Reads the ranking-relevant fields straight from the save files (a full
+	// Reads the ranking-relevant fields straight from Mongo player records (a full
 	// ClientAvatar load drags the whole home base along, which the ranking
-	// never needs). Alliance membership is reconciled against alliances.json
+	// never needs). Alliance membership is reconciled against the alliance store
 	// the same way LoadFromJSONHBSimple does, so kicked/renamed task forces
 	// show up correctly.
 	private static List<PlayerSnapshot> LoadSnapshots()
 	{
 		List<PlayerSnapshot> snapshots = new List<PlayerSnapshot>();
-		if (!Directory.Exists("Saves/pp"))
-		{
-			return snapshots;
-		}
-		foreach (string path in Directory.EnumerateFiles("Saves/pp", "*.json"))
+		foreach (string path in GameStateStore.EnumerateFiles("Saves/pp", "*.json"))
 		{
 			JObject save;
 			try
 			{
-				save = JObject.Parse(File.ReadAllText(path));
+				save = JObject.Parse(GameStateStore.ReadAllText(path));
 			}
-			catch (Exception)
+			catch (Exception ex) when (ex is JsonException || ex is FileNotFoundException)
 			{
 				continue;
 			}

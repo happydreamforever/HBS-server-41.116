@@ -9,3 +9,5 @@ Saves/
 .idea/
 packages/
 *.pdb
+__pycache__/
+*.py[cod]

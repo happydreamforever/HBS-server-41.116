@@ -1,5 +1,5 @@
-using System.IO;
 using UCS.Core;
+using UCS.Database;
 using UCS.Logic;
 
 namespace UCS.Logic.Manager;
@@ -52,7 +52,13 @@ internal static class VictoryPointManager
 			return;
 		}
 
-		File.WriteAllText($"Saves/pp/{avatar.UserID}.json", avatar.SaveTOJSONHBVer);
+		lock (ResourcesManager.GetPlayerLock(avatar.UserID))
+		{
+			if (avatar.homeBaseManager != null)
+				GameStateStore.WritePlayer(avatar.UserID, avatar.SaveTOJSONHBVer, avatar.homeBaseManager.jsonObject.ToString());
+			else
+				GameStateStore.SaveAvatar(avatar.UserID, avatar.SaveTOJSONHBVer);
+		}
 	}
 
 	internal static void ApplyDefenderScoreChange(long defenderId, int attackerScoreChange)

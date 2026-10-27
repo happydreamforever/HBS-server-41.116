@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
+using UCS.Database;
 using UCS.Helpers.List;
 using UCS.Logic;
 using UCS.Logic.Combat;
@@ -277,9 +278,9 @@ internal class HomeBattleReplayDataMessage : Message
         try
         {
             string path = $"Saves/pp/{targetId}.json";
-            if (File.Exists(path))
+            if (GameStateStore.Exists(path))
             {
-                JObject save = JObject.Parse(File.ReadAllText(path));
+                JObject save = JObject.Parse(GameStateStore.ReadAllText(path));
                 info["name"] = save.Value<string>("PlayerName")
                     ?? save.Value<string>("AvatarName")
                     ?? "Unknown";
@@ -302,9 +303,9 @@ internal class HomeBattleReplayDataMessage : Message
         try
         {
             string path = $"Saves/pp/{playerId}.json";
-            if (File.Exists(path))
+            if (GameStateStore.Exists(path))
             {
-                JObject save = JObject.Parse(File.ReadAllText(path));
+                JObject save = JObject.Parse(GameStateStore.ReadAllText(path));
                 JToken t = save["AllianceId"];
                 if (t != null && t.Type != JTokenType.Null) return t.Value<long>();
             }

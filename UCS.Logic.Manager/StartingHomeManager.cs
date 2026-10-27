@@ -1,3 +1,4 @@
+using UCS.Database;
 using System.IO;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
@@ -24,7 +25,7 @@ public class StartingHomeManager
 
 	private StartingHomeManager()
 	{
-		string json = File.ReadAllText("Gamefiles/starting_home.json");
+		string json = GameStateStore.ReadAssetOrState("Gamefiles/starting_home.json");
 		jsonObject = JObject.Parse(json);
 	}
 
@@ -95,7 +96,6 @@ public class StartingHomeManager
 		jsonObject["obstacles"] = jArray4;
 			jsonObject["hbLastSave"] = TimeManager.getLocalTimeStamp();
 			string contents = jsonObject.ToString();
-			File.WriteAllText("Gamefiles/starting_home.json", contents);
-			PlayerSaveMysqlMirror.SaveJsonFile("Gamefiles/starting_home.json", contents);
+			GameStateStore.WriteAllText("Gamefiles/starting_home.json", contents);
 		}
 	}

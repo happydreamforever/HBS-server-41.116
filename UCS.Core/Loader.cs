@@ -41,6 +41,7 @@ internal class Loader
 
 	public Loader()
 	{
+		GameStateStore.Initialize();
 		Logger = new Logger();
 		DirectoryChecker = new DirectoryChecker();
 		ActivityLogInitializer.InitializeAsync().GetAwaiter().GetResult();
@@ -58,10 +59,7 @@ internal class Loader
 		ResourcesManager = new ResourcesManager();
 		ObjectManager = new ObjectManager();
 		Events = new EventsHandler();
-		if (Constants.UseCacheServer)
-		{
-			Redis = new Redis();
-		}
+		// MongoDB is authoritative; the legacy Redis persistence path is disabled.
 		CommandFactory = new CommandFactory();
 		MessageFactory = new MessageFactory();
 		MemThread = new MemoryThread();

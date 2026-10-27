@@ -4,6 +4,7 @@ using System.IO;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
+using UCS.Database;
 using UCS.Files;
 using UCS.Files.CSV_Logic;
 using UCS.Helpers.List;
@@ -55,7 +56,7 @@ internal class NpcDataMessage : Message
 			return "level/generate/harbor_empty.json";
 		}
 		string normalized = levelPath.Replace("\\", "/").Trim();
-		if (File.Exists(Path.Combine("Gamefiles", normalized)))
+		if (LevelExists(Path.Combine("Gamefiles", normalized)))
 		{
 			return normalized;
 		}
@@ -63,13 +64,13 @@ internal class NpcDataMessage : Message
 		if (lower.StartsWith("layout/") && lower.EndsWith(".level"))
 		{
 			string fallbackFile = Path.GetFileNameWithoutExtension(normalized) + ".json";
-			if (File.Exists(Path.Combine("Gamefiles", fallbackFile)))
+			if (LevelExists(Path.Combine("Gamefiles", fallbackFile)))
 			{
 				Logger.WriteDebug($"[NpcData] layout level fallback -> {fallbackFile}");
 				return fallbackFile;
 			}
 			string levelRoot = Path.Combine("level", fallbackFile).Replace("\\", "/");
-			if (File.Exists(Path.Combine("Gamefiles", levelRoot)))
+			if (LevelExists(Path.Combine("Gamefiles", levelRoot)))
 			{
 				Logger.WriteDebug($"[NpcData] layout level fallback -> {levelRoot}");
 				return levelRoot;
@@ -94,19 +95,21 @@ internal class NpcDataMessage : Message
 		for (int stage = requestedStage; stage >= 1; stage--)
 		{
 			string candidate = $"stage{stage}.json";
-			if (File.Exists(Path.Combine("Gamefiles", "level/megabase", candidate)))
+			if (LevelExists(Path.Combine("Gamefiles", "level/megabase", candidate)))
 			{
 				return candidate;
 			}
 		}
-		return File.Exists(Path.Combine("Gamefiles", "level/megabase/dummy.json")) ? "dummy.json" : null;
+		return LevelExists(Path.Combine("Gamefiles", "level/megabase/dummy.json")) ? "dummy.json" : null;
 	}
+
+	private static bool LevelExists(string path) => GameStateStore.Exists(path) || File.Exists(path);
 
 	private static string ReadSafeLevel(string levelPath)
 	{
 		string safePath = ResolveSafeLevelPath(levelPath);
 		string fullPath = Path.Combine("Gamefiles", safePath);
-		return File.ReadAllText(fullPath);
+		return GameStateStore.ReadAssetOrState(fullPath);
 	}
 
 	public NpcDataMessage(Device client)
@@ -383,9 +386,9 @@ internal class NpcDataMessage : Message
 		if (Device.PendingOutpostLevelId != 0 && outpostOwner > 0)
 		{
 			string ownerSave = OutpostManager.GetSavePath(outpostOwner, Device.PendingOutpostLevelId);
-			if (File.Exists(ownerSave))
+			if (GameStateStore.Exists(ownerSave))
 			{
-				text2 = File.ReadAllText(ownerSave);
+				text2 = GameStateStore.ReadAllText(ownerSave);
 				Logger.WriteDebug($"[Outpost] Using owner {outpostOwner}'s defense layout for tile {Device.PendingOutpostLevelId}");
 			}
 		}
@@ -428,14 +431,9 @@ internal class NpcDataMessage : Message
 		}
 		if (AttackPlayerID != -1)
 		{
-			try
-			{
-				text2 = File.ReadAllText($"Saves/level/{AttackPlayerID}.json");
-			}
-			catch (FileNotFoundException)
-			{
-				text2 = File.ReadAllText("Saves/level/0.json");
-			}
+			// Missing or unavailable player state is an error, never an empty
+			// replacement island that an attacker could loot as the real base.
+			text2 = GameStateStore.ReadAllText($"Saves/level/{AttackPlayerID}.json");
 		}
 		if (SingleTypeBuildingGlobalID != 0)
 		{
@@ -495,7 +493,7 @@ internal class NpcDataMessage : Message
 		{
 			try
 			{
-				text2 = File.ReadAllText(LevelOverride);
+				text2 = GameStateStore.ReadAssetOrState(LevelOverride);
 			}
 			catch (FileNotFoundException)
 			{

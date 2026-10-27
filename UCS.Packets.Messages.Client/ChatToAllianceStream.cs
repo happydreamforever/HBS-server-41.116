@@ -1,4 +1,3 @@
-using System.IO;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
 using UCS.Core.Network;
@@ -24,6 +23,8 @@ internal class ChatToAllianceStream : Message
 
 	internal override void Process()
 	{
+		if (string.IsNullOrEmpty(ChatMessage))
+			return;
 		if (ChatMessage[0] == '/')
 		{
 			new HB_CheatMessage(Device)
@@ -38,11 +39,8 @@ internal class ChatToAllianceStream : Message
 		chatStreamEntry.SenderLevel = Device.Player.Avatar.AvatarLevel;
 		chatStreamEntry.SenderRole = Device.Player.Avatar.AllianceRole;
 		chatStreamEntry.ChatMessage = ChatMessage;
+		AllianceStreamMessage.UpdateStoredStream(stream =>
+			((JArray)stream["entries"]).Add(chatStreamEntry.SaveToJObject));
 		ResourcesManager.SendAllianceStreamEntryToAllianceMembers(Device.Player.Avatar.AllianceId, chatStreamEntry);
-		JObject jObject = JObject.Parse(File.ReadAllText("Config/alliance_stream.json"));
-		((JArray)jObject["entries"]).Add(chatStreamEntry.SaveToJObject);
-		string contents = jObject.ToString();
-		File.WriteAllText("Config/alliance_stream.json", contents);
-		PlayerSaveMysqlMirror.SaveJsonFile("Config/alliance_stream.json", contents);
 	}
 }

@@ -1,8 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
+using UCS.Database;
 using UCS.Files.CSV_Logic;
 using UCS.Logic.DataSlots;
 
@@ -297,23 +297,11 @@ internal static class LoadoutStore
 		}
 	}
 
-	// The profile file is the one LogPlayerOut writes; keep the copy in Saves/pp (and its
-	// mirror) current as soon as the boat lists change, not only at logout.
+	// Persist the avatar component of the same MongoDB player record used at
+	// logout as soon as the boat lists change; keep its paired home intact.
 	private static void PersistAvatar(ClientAvatar avatar)
 	{
-		try
-		{
-			string path = string.IsNullOrEmpty(avatar.PPFilePath)
-				? $"Saves/pp/{avatar.UserID}.json"
-				: avatar.PPFilePath;
-			string json = avatar.SaveTOJSONHBVer;
-			File.WriteAllText(path, json);
-			PlayerSaveMysqlMirror.SaveJsonFile(path, json);
-		}
-		catch (Exception ex)
-		{
-			Logger.WriteWarning($"[Preset] could not persist the avatar profile: {ex.Message}");
-		}
+		GameStateStore.SaveAvatar(avatar.UserID, avatar.SaveTOJSONHBVer);
 	}
 
 	private static int TroopHousingSpace(int troopGlobalId)

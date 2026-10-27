@@ -5,6 +5,7 @@ using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
+using UCS.Database;
 using UCS.Files;
 using UCS.Files.CSV_Logic;
 using UCS.Helpers.List;
@@ -66,12 +67,6 @@ public static class CoopManager
 	private static readonly object _lock = new object();
 	private static Dictionary<long, CoopMission> _activeMissions; // allianceId -> active mission
 
-	static CoopManager()
-	{
-		LoadConfigurations();
-		LoadActiveMissions();
-	}
-
 	public static List<CoopMissionConfiguration> GetConfigurations()
 	{
 		lock (_lock)
@@ -91,19 +86,14 @@ public static class CoopManager
 
 	private static void LoadConfigurations()
 	{
-		// Load from missions_data.json if available, otherwise use hardcoded defaults
-		if (File.Exists(MissionDataPath))
+		// Only an absent MongoDB document permits default creation. Read failures
+		// must reach the caller rather than replacing the authoritative state.
+		if (GameStateStore.TryReadAllText(MissionDataPath, out string json))
 		{
-			try
-			{
-				_configurations = JsonConvert.DeserializeObject<List<CoopMissionConfiguration>>(File.ReadAllText(MissionDataPath));
-				Logger.Write($"[Coop] Loaded {_configurations.Count} mission configurations from {MissionDataPath}");
-				return;
-			}
-			catch (Exception ex)
-			{
-				Logger.Write($"[Coop] Failed to load {MissionDataPath}: {ex.Message}");
-			}
+			_configurations = JsonConvert.DeserializeObject<List<CoopMissionConfiguration>>(json)
+				?? throw new JsonSerializationException("Mission configurations must contain an array.");
+			Logger.Write($"[Coop] Loaded {_configurations.Count} mission configurations from MongoDB {MissionDataPath}");
+			return;
 		}
 
 		// Hardcoded defaults: 5 operations with varying difficulty
@@ -124,61 +114,49 @@ public static class CoopManager
 	{
 		try
 		{
-			string dir = Path.GetDirectoryName(Path.GetFullPath(MissionDataPath));
-			if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-				Directory.CreateDirectory(dir);
-			File.WriteAllText(MissionDataPath, JsonConvert.SerializeObject(_configurations, Formatting.Indented));
+			GameStateStore.WriteAllText(MissionDataPath, JsonConvert.SerializeObject(_configurations, Formatting.None));
 		}
-		catch (Exception ex)
+		catch
 		{
-			Logger.Write($"[Coop] Failed to save mission configurations: {ex.Message}");
+			_configurations = null;
+			throw;
 		}
 	}
 
 	private static void LoadActiveMissions()
 	{
-		_activeMissions = new Dictionary<long, CoopMission>();
-		if (File.Exists(ActiveMissionsPath))
+		var missions = new Dictionary<long, CoopMission>();
+		if (GameStateStore.TryReadAllText(ActiveMissionsPath, out string json))
 		{
-			try
+			var loaded = JsonConvert.DeserializeObject<Dictionary<string, CoopMission>>(json)
+				?? throw new JsonSerializationException("Active missions must contain an object.");
+			foreach (var kv in loaded)
 			{
-				var loaded = JsonConvert.DeserializeObject<Dictionary<string, CoopMission>>(File.ReadAllText(ActiveMissionsPath));
-				if (loaded != null)
+				if (long.TryParse(kv.Key, out long allianceId))
 				{
-					foreach (var kv in loaded)
-					{
-						if (long.TryParse(kv.Key, out long allianceId))
-						{
-							_activeMissions[allianceId] = kv.Value;
-						}
-					}
+					missions[allianceId] = kv.Value;
 				}
-				Logger.Write($"[Coop] Loaded {_activeMissions.Count} active missions");
 			}
-			catch (Exception ex)
-			{
-				Logger.Write($"[Coop] Failed to load active missions: {ex.Message}");
-			}
+			Logger.Write($"[Coop] Loaded {missions.Count} active missions from MongoDB");
 		}
+		_activeMissions = missions;
 	}
 
 	private static void SaveActiveMissions()
 	{
+		var dict = new Dictionary<string, CoopMission>();
+		foreach (var kv in _activeMissions)
+		{
+			dict[kv.Key.ToString()] = kv.Value;
+		}
 		try
 		{
-			var dict = new Dictionary<string, CoopMission>();
-			foreach (var kv in _activeMissions)
-			{
-				dict[kv.Key.ToString()] = kv.Value;
-			}
-			string dir = Path.GetDirectoryName(Path.GetFullPath(ActiveMissionsPath));
-			if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-				Directory.CreateDirectory(dir);
-			File.WriteAllText(ActiveMissionsPath, JsonConvert.SerializeObject(dict, Formatting.Indented));
+			GameStateStore.WriteAllText(ActiveMissionsPath, JsonConvert.SerializeObject(dict, Formatting.None));
 		}
-		catch (Exception ex)
+		catch
 		{
-			Logger.Write($"[Coop] Failed to save active missions: {ex.Message}");
+			_activeMissions = null;
+			throw;
 		}
 	}
 
@@ -186,6 +164,7 @@ public static class CoopManager
 	{
 		lock (_lock)
 		{
+			if (_activeMissions == null) LoadActiveMissions();
 			_activeMissions.TryGetValue(allianceId, out CoopMission mission);
 			return mission;
 		}
@@ -195,6 +174,7 @@ public static class CoopManager
 	{
 		lock (_lock)
 		{
+			if (_activeMissions == null) LoadActiveMissions();
 			// Check if alliance already has an active mission
 			if (_activeMissions.TryGetValue(allianceId, out CoopMission existing))
 			{

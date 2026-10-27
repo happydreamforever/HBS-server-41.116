@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
@@ -167,15 +166,6 @@ internal static class DeepseaMissionManager
 		{
 			return;
 		}
-		string path = string.IsNullOrEmpty(player.Avatar.PPFilePath)
-			? $"Saves/pp/{player.Avatar.UserID}.json"
-			: player.Avatar.PPFilePath;
-		string directory = Path.GetDirectoryName(path);
-		if (!string.IsNullOrEmpty(directory))
-		{
-			Directory.CreateDirectory(directory);
-		}
-		File.WriteAllText(path, player.Avatar.SaveTOJSONHBVer);
 		PlayerSaveMysqlMirror.Save(player);
 	}
 

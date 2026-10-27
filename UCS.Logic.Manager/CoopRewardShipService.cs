@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
+using UCS.Database;
 using UCS.Logic;
 using UCS.Logic.Enums;
 using UCS.Packets;
@@ -179,7 +179,7 @@ internal static class CoopRewardShipService
 				RebuildSessionIndex(device, homeBefore);
 				failureReason = "persistence_failed";
 				Logger.WriteError($"Coop reward collection failed for player {playerId}: {ex.Message}");
-				return CoopRewardCollectionStatus.Rejected;
+				throw;
 			}
 
 			Logger.Write(
@@ -391,39 +391,10 @@ internal static class CoopRewardShipService
 
 	private static void PersistCurrentState(Level level)
 	{
-		string avatarPath = $"Saves/pp/{level.Avatar.UserID}.json";
-		string homePath = level.homeBaseManager.HomeBaseFilePath;
-		WriteAtomically(avatarPath, level.Avatar.SaveTOJSONHBVer);
-		WriteAtomically(homePath, level.homeBaseManager.jsonObject.ToString(Formatting.None));
-		PlayerSaveMysqlMirror.Save(level);
-	}
-
-	private static void WriteAtomically(string path, string contents)
-	{
-		string directory = Path.GetDirectoryName(path);
-		if (!string.IsNullOrEmpty(directory))
-		{
-			Directory.CreateDirectory(directory);
-		}
-		string temporaryPath = path + ".coop-reward-" + Guid.NewGuid().ToString("N") + ".tmp";
-		try
-		{
-			File.WriteAllText(temporaryPath, contents);
-			// File.Move(string, string, bool) is .NET Core only; net48 needs the
-			// two-step replace.
-			if (File.Exists(path))
-			{
-				File.Delete(path);
-			}
-			File.Move(temporaryPath, path);
-		}
-		finally
-		{
-			if (File.Exists(temporaryPath))
-			{
-				File.Delete(temporaryPath);
-			}
-		}
+		// Credit and ship removal commit together, so a failed save cannot
+		// leave a collectible ship paired with an already-credited avatar.
+		GameStateStore.WritePlayer(level.Avatar.UserID, level.Avatar.SaveTOJSONHBVer,
+			level.homeBaseManager.jsonObject.ToString(Formatting.None));
 	}
 
 	private sealed class ResourceShipSessionIndex

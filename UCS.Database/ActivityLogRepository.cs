@@ -4,8 +4,6 @@ using System.Threading.Tasks;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using UCS.Core;
-using UCS.Helpers;
-using UCS.Database;
 
 namespace UCS.Database
 {
@@ -15,161 +13,102 @@ namespace UCS.Database
 
         public ActivityLogRepository()
         {
-            _activityLogs = Mongo.ActivityLogs;
+            _activityLogs = Mongo.ActivityLogs.WithWriteConcern(WriteConcern.WMajority);
+        }
+
+        public async Task<long> GetMaximumIdAsync()
+        {
+            // Uses MongoDB's _id index and returns one projection instead of
+            // materializing the full event collection during startup.
+            var filter = Builders<BsonDocument>.Filter.Type("_id", BsonType.Int32)
+                | Builders<BsonDocument>.Filter.Type("_id", BsonType.Int64);
+            var document = await _activityLogs.Find(filter)
+                .Sort(Builders<BsonDocument>.Sort.Descending("_id"))
+                .Project(Builders<BsonDocument>.Projection.Include("_id"))
+                .Limit(1).FirstOrDefaultAsync().ConfigureAwait(false);
+            return document == null ? 0 : Math.Max(0, document["_id"].ToInt64());
+        }
+
+        private static BsonDocument ToDocument(AuthMongoRepository.ActivityLogEntry entry)
+        {
+            if (entry == null) throw new ArgumentNullException(nameof(entry));
+            if (entry.Id <= 0 || entry.AvatarId <= 0)
+                throw new ArgumentException("Activity and avatar IDs must be positive.", nameof(entry));
+            if (entry.EntryData == null) throw new ArgumentException("Activity data is required.", nameof(entry));
+            return new BsonDocument
+            {
+                { "_id", entry.Id }, { "AvatarId", entry.AvatarId }, { "StreamType", entry.StreamType },
+                { "EntryData", entry.EntryData }, { "Timestamp", entry.Timestamp },
+                { "SequenceId", entry.SequenceId.HasValue ? (BsonValue)new BsonInt64(entry.SequenceId.Value) : BsonNull.Value },
+                { "IsImportant", entry.IsImportant }, { "CreatedAt", DateTime.UtcNow }
+            };
         }
 
         public async Task StoreActivityAsync(AuthMongoRepository.ActivityLogEntry entry)
         {
-            try
-            {
-                var document = new BsonDocument
-                {
-                    { "_id", entry.Id },
-                    { "AvatarId", entry.AvatarId },
-                    { "StreamType", entry.StreamType },
-                    { "EntryData", entry.EntryData },
-                    { "Timestamp", entry.Timestamp },
-                    { "SequenceId", entry.SequenceId ?? 0 },
-                    { "IsImportant", entry.IsImportant },
-                    { "CreatedAt", DateTime.UtcNow }
-                };
-
-                await _activityLogs.ReplaceOneAsync(
-                    Builders<BsonDocument>.Filter.Eq("_id", entry.Id),
-                    document,
-                    new ReplaceOptions { IsUpsert = true }
-                );
-
-                await Task.Run(() => Logger.Say($"Activity log stored for AvatarID {entry.AvatarId}, Type {entry.StreamType}"));
-            }
-            catch (Exception ex)
-            {
-                Logger.WriteError($"ActivityLogRepository.StoreActivity failed for AvatarID {entry.AvatarId}: {ex.Message}");
-            }
+            // Never upsert: a duplicate ID must fail instead of replacing another
+            // avatar's event. The manager allocates IDs from the shared counter.
+            await _activityLogs.InsertOneAsync(ToDocument(entry)).ConfigureAwait(false);
         }
 
         public async Task StoreMultipleAsync(IEnumerable<AuthMongoRepository.ActivityLogEntry> entries)
         {
-            try
-            {
-                var documents = new List<BsonDocument>();
-                foreach (var entry in entries)
-                {
-                    var document = new BsonDocument
-                    {
-                        { "_id", entry.Id },
-                        { "AvatarId", entry.AvatarId },
-                        { "StreamType", entry.StreamType },
-                        { "EntryData", entry.EntryData },
-                        { "Timestamp", entry.Timestamp },
-                        { "SequenceId", entry.SequenceId ?? 0 },
-                        { "IsImportant", entry.IsImportant },
-                        { "CreatedAt", DateTime.UtcNow }
-                    };
-                    documents.Add(document);
-                }
+            if (entries == null) throw new ArgumentNullException(nameof(entries));
+            var documents = new List<BsonDocument>();
+            foreach (var entry in entries) documents.Add(ToDocument(entry));
+            if (documents.Count > 0)
+                await _activityLogs.InsertManyAsync(documents, new InsertManyOptions { IsOrdered = false })
+                    .ConfigureAwait(false);
+            // A partial batch failure propagates; no event is replaced and the
+            // failed operation is never reported as success.
+        }
 
-                if (documents.Count > 0)
-                {
-                    await _activityLogs.InsertManyAsync(documents, new InsertManyOptions { IsOrdered = false });
-                    await Task.Run(() => Logger.Say($"Batch stored {documents.Count} activity logs"));
-                }
-            }
-            catch (Exception ex)
-            {
-                Logger.WriteError($"ActivityLogRepository.StoreMultiple failed: {ex.Message}");
-            }
+        private static AuthMongoRepository.ActivityLogEntry FromDocument(BsonDocument document)
+        {
+            long? sequence = document.TryGetValue("SequenceId", out var value) && !value.IsBsonNull
+                ? value.ToInt64() : (long?)null;
+            return new AuthMongoRepository.ActivityLogEntry(
+                document["_id"].ToInt64(), document["AvatarId"].ToInt64(), document["StreamType"].ToInt64(),
+                document["EntryData"].AsString, document["Timestamp"].ToUniversalTime(), sequence,
+                document.GetValue("IsImportant", false).AsBoolean);
         }
 
         public List<AuthMongoRepository.ActivityLogEntry> GetRecentActivity(long avatarId, int count = 50)
         {
-            try
+            if (count < 0) throw new ArgumentOutOfRangeException(nameof(count));
+            var entries = new List<AuthMongoRepository.ActivityLogEntry>();
+            if (count == 0) return entries; // Mongo Limit(0) means unlimited.
+            var filter = Builders<BsonDocument>.Filter.Eq("AvatarId", avatarId);
+            using (var cursor = _activityLogs.Find(filter)
+                .Sort(Builders<BsonDocument>.Sort.Descending("Timestamp").Descending("_id"))
+                .Limit(count).ToCursor())
             {
-                var filter = Builders<BsonDocument>.Filter.Eq("AvatarId", avatarId);
-                var sort = Builders<BsonDocument>.Sort.Descending("Timestamp");
-                var limit = Builders<BsonDocument>.Filter.Lt("_id", long.MaxValue) as FilterDefinition<BsonDocument>;
-
-                var cursor = _activityLogs.Find(filter)
-                    .Sort(sort)
-                    .Limit(count)
-                    .ToCursor();
-
-                var entries = new List<AuthMongoRepository.ActivityLogEntry>();
                 while (cursor.MoveNext())
-                {
-                    var batch = cursor.Current;
-                    foreach (var doc in batch)
-                    {
-                        var entry = new AuthMongoRepository.ActivityLogEntry(
-                            doc["_id"].AsInt64,
-                            doc["AvatarId"].AsInt64,
-                            doc["StreamType"].AsInt64,
-                            doc["EntryData"].AsString,
-                            doc["Timestamp"].ToUniversalTime(),
-                            doc.Contains("SequenceId") ? doc["SequenceId"].AsInt64 : (long?)null,
-                            doc["IsImportant"].AsBoolean
-                        );
-                        entries.Add(entry);
-                    }
-                }
-
-                return entries;
+                    foreach (var document in cursor.Current) entries.Add(FromDocument(document));
             }
-            catch (Exception ex)
-            {
-                Logger.WriteError($"ActivityLogRepository.GetRecentActivity failed for AvatarID {avatarId}: {ex.Message}");
-                return new List<AuthMongoRepository.ActivityLogEntry>();
-            }
+            // A read error propagates; an unavailable database is not an empty log.
+            return entries;
         }
 
+        // Explicit administration API only; startup uses GetMaximumIdAsync.
         public List<AuthMongoRepository.ActivityLogEntry> GetAllActivity()
         {
-            try
+            var entries = new List<AuthMongoRepository.ActivityLogEntry>();
+            using (var cursor = _activityLogs.Find(FilterDefinition<BsonDocument>.Empty).ToCursor())
             {
-                var cursor = _activityLogs.Find(_ => true).ToCursor();
-                var entries = new List<AuthMongoRepository.ActivityLogEntry>();
-
                 while (cursor.MoveNext())
-                {
-                    var batch = cursor.Current;
-                    foreach (var doc in batch)
-                    {
-                        var entry = new AuthMongoRepository.ActivityLogEntry(
-                            doc["_id"].AsInt64,
-                            doc["AvatarId"].AsInt64,
-                            doc["StreamType"].AsInt64,
-                            doc["EntryData"].AsString,
-                            doc["Timestamp"].ToUniversalTime(),
-                            doc.Contains("SequenceId") ? doc["SequenceId"].AsInt64 : (long?)null,
-                            doc["IsImportant"].AsBoolean
-                        );
-                        entries.Add(entry);
-                    }
-                }
-
-                return entries;
+                    foreach (var document in cursor.Current) entries.Add(FromDocument(document));
             }
-            catch (Exception ex)
-            {
-                Logger.WriteError($"ActivityLogRepository.GetAllActivity failed: {ex.Message}");
-                return new List<AuthMongoRepository.ActivityLogEntry>();
-            }
+            return entries;
         }
 
         public async Task ClearOldActivityAsync(int daysToKeep)
         {
-            try
-            {
-                var cutoffDate = DateTime.UtcNow.AddDays(-daysToKeep);
-                var filter = Builders<BsonDocument>.Filter.Lt("Timestamp", cutoffDate);
-
-                var result = await _activityLogs.DeleteManyAsync(filter);
-                await Task.Run(() => Logger.Say($"Cleaned up {result.DeletedCount} old activity logs"));
-            }
-            catch (Exception ex)
-            {
-                Logger.WriteError($"ActivityLogRepository.ClearOldActivity failed: {ex.Message}");
-            }
+            if (daysToKeep < 0) throw new ArgumentOutOfRangeException(nameof(daysToKeep));
+            var cutoffDate = DateTime.UtcNow.AddDays(-daysToKeep);
+            var result = await _activityLogs.DeleteManyAsync(Builders<BsonDocument>.Filter.Lt("Timestamp", cutoffDate))
+                .ConfigureAwait(false);
+            Logger.Say($"Cleaned up {result.DeletedCount} old activity logs");
         }
     }
 }

@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
 using UCS.Helpers.List;
@@ -143,7 +142,7 @@ internal class OwnHomeDataMessage : Message
 
 		if (homeChanged)
 		{
-			Device.Player.homeBaseManager.SaveHomeBase();
+			PlayerSaveMysqlMirror.Save(Device.Player);
 		}
 	}
 
@@ -295,11 +294,6 @@ internal class OwnHomeDataMessage : Message
 			}
 		}
 
-		if (homeChanged)
-		{
-			Device.Player.homeBaseManager.SaveHomeBase();
-		}
-
 		bool avatarChanged = false;
 		if (Device.Player.Avatar.AvatarLevel < MinimumHammermanCommanderLevel)
 		{
@@ -314,7 +308,7 @@ internal class OwnHomeDataMessage : Message
 
 		if (homeChanged || avatarChanged)
 		{
-			File.WriteAllText(Device.Player.Avatar.PPFilePath, Device.Player.Avatar.SaveTOJSONHBVer);
+			PlayerSaveMysqlMirror.Save(Device.Player);
 			Logger.WriteDebug("Hammerman Strikes Back: persisted HQ 15, commander level 37, Weapon Lab level 1, and player map for player 100026.");
 		}
 	}

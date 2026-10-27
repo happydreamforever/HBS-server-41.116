@@ -1,3 +1,4 @@
+using UCS.Database;
 using System.IO;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
@@ -60,7 +61,7 @@ internal class VisitedHomeDataMessage : Message
 		// visiting player's own home instead of crashing the client on a
 		// null home for player 0. This unblocks testing while the real
 		// EncodeFullEntry fix is in progress.
-		if (PlayerID == 0L || !File.Exists($"Saves/pp/{PlayerID}.json"))
+		if (PlayerID == 0L || !GameStateStore.Exists($"Saves/pp/{PlayerID}.json"))
 		{
 			Logger.WriteDebug($"VistedHomeDataMessage: PlayerID {PlayerID} missing, falling back to visitor's own home ({Device.Player.Avatar.UserID})");
 			PlayerID = Device.Player.Avatar.UserID;

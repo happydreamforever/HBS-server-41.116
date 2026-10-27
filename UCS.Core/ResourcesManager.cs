@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
@@ -20,6 +19,9 @@ internal class ResourcesManager : IDisposable
 	internal static ConcurrentDictionary<IntPtr, Device> m_vClients = new ConcurrentDictionary<IntPtr, Device>();
 
 	internal static ConcurrentDictionary<long, Level> m_vInMemoryLevels = new ConcurrentDictionary<long, Level>();
+
+	// A disconnected player's only dirty copy must survive a MongoDB outage.
+	internal static readonly ConcurrentDictionary<long, Level> PendingPlayerSaves = new ConcurrentDictionary<long, Level>();
 
 	internal static ConcurrentDictionary<long, object> m_vPlayerLocks = new ConcurrentDictionary<long, object>();
 
@@ -101,8 +103,9 @@ internal class ResourcesManager : IDisposable
 				LogPlayerOut(value.Player);
 			}
 		}
-		catch (Exception)
+		catch (Exception ex)
 		{
+			Logger.WriteError("[MongoDB] client cleanup failed; unsaved state retained: " + ex.Message);
 		}
 	}
 
@@ -146,7 +149,24 @@ internal class ResourcesManager : IDisposable
 
 	public static Level GetPlayer(long id, string token)
 	{
-		return new Level(id, token);
+		lock (GetPlayerLock(id))
+		{
+			if (PendingPlayerSaves.TryGetValue(id, out Level pending))
+			{
+				// Refuse a stale reload if the last disconnect could not commit.
+				PlayerSaveMysqlMirror.Save(pending);
+				PendingPlayerSaves.TryRemove(id, out _);
+			}
+			Level online = FindOnlinePlayer(id);
+			if (online != null)
+			{
+				// A replacement login must not load an older autosave and erase
+				// the superseded socket's still-uncommitted actions.
+				online.homeBaseManager.ProcessHomeBase();
+				PlayerSaveMysqlMirror.Save(online);
+			}
+			return new Level(id, token);
+		}
 	}
 
 	public static void DisconnectClient(Device _Client)
@@ -246,6 +266,7 @@ internal class ResourcesManager : IDisposable
 
 	public static void LogPlayerOut(Level level)
 	{
+		if (level?.Avatar == null) return;
 		// Every logout path funnels here (socket drop, kick, shutdown): an
 		// attacker dying mid-coop-battle must not leave a zombie spectate
 		// session, and a spectator leaving must free their slot.
@@ -258,24 +279,50 @@ internal class ResourcesManager : IDisposable
 		}
 		lock (GetPlayerLock(level.Avatar.UserID))
 		{
-			if (!level.Avatar.AccountBanned)
+			long playerId = level.Avatar.UserID;
+			if (m_vInMemoryLevels.TryGetValue(playerId, out Level current) && current != level)
+				return; // A superseded socket cannot overwrite the replacement session.
+			PendingPlayerSaves[playerId] = level;
+			try
 			{
-				File.WriteAllText($"Saves/pp/{level.Avatar.UserID}.json", level.Avatar.SaveTOJSONHBVer);
-				level.homeBaseManager.ProcessAndSave();
+				level.homeBaseManager.ProcessHomeBase();
 				PlayerSaveMysqlMirror.Save(level);
+				PendingPlayerSaves.TryRemove(playerId, out _);
 				Logger.Write($"玩家 {level.Avatar.UserID} 退出了游戏。");
 			}
-			else
+			catch (Exception ex)
 			{
-				Logger.Write($"玩家 {level.Avatar.UserID} 退出了游戏，该玩家被封禁，不会保存存档。");
+				Logger.WriteError($"[MongoDB] logout save failed for player {playerId}; dirty state retained for retry: {ex.Message}");
 			}
 			lock (OnlinePlayersLock)
 			{
 				m_vOnlinePlayers.Remove(level);
 			}
 			m_vInMemoryLevels.TryRemove(level.Avatar.UserID);
-			m_vClients.TryRemove(level.Client.SocketHandle);
+			if (level.Client != null) m_vClients.TryRemove(level.Client.SocketHandle);
 			Program.TitleD();
+		}
+	}
+
+	internal static void RetryPendingPlayerSaves()
+	{
+		foreach (KeyValuePair<long, Level> entry in PendingPlayerSaves.ToArray())
+		{
+			lock (GetPlayerLock(entry.Key))
+			{
+				if (!PendingPlayerSaves.TryGetValue(entry.Key, out Level pending) || pending != entry.Value)
+					continue;
+				try
+				{
+					PlayerSaveMysqlMirror.Save(pending);
+					PendingPlayerSaves.TryRemove(entry.Key, out _);
+					Logger.Write($"[MongoDB] recovered pending logout save for player {entry.Key}.");
+				}
+				catch (Exception ex)
+				{
+					Logger.WriteError($"[MongoDB] retry failed for player {entry.Key}; dirty state retained: {ex.Message}");
+				}
+			}
 		}
 	}
 

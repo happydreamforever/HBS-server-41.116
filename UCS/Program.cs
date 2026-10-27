@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using UCS.Core;
 using UCS.Core.Settings;
+using UCS.Database;
 using UCS.Helpers;
 
 namespace UCS;
@@ -18,7 +19,47 @@ internal class Program
 
 	public static string Version = string.Empty;
 
-	internal static void Main()
+	internal static int Main(string[] args)
+	{
+		try
+		{
+			ConfigurationManager.Initialize();
+			GameStateStore.Initialize();
+			if (args.Length > 0)
+			{
+				if (args[0] == "--import-json-to-mongo" && args.Length == 2)
+				{
+					var report = LegacyJsonMigration.Import(args[1]);
+					Console.WriteLine(report.ToJson());
+					return report.Errors.Count == 0 ? 0 : 1;
+				}
+				if (args[0] == "--import-users-to-mongo" && args.Length == 2)
+				{
+					var users = Newtonsoft.Json.Linq.JArray.Parse(System.IO.File.ReadAllText(args[1]));
+					int imported = new AuthRepository(string.Empty).ImportCredentialsJson(users);
+					Console.WriteLine("MongoDB credential records processed: " + imported);
+					return 0;
+				}
+				if (args[0] == "--import-legacy-mongo" && args.Length == 1)
+				{
+					var report = LegacyJsonMigration.ImportMongoMirrors();
+					Console.WriteLine(report.ToJson());
+					return report.Errors.Count == 0 ? 0 : 1;
+				}
+				Console.Error.WriteLine("Usage: HBS [--import-json-to-mongo <legacy-root> | --import-users-to-mongo <users-export.json> | --import-legacy-mongo]");
+				return 2;
+			}
+			Run();
+			return 0;
+		}
+		catch (Exception error)
+		{
+			Console.Error.WriteLine("Server startup/persistence initialization failed: " + error);
+			return 1;
+		}
+	}
+
+	private static void Run()
 	{
 		IntPtr Handle = IntPtr.Zero;
 		if (Environment.OSVersion.Platform == PlatformID.Win32NT)
@@ -26,7 +67,6 @@ internal class Program
 			Handle = GetConsoleWindow();
 			SetWindowLong(Handle, -20, (int)GetWindowLong(Handle, -20) ^ 0x80000);
 		}
-		ConfigurationManager.Initialize();
 		if (Utils.ParseConfigBoolean("Animation") && Environment.OSVersion.Platform == PlatformID.Win32NT)
 		{
 			new Thread((ThreadStart)delegate

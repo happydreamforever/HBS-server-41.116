@@ -1,4 +1,4 @@
-using System.IO;
+using UCS.Database;
 using UCS.Core;
 using UCS.Core.Network;
 using UCS.Helpers.Binary;
@@ -40,14 +40,14 @@ internal class VisitOutpostMessage : Message
 		}
 
 		string savePath = OutpostManager.GetSavePath(playerId, levelId);
-		if (!File.Exists(savePath))
+		if (!GameStateStore.Exists(savePath))
 		{
 			Logger.Write($"[Outpost] VisitOutpost: save missing {savePath}");
 			new GoToOutpostFailedMessage(Device).Send();
 			return;
 		}
 
-		string json = File.ReadAllText(savePath);
+		string json = GameStateStore.ReadAllText(savePath);
 		Logger.Write($"[Outpost] VisitOutpost player={playerId} → tile {levelId} ({OutpostManager.GetNpcName(levelId)})");
 		new OwnOutpostDataMessage(Device) { OutpostJson = json }.Send();
 	}

@@ -4,9 +4,8 @@ using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
-using System.Threading;
 using System.Threading.Tasks;
-using MySql.Data.MySqlClient;
+using UCS.Database;
 
 namespace UCS.Core.Network
 {
@@ -16,7 +15,7 @@ namespace UCS.Core.Network
         private bool _running;
         private readonly int _port;
         private readonly ConcurrentDictionary<string, TcpClient> _clients = new ConcurrentDictionary<string, TcpClient>();
-        private static readonly string _connectionString = "server=localhost;port=3306;user id=root;CharSet=utf8mb4;database=ubsdb";
+        private readonly AdminChatRepository _repository = new AdminChatRepository();
 
         public AdminChatNotifier(int port = 9878)
         {
@@ -25,6 +24,7 @@ namespace UCS.Core.Network
 
         public void Start()
         {
+            _repository.Initialize();
             _running = true;
             _listener = new TcpListener(IPAddress.Any, _port);
             _listener.Start();
@@ -109,17 +109,7 @@ namespace UCS.Core.Network
         {
             try
             {
-                using (var conn = new MySqlConnection(_connectionString))
-                {
-                    conn.Open();
-                    var cmd = new MySqlCommand(
-                        "INSERT INTO admin_chat_messages (player_id, player_name, message) VALUES (@pid, @pname, @msg)",
-                        conn);
-                    cmd.Parameters.AddWithValue("@pid", playerId);
-                    cmd.Parameters.AddWithValue("@pname", playerName);
-                    cmd.Parameters.AddWithValue("@msg", message);
-                    cmd.ExecuteNonQuery();
-                }
+                _repository.Store(playerId, playerName, message);
 
                 string broadcast = "NEW_MESSAGE:" + playerName + ": " + message;
                 byte[] data = Encoding.UTF8.GetBytes(broadcast);
@@ -138,6 +128,7 @@ namespace UCS.Core.Network
             catch (Exception ex)
             {
                 Logger.Write("AdminChatNotifier save error: " + ex.Message);
+                throw;
             }
         }
 
@@ -145,41 +136,22 @@ namespace UCS.Core.Network
         {
             try
             {
-                using (var conn = new MySqlConnection(_connectionString))
+                // Fetch the bounded history before writing any success marker.
+                // A database failure reaches HandleClient and closes this request.
+                foreach (var message in _repository.GetRecent())
                 {
-                    conn.Open();
-                    var cmd = new MySqlCommand(
-                        "SELECT player_name, message, created_at FROM admin_chat_messages ORDER BY id DESC LIMIT 50",
-                        conn);
-                    using (var reader = cmd.ExecuteReader())
-                    {
-                        var messages = new System.Collections.Generic.List<string>();
-                        while (reader.Read())
-                        {
-                            string name = reader.GetString(0);
-                            string msg = reader.GetString(1);
-                            string time = reader.GetDateTime(2).ToString("HH:mm:ss");
-                            messages.Add(time + " [" + name + "]: " + msg);
-                        }
-
-                        if (messages.Count > 0)
-                        {
-                            messages.Reverse();
-                            foreach (var m in messages)
-                            {
-                                string line = "MSG:" + m + "\n";
-                                byte[] data = Encoding.UTF8.GetBytes(line);
-                                stream.Write(data, 0, data.Length);
-                            }
-                        }
-                        byte[] endData = Encoding.UTF8.GetBytes("END\n");
-                        stream.Write(endData, 0, endData.Length);
-                    }
+                    string time = message.CreatedAtUtc.ToLocalTime().ToString("HH:mm:ss");
+                    string line = "MSG:" + time + " [" + message.PlayerName + "]: " + message.Message + "\n";
+                    byte[] data = Encoding.UTF8.GetBytes(line);
+                    stream.Write(data, 0, data.Length);
                 }
+                byte[] endData = Encoding.UTF8.GetBytes("END\n");
+                stream.Write(endData, 0, endData.Length);
             }
             catch (Exception ex)
             {
                 Logger.Write("AdminChatNotifier send messages error: " + ex.Message);
+                throw;
             }
         }
 

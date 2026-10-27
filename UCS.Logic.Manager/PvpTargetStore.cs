@@ -1,14 +1,15 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using Newtonsoft.Json.Linq;
+using Newtonsoft.Json;
+using UCS.Database;
 using UCS.Core;
 
 namespace UCS.Logic.Manager;
 
 // Per-player PvP placements on the archipelago: every tile whose regions.csv
 // node this server re-encodes as a live enemy player base, and the real saved
-// avatar that owns it. Persisted in Saves/pvp_targets.json
+// avatar that owns it. Persisted in MongoDB under Saves/pvp_targets.json
 //   {"players":{"<uid>":{"tile":512,"tiles":{"512":{"opponent":100003,"destroyed":false},
 //                                               "4352":{"opponent":100005,"destroyed":false}}}}}
 // because the login blob rebuilds the whole map from regions.csv on every login —
@@ -119,21 +120,23 @@ internal static class PvpTargetStore
 		{
 			return _store;
 		}
-		if (File.Exists(Path))
-		{
-			_store = JObject.Parse(File.ReadAllText(Path));
-		}
-		else
-		{
-			_store = new JObject { ["players"] = new JObject() };
-		}
+		_store = GameStateStore.TryReadAllText(Path, out string json)
+			? JObject.Parse(json)
+			: new JObject { ["players"] = new JObject() };
 		return _store;
 	}
 
 	private static void Save()
 	{
-		Directory.CreateDirectory("Saves");
-		File.WriteAllText(Path, _store.ToString());
+		try
+		{
+			GameStateStore.WriteAllText(Path, _store.ToString(Formatting.None));
+		}
+		catch
+		{
+			_store = null;
+			throw;
+		}
 	}
 
 	private static JObject Entry(long playerId)
@@ -336,23 +339,16 @@ internal static class PvpTargetStore
 	{
 		List<long> candidates = new List<long>();
 		List<long> fallback = new List<long>();
-		string dir = "Saves/pp";
-		if (Directory.Exists(dir))
+		foreach (long id in GameStateStore.GetPlayerIds())
 		{
-			foreach (string file in Directory.GetFiles(dir, "*.json"))
+			// Use authoritative MongoDB avatar IDs, including accounts created
+			// since startup; local legacy save files are not an opponent catalog.
+			if (id >= 100000 && id != excludeId && id != RegionTileOwner)
 			{
-				string name = System.IO.Path.GetFileNameWithoutExtension(file);
-				// The retired fixed face is a real save and would pass the id
-				// filter — exclude it so a FRESH pick can never land on the
-				// pin (live 10/17: tile 10753 picked 'ccc' and the un-pin
-				// migration had to re-roll it mid-explore).
-				if (long.TryParse(name, out long id) && id >= 100000 && id != excludeId && id != RegionTileOwner)
+				fallback.Add(id);
+				if (alreadyUsed == null || !alreadyUsed.Contains(id))
 				{
-					fallback.Add(id);
-					if (alreadyUsed == null || !alreadyUsed.Contains(id))
-					{
-						candidates.Add(id);
-					}
+					candidates.Add(id);
 				}
 			}
 		}
@@ -374,17 +370,17 @@ internal static class PvpTargetStore
 		level = 1;
 		victoryPoints = 0;
 		string file = $"Saves/pp/{opponentId}.json";
-		if (!File.Exists(file))
+		if (!GameStateStore.TryReadAllText(file, out string data))
 		{
 			return;
 		}
 		try
 		{
-			JObject json = JObject.Parse(File.ReadAllText(file));
+			JObject json = JObject.Parse(data);
 			level = json.Value<int?>("Level") ?? 1;
 			victoryPoints = json.Value<int?>("VictoryPoint") ?? 0;
 		}
-		catch
+		catch (JsonException)
 		{
 		}
 	}
@@ -395,18 +391,18 @@ internal static class PvpTargetStore
 	public static string OpponentName(long opponentId)
 	{
 		string file = $"Saves/pp/{opponentId}.json";
-		if (!File.Exists(file))
+		if (!GameStateStore.TryReadAllText(file, out string data))
 		{
 			return "Player " + opponentId;
 		}
 		try
 		{
-			JObject json = JObject.Parse(File.ReadAllText(file));
+			JObject json = JObject.Parse(data);
 			return json.Value<string>("PlayerName")
 				?? json.Value<string>("avatar_name")
 				?? ("Player " + opponentId);
 		}
-		catch
+		catch (JsonException)
 		{
 			return "Player " + opponentId;
 		}

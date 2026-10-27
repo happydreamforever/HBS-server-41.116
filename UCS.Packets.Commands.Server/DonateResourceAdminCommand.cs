@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using UCS.Core;
 using UCS.Helpers.Binary;
 using UCS.Helpers.List;
@@ -160,54 +159,44 @@ internal class DonateResourceAdminCommand : Command
 		}
 
 		ClientAvatar avatar = device.Player.Avatar;
-		int previousBalance = GetCount(avatar, resourceGlobalId);
-		int cap = GetCap(avatar, resourceGlobalId);
-		long target = Math.Min((long)previousBalance + amount, int.MaxValue);
-		int newBalance = (int)target;
-		applied = newBalance - previousBalance;
-		if (applied == 0)
+		int cap;
+		lock (ResourcesManager.GetPlayerLock(avatar.UserID))
 		{
-			balance = previousBalance;
-			error = "The balance is already at int.MaxValue.";
-			return false;
-		}
-
-		try
-		{
-			lock (ResourcesManager.GetPlayerLock(avatar.UserID))
+			int previousBalance = GetCount(avatar, resourceGlobalId);
+			cap = GetCap(avatar, resourceGlobalId);
+			int newBalance = (int)Math.Min((long)previousBalance + amount, int.MaxValue);
+			applied = newBalance - previousBalance;
+			if (applied == 0)
+			{
+				balance = previousBalance;
+				error = "The balance is already at int.MaxValue.";
+				return false;
+			}
+			try
 			{
 				SetCount(avatar, resourceGlobalId, newBalance);
 
-				string avatarPath = string.IsNullOrEmpty(avatar.PPFilePath)
-					? $"Saves/pp/{avatar.UserID}.json"
-					: avatar.PPFilePath;
-				string directory = Path.GetDirectoryName(avatarPath);
-				if (!string.IsNullOrEmpty(directory))
-				{
-					Directory.CreateDirectory(directory);
-				}
-				File.WriteAllText(avatarPath, avatar.SaveTOJSONHBVer);
 				PlayerSaveMysqlMirror.Save(device.Player);
+				balance = newBalance;
+			}
+			catch (Exception ex)
+			{
+				SetCount(avatar, resourceGlobalId, previousBalance);
+				balance = previousBalance;
+				applied = 0;
+				error = "The server could not persist the resource grant: " + ex.Message;
+				Logger.WriteError($"[Resources] grant failed for player {avatar.UserID}: {ex}");
+				return false;
 			}
 		}
-		catch (Exception ex)
-		{
-			SetCount(avatar, resourceGlobalId, previousBalance);
-			balance = previousBalance;
-			applied = 0;
-			error = "The server could not persist the resource grant: " + ex.Message;
-			Logger.WriteError($"[Resources] grant failed for player {avatar.UserID}: {ex}");
-			return false;
-		}
 
-		balance = newBalance;
 		device.SendServerCommand(new DonateResourceAdminCommand(device)
 		{
 			ResourceGlobalId = resourceGlobalId,
 			// The raw delta is safe to send: the client's helper runs with the
 			// cap clamp skipped and applies exactly cur + amount, landing on
 			// the balance the server just stored.
-			ResourceCount = amount,
+			ResourceCount = applied,
 			ExecuteSubTick = 0
 		}, forceExecute: true);
 		Logger.Write($"[Resources] sent 24111/type 19 grant: player={avatar.UserID}, gid={resourceGlobalId}, amount={amount}, balance={balance} (cap={cap}, storage cap not clamped)");

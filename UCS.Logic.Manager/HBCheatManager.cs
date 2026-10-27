@@ -1,3 +1,4 @@
+using UCS.Database;
 using System;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -28,7 +29,7 @@ public static class HBCheatManager
 				break;
 			case 1L:
 			{
-				string json = File.ReadAllText("Gamefiles/level/empty.json");
+				string json = GameStateStore.ReadAssetOrState("Gamefiles/level/empty.json");
 				JObject jsonObject = JObject.Parse(json);
 				player_level.Avatar.homeBaseManager.jsonObject = jsonObject;
 				player_level.Avatar.homeBaseManager.ProcessAndSave();
@@ -36,7 +37,7 @@ public static class HBCheatManager
 			}
 			case 2L:
 			{
-				string json = File.ReadAllText("Gamefiles/starting_home_official.json");
+				string json = GameStateStore.ReadAssetOrState("Gamefiles/starting_home_official.json");
 				JObject jsonObject = JObject.Parse(json);
 				player_level.Avatar.homeBaseManager.jsonObject = jsonObject;
 				player_level.Avatar.homeBaseManager.ProcessAndSave();
@@ -44,7 +45,7 @@ public static class HBCheatManager
 			}
 			case 3L:
 			{
-				string json = File.ReadAllText("Gamefiles/starting_home.json");
+				string json = GameStateStore.ReadAssetOrState("Gamefiles/starting_home.json");
 				JObject jsonObject = JObject.Parse(json);
 				player_level.Avatar.homeBaseManager.jsonObject = jsonObject;
 				break;
@@ -201,7 +202,7 @@ public static class HBCheatManager
 			}
 			case 10L:
 			{
-				string json = File.ReadAllText("Gamefiles/starting_home_official_8boats.json");
+				string json = GameStateStore.ReadAssetOrState("Gamefiles/starting_home_official_8boats.json");
 				JObject jsonObject = JObject.Parse(json);
 				player_level.Avatar.homeBaseManager.jsonObject = jsonObject;
 				player_level.Avatar.homeBaseManager.ProcessAndSave();
@@ -209,14 +210,13 @@ public static class HBCheatManager
 			}
 			case 11L:
 				{
-					string json = File.ReadAllText("Gamefiles/starting_home.json");
-					File.WriteAllText("Gamefiles/level/save/base1.json", json);
-					PlayerSaveMysqlMirror.SaveJsonFile("Gamefiles/level/save/base1.json", json);
+					string json = GameStateStore.ReadAssetOrState("Gamefiles/starting_home.json");
+					GameStateStore.WriteAllText("Gamefiles/level/save/base1.json", json);
 					break;
 				}
 			case 12L:
 			{
-				string json = File.ReadAllText("Gamefiles/level/save/base1.json");
+				string json = GameStateStore.ReadAssetOrState("Gamefiles/level/save/base1.json");
 				JObject jsonObject = JObject.Parse(json);
 				player_level.Avatar.homeBaseManager.jsonObject = jsonObject;
 				player_level.Avatar.homeBaseManager.ProcessAndSave();
@@ -224,14 +224,13 @@ public static class HBCheatManager
 			}
 			case 13L:
 				{
-					string json = File.ReadAllText("Gamefiles/starting_home.json");
-					File.WriteAllText("Gamefiles/level/save/base2.json", json);
-					PlayerSaveMysqlMirror.SaveJsonFile("Gamefiles/level/save/base2.json", json);
+					string json = GameStateStore.ReadAssetOrState("Gamefiles/starting_home.json");
+					GameStateStore.WriteAllText("Gamefiles/level/save/base2.json", json);
 					break;
 				}
 			case 14L:
 			{
-				string json = File.ReadAllText("Gamefiles/level/save/base2.json");
+				string json = GameStateStore.ReadAssetOrState("Gamefiles/level/save/base2.json");
 				JObject jsonObject = JObject.Parse(json);
 				player_level.Avatar.homeBaseManager.jsonObject = jsonObject;
 				player_level.Avatar.homeBaseManager.ProcessAndSave();
@@ -239,14 +238,13 @@ public static class HBCheatManager
 			}
 			case 15L:
 				{
-					string json = File.ReadAllText("Gamefiles/starting_home.json");
-					File.WriteAllText("Gamefiles/level/save/base3.json", json);
-					PlayerSaveMysqlMirror.SaveJsonFile("Gamefiles/level/save/base3.json", json);
+					string json = GameStateStore.ReadAssetOrState("Gamefiles/starting_home.json");
+					GameStateStore.WriteAllText("Gamefiles/level/save/base3.json", json);
 					break;
 				}
 			case 16L:
 			{
-				string json = File.ReadAllText("Gamefiles/level/save/base3.json");
+				string json = GameStateStore.ReadAssetOrState("Gamefiles/level/save/base3.json");
 				JObject jsonObject = JObject.Parse(json);
 				player_level.Avatar.homeBaseManager.jsonObject = jsonObject;
 				player_level.Avatar.homeBaseManager.ProcessAndSave();
@@ -254,14 +252,13 @@ public static class HBCheatManager
 			}
 			case 17L:
 				{
-					string json = File.ReadAllText("Gamefiles/starting_home.json");
-					File.WriteAllText("Gamefiles/level/save/base4.json", json);
-					PlayerSaveMysqlMirror.SaveJsonFile("Gamefiles/level/save/base4.json", json);
+					string json = GameStateStore.ReadAssetOrState("Gamefiles/starting_home.json");
+					GameStateStore.WriteAllText("Gamefiles/level/save/base4.json", json);
 					break;
 				}
 			case 18L:
 			{
-				string json = File.ReadAllText("Gamefiles/level/save/base4.json");
+				string json = GameStateStore.ReadAssetOrState("Gamefiles/level/save/base4.json");
 				JObject jsonObject = JObject.Parse(json);
 				player_level.Avatar.homeBaseManager.jsonObject = jsonObject;
 				player_level.Avatar.homeBaseManager.ProcessAndSave();
@@ -269,14 +266,13 @@ public static class HBCheatManager
 			}
 			case 19L:
 				{
-					string json = File.ReadAllText("Gamefiles/starting_home.json");
-					File.WriteAllText("Gamefiles/level/save/base5.json", json);
-					PlayerSaveMysqlMirror.SaveJsonFile("Gamefiles/level/save/base5.json", json);
+					string json = GameStateStore.ReadAssetOrState("Gamefiles/starting_home.json");
+					GameStateStore.WriteAllText("Gamefiles/level/save/base5.json", json);
 					break;
 				}
 			case 20L:
 			{
-				string json = File.ReadAllText("Gamefiles/level/save/base5.json");
+				string json = GameStateStore.ReadAssetOrState("Gamefiles/level/save/base5.json");
 				JObject jsonObject = JObject.Parse(json);
 				player_level.Avatar.homeBaseManager.jsonObject = jsonObject;
 				player_level.Avatar.homeBaseManager.ProcessAndSave();

@@ -1,5 +1,4 @@
 using System;
-using System.IO;
 using UCS.Core;
 using UCS.Helpers.Binary;
 using UCS.Helpers.List;
@@ -65,35 +64,26 @@ internal class DiamondsAddedCommand : Command
 		}
 
 		ClientAvatar avatar = device.Player.Avatar;
-		int previousBalance = avatar.Resource_Diamonds;
-		try
+		lock (ResourcesManager.GetPlayerLock(avatar.UserID))
 		{
-			lock (ResourcesManager.GetPlayerLock(avatar.UserID))
+			int previousBalance = avatar.Resource_Diamonds;
+			try
 			{
 				balance = checked(previousBalance + amount);
 				avatar.Resource_Diamonds = balance;
 
-				string avatarPath = string.IsNullOrEmpty(avatar.PPFilePath)
-					? $"Saves/pp/{avatar.UserID}.json"
-					: avatar.PPFilePath;
-				string directory = Path.GetDirectoryName(avatarPath);
-				if (!string.IsNullOrEmpty(directory))
-				{
-					Directory.CreateDirectory(directory);
-				}
-				File.WriteAllText(avatarPath, avatar.SaveTOJSONHBVer);
 				PlayerSaveMysqlMirror.Save(device.Player);
 			}
-		}
-		catch (Exception ex)
-		{
-			avatar.Resource_Diamonds = previousBalance;
-			balance = previousBalance;
-			error = ex is OverflowException
-				? "The resulting diamond balance is too large."
-				: "The server could not persist the diamond grant: " + ex.Message;
-			Logger.WriteError($"[Diamonds] grant failed for player {avatar.UserID}: {ex}");
-			return false;
+			catch (Exception ex)
+			{
+				avatar.Resource_Diamonds = previousBalance;
+				balance = previousBalance;
+				error = ex is OverflowException
+					? "The resulting diamond balance is too large."
+					: "The server could not persist the diamond grant: " + ex.Message;
+				Logger.WriteError($"[Diamonds] grant failed for player {avatar.UserID}: {ex}");
+				return false;
+			}
 		}
 
 		device.SendServerCommand(new DiamondsAddedCommand(device)

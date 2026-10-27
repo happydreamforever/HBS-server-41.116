@@ -1,3 +1,4 @@
+using UCS.Database;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -64,6 +65,9 @@ internal class RematchMakePlayerCommand : Command
 			$"{TileIndex} (region {regionIndex}, node {nodeIndex}); picked {opponent.UserID} " +
 			$"'{opponent.AvatarName}' (level {opponent.AvatarLevel}, {opponent.m_vScore} VP).");
 
+		// Commit before sending the client a successful tile replacement.
+		PvpTargetStore.ReplaceOpponent(Device.Player.Avatar.UserID, TileIndex, opponent.UserID);
+
 		// The same button also sits on the scout screen of the destroyed base.
 		// There the client is still in the VISIT scene of the very node this
 		// command replaces: swapping the occupant under the live scene nulls
@@ -101,12 +105,6 @@ internal class RematchMakePlayerCommand : Command
 				VictoryPoint = opponent.m_vScore
 			}
 		}.Send();
-
-		// Persist the replacement so the next login blob encodes the tile alive
-		// under the new owner. The old handler's swap lived only in the client's
-		// session map — the relogin rebuilt the archipelago from regions.csv and
-		// resurrected the destroyed face.
-		PvpTargetStore.ReplaceOpponent(Device.Player.Avatar.UserID, TileIndex, opponent.UserID);
 	}
 
 	// A random REAL saved avatar other than the requester; the requester's own
@@ -117,9 +115,9 @@ internal class RematchMakePlayerCommand : Command
 	private ClientAvatar PickOpponent()
 	{
 		List<long> candidates = new List<long>();
-		for (int id = 100000; id <= ObjectManager.MaxPlayerID; id++)
+		foreach (long id in GameStateStore.GetPlayerIds())
 		{
-			if (id != Device.Player.Avatar.UserID && File.Exists($"Saves/pp/{id}.json"))
+			if (id >= 100000 && id != Device.Player.Avatar.UserID)
 			{
 				candidates.Add(id);
 			}

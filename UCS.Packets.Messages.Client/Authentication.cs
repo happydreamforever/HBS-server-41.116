@@ -1,4 +1,4 @@
-using System.IO;
+using System.Security.Cryptography;
 using System.Linq;
 using UCS.Core;
 using UCS.Core.Crypto;
@@ -258,8 +258,11 @@ internal class Authentication : Message
 			Logger.Write($"Authentication: claimed pending HTTP login for IP {ip} -> PlayerID {pairedId} (overriding client UserID={UserID})");
 			UserID = pairedId;
 			UserToken = pairedToken;
-			player_level = ResourcesManager.GetPlayer(UserID, UserToken);
-			LogUser();
+			lock (ResourcesManager.GetPlayerLock(UserID))
+			{
+				player_level = ResourcesManager.GetPlayer(UserID, UserToken);
+				LogUser();
+			}
 			return;
 		}
 
@@ -268,30 +271,36 @@ internal class Authentication : Message
 			NewUser();
 			return;
 		}
-		player_level = ResourcesManager.GetPlayer(UserID, UserToken);
-		Logger.WriteDebug("Log in,not register!");
-		LogUser();
+		lock (ResourcesManager.GetPlayerLock(UserID))
+		{
+			player_level = ResourcesManager.GetPlayer(UserID, UserToken);
+			Logger.WriteDebug("Log in,not register!");
+			LogUser();
+		}
 	}
 
 	private void NewUser()
 	{
-			Logger.WriteDebug("Authentication.NewUser");
-			Logger.WriteDebug($"{ObjectManager.m_vAvatarSeed}");
-			string newPlayerSavePath = $"Saves/pp/{ObjectManager.m_vAvatarSeed + 1}.json";
-			File.Copy("Gamefiles/starting_pp.json", newPlayerSavePath);
-			PlayerSaveMysqlMirror.SaveJsonFile(newPlayerSavePath, File.ReadAllText(newPlayerSavePath));
-			player_level = ObjectManager.CreateAvatar;
-		player_level.Avatar.UserID = ObjectManager.m_vAvatarSeed;
-		if (string.IsNullOrEmpty(UserToken))
+		player_level = ObjectManager.CreateAvatar;
+		UserID = player_level.Avatar.UserID;
+		if (!string.IsNullOrEmpty(UserToken))
 		{
+			player_level.Avatar.UserToken = UserToken;
+		}
+		else
+		{
+			byte[] tokenBytes = new byte[20];
+			using (RandomNumberGenerator generator = RandomNumberGenerator.Create())
+				generator.GetBytes(tokenBytes);
 			for (int i = 0; i < 20; i++)
 			{
-				char c = (char)Resources.Random.Next(65, 90);
+				char c = (char)('A' + tokenBytes[i] % 26);
 				player_level.Avatar.UserToken += c;
 			}
 		}
-		Logger.WriteDebug($"New Player Created! PlayerID: {player_level.Avatar.UserID}   UserToken: {player_level.Avatar.UserToken}");
+		Logger.WriteDebug($"New MongoDB player created: PlayerID {UserID}");
 		player_level.Avatar.InitializeAccountCreationDate();
+		PlayerSaveMysqlMirror.Save(player_level);
 		LogUser();
 	}
 }

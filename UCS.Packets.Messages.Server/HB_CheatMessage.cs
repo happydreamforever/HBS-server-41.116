@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
+using UCS.Database;
 using UCS.Core.Network;
 using UCS.Files.CSV_Logic;
 using UCS.Helpers;
@@ -57,9 +58,10 @@ internal class HB_CheatMessage : Message
 			else if (array.Length == 1 || array.Length == 2)
 			{
 				long num6 = ((array.Length != 1) ? Convert.ToInt64(array[1]) : Device.Player.Avatar.UserID);
-				if (num6 > ObjectManager.MaxPlayerID || num6 < 0)
+				if (num6 <= 0 || !GameStateStore.Exists($"Saves/pp/{num6}.json"))
 				{
-					num6 = 0L;
+					Device.SendCommandFeedback($"Player {num6} does not exist in MongoDB.");
+					break;
 				}
 				ClientAvatar clientAvatar = new ClientAvatar();
 				clientAvatar.homeBaseManager = new HomeBaseManager(num6, "testtesttoken");
@@ -913,11 +915,8 @@ internal class HB_CheatMessage : Message
 				chatStreamEntry.SenderRole = Device.Player.Avatar.AllianceRole;
 					chatStreamEntry.ChatMessage = text.Split(new char[1] { ' ' }, 2)[1];
 					ResourcesManager.SendAllianceStreamEntryToAllOnlinePlayers(chatStreamEntry);
-					JObject jObject4 = JObject.Parse(File.ReadAllText("Config/alliance_stream.json"));
-					((JArray)jObject4["entries"]).Add(chatStreamEntry.SaveToJObject);
-					string contents = jObject4.ToString();
-					File.WriteAllText("Config/alliance_stream.json", contents);
-					PlayerSaveMysqlMirror.SaveJsonFile("Config/alliance_stream.json", contents);
+					AllianceStreamMessage.UpdateStoredStream(stream =>
+						((JArray)stream["entries"]).Add(chatStreamEntry.SaveToJObject));
 				}
 				break;
 		case "setrole":
@@ -930,11 +929,7 @@ internal class HB_CheatMessage : Message
 			case "clearstream":
 				if (Device.Player.Avatar.IsAdmin)
 				{
-					JObject jObject3 = JObject.Parse(File.ReadAllText("Config/alliance_stream.json"));
-					jObject3["entries"] = new JArray();
-					string contents2 = jObject3.ToString();
-					File.WriteAllText("Config/alliance_stream.json", contents2);
-					PlayerSaveMysqlMirror.SaveJsonFile("Config/alliance_stream.json", contents2);
+					AllianceStreamMessage.UpdateStoredStream(stream => stream["entries"] = new JArray());
 					Device.SendCommandFeedback("已清空数据库内的stream，你可以输入/allplayersrefresh让所有在线玩家重新登录。");
 				}
 			else

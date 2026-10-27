@@ -18,6 +18,12 @@ internal class Logger
 
 	private static readonly SemaphoreSlim _fileLock = new SemaphoreSlim(1);
 
+	static Logger()
+	{
+		// MongoDB initialization can log before Loader constructs Logger.
+		if (getlevel != 0) Directory.CreateDirectory("Logs");
+	}
+
 	public Logger()
 	{
 		if (getlevel > 2)

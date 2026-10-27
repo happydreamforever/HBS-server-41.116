@@ -778,12 +778,14 @@ internal static class TraderService
 	{
 		try
 		{
-			VictoryPointManager.PersistAvatar(device.Player.Avatar);
+			// One acknowledged player update contains resources, purchase/free
+			// roll counters, pending reward and the paired home.
 			PlayerSaveMysqlMirror.Save(device.Player);
 		}
 		catch (Exception ex)
 		{
 			Logger.WriteError($"[Trader] could not persist player {device.Player.Avatar.UserID}: {ex}");
+			throw;
 		}
 	}
 }

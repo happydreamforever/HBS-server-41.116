@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
+using UCS.Database;
 using UCS.Helpers.List;
 
 namespace UCS.Logic.Clan;
@@ -76,23 +76,14 @@ public class Alliance
 
 	private static bool TryHydrateFromSave(AllianceMember member)
 	{
+		string savePath = $"Saves/pp/{member.AvatarId}.json";
+		if (!GameStateStore.TryReadAllText(savePath, out string json))
+		{
+			return false;
+		}
 		try
 		{
-			string savePath = Path.Combine("Saves", "pp", $"{member.AvatarId}.json");
-			if (!File.Exists(savePath))
-			{
-				string exeSavePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Saves", "pp", $"{member.AvatarId}.json");
-				if (File.Exists(exeSavePath))
-				{
-					savePath = exeSavePath;
-				}
-			}
-			if (!File.Exists(savePath))
-			{
-				return false;
-			}
-
-			var jObject = JObject.Parse(File.ReadAllText(savePath));
+			var jObject = JObject.Parse(json);
 			if (string.IsNullOrWhiteSpace(member.Name))
 			{
 				string name = jObject.Value<string>("PlayerName") ?? jObject.Value<string>("avatar_name");
@@ -116,27 +107,19 @@ public class Alliance
 
 			return true;
 		}
-		catch (Exception ex)
+		catch (JsonException ex)
 		{
-			Logger.Write($"[Alliance] Failed to hydrate member {member.AvatarId} from Saves/pp: {ex.Message}");
+			Logger.Write($"[Alliance] Invalid MongoDB avatar data for member {member.AvatarId}: {ex.Message}");
 			return false;
 		}
 	}
 }
 
-// In-memory registry with simple JSON persistence (Config/alliances.json) so Task
+// In-memory registry with MongoDB persistence (logical key Config/alliances.json) so Task
 // Forces survive server restarts. Authoritative store for all alliance ops.
 public static class AllianceManager
 {
-	private static readonly string StorePath;
-
-	static AllianceManager()
-	{
-		string exeDirPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Config", "alliances.json");
-		string cwdPath = Path.Combine(Directory.GetCurrentDirectory(), "Config", "alliances.json");
-		StorePath = File.Exists(exeDirPath) ? exeDirPath : cwdPath;
-		Logger.Write($"[Alliance] resolved store path: {StorePath}");
-	}
+	private const string StorePath = "Config/alliances.json";
 
 	private static readonly object _lock = new object();
 	private static Dictionary<long, Alliance> _alliances;
@@ -148,45 +131,38 @@ public static class AllianceManager
 		{
 			return;
 		}
-		_alliances = new Dictionary<long, Alliance>();
-		try
+		var loaded = new Dictionary<long, Alliance>();
+		long seed = 1;
+		if (GameStateStore.TryReadAllText(StorePath, out string json))
 		{
-			if (File.Exists(StorePath))
+			List<Alliance> list = JsonConvert.DeserializeObject<List<Alliance>>(json);
+			if (list == null)
 			{
-				List<Alliance> list = JsonConvert.DeserializeObject<List<Alliance>>(File.ReadAllText(StorePath));
-				if (list != null)
+				throw new JsonSerializationException("Alliance state must contain an array.");
+			}
+			foreach (Alliance a in list)
+			{
+				loaded[a.AllianceId] = a;
+				if (a.AllianceId >= seed)
 				{
-					foreach (Alliance a in list)
-					{
-						_alliances[a.AllianceId] = a;
-						if (a.AllianceId >= _seed)
-						{
-							_seed = a.AllianceId + 1;
-						}
-					}
+					seed = a.AllianceId + 1;
 				}
 			}
 		}
-		catch (Exception ex)
-		{
-			Logger.Write($"[Alliance] failed to load '{StorePath}': {ex}");
-		}
+		_seed = seed;
+		_alliances = loaded;
 	}
 
 	private static void Save()
 	{
 		try
 		{
-			string directory = Path.GetDirectoryName(StorePath);
-			if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-			{
-				Directory.CreateDirectory(directory);
-			}
-			File.WriteAllText(StorePath, JsonConvert.SerializeObject(_alliances.Values.ToList(), Formatting.Indented));
+			GameStateStore.WriteAllText(StorePath, JsonConvert.SerializeObject(_alliances.Values.ToList(), Formatting.None));
 		}
-		catch (Exception ex)
+		catch
 		{
-			Logger.Write($"[Alliance] failed to save '{StorePath}': {ex}");
+			_alliances = null; // Reload acknowledged state after an unsuccessful mutation.
+			throw;
 		}
 	}
 
@@ -197,7 +173,7 @@ public static class AllianceManager
 			EnsureLoaded();
 			Alliance a = new Alliance
 			{
-				AllianceId = _seed++,
+				AllianceId = GameStateStore.NextId("alliance", _seed - 1),
 				AllianceName = name ?? "",
 				AllianceCode = name ?? "",
 				AllianceDescription = description ?? "",
@@ -206,6 +182,7 @@ public static class AllianceManager
 				RequiredScore = requiredScore,
 				ChatFilterOn = chatFilterOn
 			};
+			_seed = checked(a.AllianceId + 1);
 			founder.Role = 2; // LEADER
 			a.Members.Add(founder);
 			_alliances[a.AllianceId] = a;

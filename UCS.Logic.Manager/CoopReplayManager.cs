@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
+using UCS.Database;
 using UCS.Helpers.Binary;
 using UCS.Helpers;
 using UCS.Logic;
@@ -38,9 +38,8 @@ namespace UCS.Logic.Manager;
 //     606 hero ability). Unknown command types are skipped rather than
 //     guessed - a wrong ct shape desyncs the client's replay command loop.
 //
-// Persistence is file-backed (Saves/coop_replays.json, PvpTargetStore
-// convention) because the ActivityLogManager path rides MongoDB, which this
-// deployment does not run - anything stored there silently vanishes.
+// Persistence uses the MongoDB logical key Saves/coop_replays.json. Database
+// failures are reported to the caller; no local replay file is authoritative.
 internal static class CoopReplayManager
 {
 	private const int MaxStoredReplaysPerAlliance = 30;
@@ -217,9 +216,9 @@ internal static class CoopReplayManager
 		{
 			return null;
 		}
-		device.PendingCoopRecording = null;
 		if (recording.Commands.Count == 0)
 		{
+			device.PendingCoopRecording = null;
 			Logger.Write($"[CoopReplay] coop visit by alliance={recording.AllianceId} base={recording.BaseId} had no battle actions - no replay stored");
 			return null;
 		}
@@ -228,13 +227,18 @@ internal static class CoopReplayManager
 		JObject replay = BuildReplayJson(recording);
 		CoopAttackStreamEntry entry = BuildLogEntry(recording, device, replayId, won);
 
+		List<Level> onlineMembers;
 		lock (Lock)
 		{
 			JObject store = LoadStore();
 			StoreReplay(store, recording, replayId, replay);
-			BroadcastAndQueue(store, recording, entry, replayId);
+			onlineMembers = QueueOfflineEntries(store, recording, entry);
 			SaveStore(store);
 		}
+		// A Watch button must only reference an acknowledged replay. Keep the
+		// recording until persistence returns successfully.
+		device.PendingCoopRecording = null;
+		BroadcastEntry(onlineMembers, entry);
 		Logger.Write($"[CoopReplay] stored replay {replayId}: alliance={recording.AllianceId} mission={recording.MissionId} " +
 			$"base={recording.BaseId} ('{recording.BaseName}') commands={recording.Commands.Count} endTick={recording.LastSubTick}");
 		return entry;
@@ -415,31 +419,14 @@ internal static class CoopReplayManager
 
 	private static JObject LoadStore()
 	{
-		try
-		{
-			if (File.Exists(StorePath))
-			{
-				return JObject.Parse(File.ReadAllText(StorePath));
-			}
-		}
-		catch (Exception ex)
-		{
-			Logger.WriteError("[CoopReplay] store unreadable, starting fresh: " + ex.Message);
-		}
-		return new JObject { ["replays"] = new JObject(), ["pending"] = new JObject() };
+		return GameStateStore.TryReadAllText(StorePath, out string json)
+			? JObject.Parse(json)
+			: new JObject { ["replays"] = new JObject(), ["pending"] = new JObject() };
 	}
 
 	private static void SaveStore(JObject store)
 	{
-		try
-		{
-			Directory.CreateDirectory("Saves");
-			File.WriteAllText(StorePath, store.ToString(Formatting.None));
-		}
-		catch (Exception ex)
-		{
-			Logger.WriteError("[CoopReplay] failed to save store: " + ex.Message);
-		}
+		GameStateStore.WriteAllText(StorePath, store.ToString(Formatting.None));
 	}
 
 	private static void StoreReplay(JObject store, Recording recording, long replayId, JObject replay)
@@ -483,30 +470,23 @@ internal static class CoopReplayManager
 		}
 	}
 
-	private static void BroadcastAndQueue(JObject store, Recording recording, AvatarStreamEntry entry, long replayId)
+	private static List<Level> QueueOfflineEntries(JObject store, Recording recording, AvatarStreamEntry entry)
 	{
 		string entryJson = null; // serialized lazily; only needed when someone is offline
 		HashSet<long> online = new HashSet<long>();
-		foreach (Level member in ResourcesManager.GetOnlineAllianceMembers(recording.AllianceId))
+		List<Level> onlineMembers = ResourcesManager.GetOnlineAllianceMembers(recording.AllianceId);
+		foreach (Level member in onlineMembers)
 		{
 			long id = member.Avatar?.UserID ?? 0L;
 			if (id != 0L)
 			{
 				online.Add(id);
 			}
-			try
-			{
-				member.Client?.SendAvatarStreamEntry(entry, 0);
-			}
-			catch (Exception ex)
-			{
-				Logger.WriteError($"[CoopReplay] live push to {id} failed: {ex.Message}");
-			}
 		}
 		Alliance alliance = AllianceManager.Get(recording.AllianceId);
 		if (alliance?.Members == null)
 		{
-			return;
+			return onlineMembers;
 		}
 		foreach (AllianceMember member in alliance.Members)
 		{
@@ -516,6 +496,22 @@ internal static class CoopReplayManager
 			}
 			entryJson ??= entry.SaveToJObject.ToString(Formatting.None);
 			QueuePending(store, member.AvatarId, entryJson);
+		}
+		return onlineMembers;
+	}
+
+	private static void BroadcastEntry(List<Level> members, AvatarStreamEntry entry)
+	{
+		foreach (Level member in members)
+		{
+			try
+			{
+				member.Client?.SendAvatarStreamEntry(entry, 0);
+			}
+			catch (Exception ex)
+			{
+				Logger.WriteError($"[CoopReplay] live push to {member.Avatar?.UserID ?? 0L} failed: {ex.Message}");
+			}
 		}
 	}
 

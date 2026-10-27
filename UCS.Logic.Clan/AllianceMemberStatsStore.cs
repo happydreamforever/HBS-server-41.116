@@ -1,15 +1,15 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
+using UCS.Database;
 
 namespace UCS.Logic.Clan;
 
 // Fake "operation history" for the member-stats screen, served by
-// AllianceMemberStatsMessage (24350) and hand-editable in Config/member_stats.json.
+// AllianceMemberStatsMessage (24350), stored in MongoDB under Config/member_stats.json.
 //
 // The wire contract is a 4x4 grid of ints per member (AllianceMemberStatEntry::decode,
 // libg 0x3177fe), addressed row-major as entry + row*0x10 + col*4 + 0xc:
@@ -22,9 +22,9 @@ namespace UCS.Logic.Clan;
 //         0 Intel collected | 1 Attacks done | 2 Attacks missed | 3 Participation
 //
 // Participation is a percentage, so it is 0..100. The server simulates no operations, so
-// these numbers are test data: the file is the source of truth for the screen, and any
+// these numbers are test data: MongoDB is the source of truth for the screen, and any
 // member missing from it gets a deterministic pseudo-history generated from the avatar id
-// (written back to the file, so it can be edited afterwards).
+// (written back to MongoDB so it survives reconnects and restarts).
 public static class AllianceMemberStatsStore
 {
 	public const int Rows = 4;
@@ -33,20 +33,12 @@ public static class AllianceMemberStatsStore
 	// Row keys accepted in the JSON file, in wire order.
 	private static readonly string[] RowKeys = { "thisWeek", "lastWeek", "weeklyAverage", "grandTotal" };
 
-	private static readonly string StorePath;
+	private const string StorePath = "Config/member_stats.json";
 
 	private static readonly object _lock = new object();
 
 	// avatarId -> 16 ints, row-major. Null until EnsureLoaded.
 	private static Dictionary<long, int[]> _grids;
-
-	static AllianceMemberStatsStore()
-	{
-		string exeDirPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Config", "member_stats.json");
-		string cwdPath = Path.Combine(Directory.GetCurrentDirectory(), "Config", "member_stats.json");
-		StorePath = File.Exists(exeDirPath) ? exeDirPath : cwdPath;
-		Logger.Write($"[Alliance] member stats store: {StorePath}");
-	}
 
 	// Returns the member's 16 grid ints. fromFile is false when the values were generated
 	// here because the member has no entry yet (the generated entry is then saved).
@@ -64,7 +56,7 @@ public static class AllianceMemberStatsStore
 			_grids[avatarId] = grid;
 			Save();
 			Logger.Write($"[Alliance] member_stats.json: generated history for {name}#{avatarId} " +
-				$"(edit {StorePath} to change it)");
+				$"(MongoDB state key {StorePath})");
 			fromFile = false;
 			return grid;
 		}
@@ -76,19 +68,14 @@ public static class AllianceMemberStatsStore
 		{
 			return;
 		}
-		_grids = new Dictionary<long, int[]>();
-		try
+		var loaded = new Dictionary<long, int[]>();
+		if (GameStateStore.TryReadAllText(StorePath, out string json))
 		{
-			if (!File.Exists(StorePath))
-			{
-				return;
-			}
-			JObject root = JObject.Parse(File.ReadAllText(StorePath));
+			JObject root = JObject.Parse(json);
 			JObject members = root["members"] as JObject;
 			if (members == null)
 			{
-				Logger.Write($"[Alliance] '{StorePath}' has no \"members\" object — ignoring it");
-				return;
+				throw new JsonSerializationException("Member stats state must contain a members object.");
 			}
 			foreach (JProperty prop in members.Properties())
 			{
@@ -96,14 +83,11 @@ public static class AllianceMemberStatsStore
 				{
 					continue;
 				}
-				_grids[avatarId] = ReadGrid(avatarId, prop.Value as JObject);
+				loaded[avatarId] = ReadGrid(avatarId, prop.Value as JObject);
 			}
-			Logger.Write($"[Alliance] member stats: {_grids.Count} member entr{(_grids.Count == 1 ? "y" : "ies")} from {StorePath}");
+			Logger.Write($"[Alliance] member stats: {loaded.Count} member entr{(loaded.Count == 1 ? "y" : "ies")} from MongoDB {StorePath}");
 		}
-		catch (Exception ex)
-		{
-			Logger.Write($"[Alliance] failed to load '{StorePath}': {ex.Message}");
-		}
+		_grids = loaded;
 	}
 
 	// Reads one member's entry. Row keys are matched case-insensitively; a row may also be
@@ -150,42 +134,38 @@ public static class AllianceMemberStatsStore
 
 	private static void Save()
 	{
+		JObject members = new JObject();
+		foreach (KeyValuePair<long, int[]> kv in _grids.OrderBy(k => k.Key))
+		{
+			JObject entry = new JObject();
+			for (int row = 0; row < Rows; row++)
+			{
+				JArray values = new JArray();
+				for (int col = 0; col < Cols; col++)
+				{
+					values.Add(kv.Value[row * Cols + col]);
+				}
+				entry[RowKeys[row]] = values;
+			}
+			members[kv.Key.ToString()] = entry;
+		}
+		JObject root = new JObject
+		{
+			["_README"] = new JArray(
+				"Fake operation history for the member-stats screen (24350), stored in MongoDB.",
+				"Rows = the screen's time dimension: thisWeek, lastWeek, weeklyAverage, grandTotal.",
+				"Columns = [intelCollected, attacksDone, attacksMissed, participationPercent].",
+				"A missing member receives generated history on first request."),
+			["members"] = members
+		};
 		try
 		{
-			string directory = Path.GetDirectoryName(StorePath);
-			if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
-			{
-				Directory.CreateDirectory(directory);
-			}
-			JObject members = new JObject();
-			foreach (KeyValuePair<long, int[]> kv in _grids.OrderBy(k => k.Key))
-			{
-				JObject entry = new JObject();
-				for (int row = 0; row < Rows; row++)
-				{
-					JArray values = new JArray();
-					for (int col = 0; col < Cols; col++)
-					{
-						values.Add(kv.Value[row * Cols + col]);
-					}
-					entry[RowKeys[row]] = values;
-				}
-				members[kv.Key.ToString()] = entry;
-			}
-			JObject root = new JObject
-			{
-				["_README"] = new JArray(
-					"Fake operation history for the member-stats screen (24350). Safe to edit by hand.",
-					"Rows = the screen's time dimension: thisWeek, lastWeek, weeklyAverage, grandTotal.",
-					"Columns = [intelCollected, attacksDone, attacksMissed, participationPercent].",
-					"A member missing from this file gets a generated entry written here on first request."),
-				["members"] = members
-			};
-			File.WriteAllText(StorePath, root.ToString(Formatting.Indented));
+			GameStateStore.WriteAllText(StorePath, root.ToString(Formatting.None));
 		}
-		catch (Exception ex)
+		catch
 		{
-			Logger.Write($"[Alliance] failed to save '{StorePath}': {ex.Message}");
+			_grids = null;
+			throw;
 		}
 	}
 

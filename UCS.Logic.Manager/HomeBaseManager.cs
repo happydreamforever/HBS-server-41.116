@@ -1,8 +1,8 @@
 using System;
-using System.IO;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using UCS.Core;
+using UCS.Database;
 using UCS.Files.CSV_Logic;
 using UCS.Logic.DataSlots;
 
@@ -18,43 +18,27 @@ public class HomeBaseManager
 
 	internal ClientAvatar Avatar;
 
+	// A login consumes avatar and home from the same MongoDB document read.
+	internal string LoadedAvatarJson;
+
 	public HomeBaseManager(long id, string token)
 	{
 		UserID = id;
 		HomeBaseFilePath = $"Saves/level/{id}.json";
-		// Auto-create the saves directory on first run so File.Copy below
-		// doesn't throw DirectoryNotFoundException on a fresh checkout.
-		Directory.CreateDirectory("Saves/level");
-		try
+		string homeJson;
+		if (GameStateStore.TryReadPlayer(id, out string avatarJson, out homeJson))
 		{
-			string json = File.ReadAllText(HomeBaseFilePath);
-			jsonObject = JObject.Parse(json);
+			LoadedAvatarJson = avatarJson;
 		}
-		catch (JsonReaderException)
+		else
 		{
-			File.Delete(HomeBaseFilePath);
-			File.Copy("Gamefiles/level/starting_home.json", HomeBaseFilePath);
+			// Defaults initialize a new account only. Existing malformed MongoDB
+			// state throws rather than being replaced with the starting island.
+			homeJson = GameStateStore.ReadAssetOrState("Gamefiles/level/starting_home.json");
 		}
-		catch (FileNotFoundException)
-		{
-			File.Copy("Gamefiles/level/starting_home.json", HomeBaseFilePath);
-		}
-			catch (DirectoryNotFoundException)
-			{
-				File.Copy("Gamefiles/level/starting_home.json", HomeBaseFilePath);
-			}
-			finally
-			{
-				string json = File.ReadAllText(HomeBaseFilePath);
-				jsonObject = JObject.Parse(json);
-				PlayerSaveMysqlMirror.SaveJsonFile(HomeBaseFilePath, json);
-				PlayerSaveMysqlMirror.SaveHome(UserID, json);
-				// The raw file/mirror above keeps the pre-sanitation state as a
-				// backup; the in-memory save drops entries the stock tables
-				// can no longer resolve (SaveSanitizer class comment).
-				SaveSanitizer.SanitizeHomeBase(jsonObject, UserID);
-			}
-		}
+		jsonObject = JObject.Parse(homeJson);
+		SaveSanitizer.SanitizeHomeBase(jsonObject, UserID);
+	}
 
 	[Obsolete("请直接修改jsonObject对象。")]
 	public JObject GetJsonObject()
@@ -70,16 +54,20 @@ public class HomeBaseManager
 
 	public void ProcessAndSave()
 	{
-		SaveHomeBase();
 		ProcessHomeBase();
+		SaveHomeBase();
 	}
 
 	public void SaveHomeBase()
 	{
-		string contents = jsonObject.ToString();
-		File.WriteAllText(HomeBaseFilePath, contents);
-		PlayerSaveMysqlMirror.SaveJsonFile(HomeBaseFilePath, contents);
-		PlayerSaveMysqlMirror.SaveHome(UserID, contents);
+		lock (ResourcesManager.GetPlayerLock(UserID))
+		{
+			string contents = jsonObject.ToString();
+			if (Avatar != null)
+				GameStateStore.WritePlayer(UserID, Avatar.SaveTOJSONHBVer, contents);
+			else
+				GameStateStore.SaveHome(UserID, contents);
+		}
 	}
 
 	public void ProcessHomeBase()
