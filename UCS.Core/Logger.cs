@@ -179,7 +179,12 @@ internal class Logger
 
 	public static void WriteCenter(string _String)
 	{
-		Console.SetCursorPosition((Console.WindowWidth - _String.Length) / 2, Console.CursorTop);
+		if (Environment.OSVersion.Platform != PlatformID.Win32NT || Console.IsOutputRedirected)
+		{
+			Console.WriteLine(_String);
+			return;
+		}
+		Console.SetCursorPosition(Math.Max(0, (Console.WindowWidth - _String.Length) / 2), Console.CursorTop);
 		Console.WriteLine(_String);
 		Console.SetCursorPosition(Console.CursorLeft, Console.CursorTop);
 	}

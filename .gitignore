@@ -11,3 +11,7 @@ packages/
 *.pdb
 __pycache__/
 *.py[cod]
+# Local TLS certificates containing private keys.
+*.pfx
+*.p12
+*.key

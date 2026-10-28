@@ -160,6 +160,7 @@ namespace UCS.Core.Network
             _running = false;
             foreach (var client in _clients)
             {
+                try { client.Value.Client.Shutdown(SocketShutdown.Both); } catch { }
                 try { client.Value.Close(); } catch { }
             }
             _clients.Clear();

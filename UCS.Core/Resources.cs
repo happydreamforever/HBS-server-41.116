@@ -1,5 +1,7 @@
 using System;
+using System.Threading;
 using UCS.Core.Network;
+using UCS.Helpers;
 
 namespace UCS.Core;
 
@@ -17,15 +19,44 @@ internal class Resources
 
 	internal static AdminChatNotifier AdminChatNotifier;
 
+	private static int _stopping;
+
 	internal static void Initialize()
 	{
-		Loader = new Loader();
-		Random = new Random();
-		Gateway = new Gateway();
-		DatabaseManager = new DatabaseManager();
-		ReadyNotifier = new ReadyNotifier();
-		ReadyNotifier.Start();
-		AdminChatNotifier = new AdminChatNotifier(9878);
-		AdminChatNotifier.Start();
+		HbsTlsOptions tls = HbsTlsOptions.LoadFromEnvironment();
+		try
+		{
+			Loader = new Loader();
+			Random = new Random();
+			DatabaseManager = new DatabaseManager();
+			Gateway = new Gateway(tls);
+			ReadyNotifier = new ReadyNotifier();
+			ReadyNotifier.Start(int.Parse(Utils.ParseConfigString("ReadyNotifierPort", "9877")));
+			AdminChatNotifier = new AdminChatNotifier(int.Parse(Utils.ParseConfigString("AdminChatNotifierPort", "9878")));
+			AdminChatNotifier.Start();
+		}
+		catch
+		{
+			Shutdown();
+			tls?.Dispose();
+			throw;
+		}
+	}
+
+	internal static void Shutdown()
+	{
+		if (Interlocked.Exchange(ref _stopping, 1) != 0) return;
+		// Stop accepting ancillary traffic before draining game connections. Their
+		// existing disconnect path saves to Mongo and retains failed dirty saves.
+		try { ReadyNotifier?.Stop(); }
+		finally
+		{
+			try { AdminChatNotifier?.Stop(); }
+			finally
+			{
+				try { UCS.WebAPI.API.Stop(); }
+				finally { Gateway?.Dispose(); }
+			}
+		}
 	}
 }

@@ -1,8 +1,13 @@
 # Copy to Config/server.properties and adjust for your environment.
 ServerPort=9339
+# Independent auxiliary listener ports; defaults shown.
+ReadyNotifierPort=9877
+AdminChatNotifierPort=9878
 APIPort=88
 UseWebAPI=false
-MysqlConnectionString=server=localhost;port=3306;user id=root;password=;CharSet=utf8mb4;database=ubsdb
+# MongoDB remains required; TLS does not add any JSON/SQL fallback.
+MongoConnectionString=mongodb://127.0.0.1:27017/?serverSelectionTimeoutMS=10000
+MongoDatabaseName=ubsdb
 Animation=false
 LogLevel=1
 MaxOnlinePlayers=200
@@ -13,10 +18,16 @@ UpdateUrl=https://example.com/update
 useCustomPatch=false
 PatchURL=https://example.com/patch
 
-CacheServer=false
-RedisIPAddress=127.0.0.1
-RedisPort=6379
-RedisPassword=
+# Optional additional TLS game listener (raw ServerPort stays available).
+# Set BOOM_GAME_TLS_PFX to a private-key-containing PFX file in the process
+# environment; use BOOM_GAME_TLS_PFX_PASSWORD for its password.
+# Other environment variables and defaults:
+# BOOM_GAME_TLS_PORT=19339
+# BOOM_GAME_TLS_MAX_PAYLOAD=1048576
+# BOOM_GAME_TLS_MAX_CONNECTIONS=<MaxOnlinePlayers>
+# BOOM_GAME_TLS_HANDSHAKE_TIMEOUT_SECONDS=10
+# BOOM_GAME_TLS_WRITE_TIMEOUT_SECONDS=10
+# See docs/MONGODB_TLS_NET48.md. Do not store the PFX password in Git.
 
 enableBaseCommand=true
 startDebugCommand=false

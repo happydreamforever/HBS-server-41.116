@@ -19,6 +19,9 @@ internal class Program
 
 	public static string Version = string.Empty;
 
+	private static readonly ManualResetEventSlim ShutdownRequested = new ManualResetEventSlim(false);
+	private static readonly ManualResetEventSlim ShutdownFinished = new ManualResetEventSlim(false);
+
 	internal static int Main(string[] args)
 	{
 		try
@@ -90,7 +93,7 @@ internal class Program
 		{
 			SetLayeredWindowAttributes(Handle, 0u, 227, 2u);
 		}
-		Console.Title = Title + OP;
+		UpdateTitle();
 		Logger.Say();
 		Console.ForegroundColor = ConsoleColor.Green;
 		Logger.WriteCenter(" ____ ___.__   __                                                  ");
@@ -124,25 +127,51 @@ internal class Program
 		Logger.Say("Preparing Server...\n");
 		Logger.Write("Coop spectate build 13: retreat at 30s, then 10s of playable retreat time before live replay completion.");
 		Resources.Initialize();
+		// TLS/raw receive workers are asynchronous; keep the process alive even
+		// with no WebAPI or interactive stdin. This does not change the target.
+		ConsoleCancelEventHandler cancelled = (sender, eventArgs) =>
+		{
+			eventArgs.Cancel = true;
+			ShutdownRequested.Set();
+		};
+		EventHandler exiting = (sender, eventArgs) =>
+		{
+			ShutdownRequested.Set();
+			// ProcessExit can be raised by a command on a connection callback;
+			// do not wait forever for that callback to finish its own shutdown.
+			ShutdownFinished.Wait(TimeSpan.FromSeconds(20));
+		};
+		Console.CancelKeyPress += cancelled;
+		AppDomain.CurrentDomain.ProcessExit += exiting;
+		try { ShutdownRequested.Wait(); }
+		finally
+		{
+			try { Resources.Shutdown(); }
+			finally
+			{
+				ShutdownFinished.Set();
+				Console.CancelKeyPress -= cancelled;
+				AppDomain.CurrentDomain.ProcessExit -= exiting;
+			}
+		}
 	}
 
 	public static void UpdateTitle()
 	{
-		Console.Title = Title + OP;
+		if (Environment.OSVersion.Platform == PlatformID.Win32NT && !Console.IsOutputRedirected)
+			Console.Title = Title + OP;
 	}
 
 	public static void TitleU()
 	{
-		string title = Title;
-		int num = ++OP;
-		Console.Title = title + num;
+		Interlocked.Increment(ref OP);
+		UpdateTitle();
 	}
 
 	public static void TitleD()
 	{
-		string title = Title;
-		int num = --OP;
-		Console.Title = title + num;
+		Interlocked.Decrement(ref OP);
+		UpdateTitle();
 	}
 
 	[DllImport("user32.dll")]

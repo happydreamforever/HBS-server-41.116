@@ -634,7 +634,8 @@ internal class ParserThread
 				}
 			}
 		});
-		T.Start();
+		T.IsBackground = true;
+		if (ConsoleInput.CanRead) T.Start();
 	}
 
 	public static void StartMaintenance()

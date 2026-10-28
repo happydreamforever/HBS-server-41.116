@@ -23,12 +23,12 @@ namespace UCS.Core.Network
             _readyEvent.Reset();
         }
 
-        public void Start()
+        public void Start(int port = 9877)
         {
             _running = true;
-            _listener = new TcpListener(IPAddress.Any, 9877);
+            _listener = new TcpListener(IPAddress.Any, port);
             _listener.Start();
-            Logger.Write("ReadyNotifier: TCP listener started on port 9877");
+            Logger.Write("ReadyNotifier: TCP listener started on port " + port);
             Task.Run(() => AcceptLoop());
         }
 

@@ -47,7 +47,7 @@ internal class MemoryThread : IDisposable
 				}
 			}
 			int count = ResourcesManager.GetOnlinePlayerCount();
-			Console.Title = Program.Title + count;
+				Program.UpdateTitle();
 			Program.OP = count;
 			GC.Collect(GC.MaxGeneration);
 			GC.WaitForPendingFinalizers();
