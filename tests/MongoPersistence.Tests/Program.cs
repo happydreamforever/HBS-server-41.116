@@ -393,6 +393,18 @@ internal static class Program
         PvpTargetStore.ReplaceOpponent(Player, PvpTargetStore.DefaultTile, second);
         Check(PvpTargetStore.OpponentFor(Player, PvpTargetStore.DefaultTile) == second
             && !PvpTargetStore.IsDestroyed(Player, PvpTargetStore.DefaultTile), "A replacement opponent is acknowledged as a live saved placement");
+        long raider = GameStateStore.NextId("player", second + 7);
+        Pair(raider, 3);
+        PvpTargetStore.MarkDestroyed(Player, PvpTargetStore.DefaultTile);
+        int revengeTile = PvpTargetStore.PlaceRevengeTarget(Player, raider);
+        Check(revengeTile == PvpTargetStore.DefaultTile
+            && PvpTargetStore.OpponentFor(Player, revengeTile) == raider
+            && !PvpTargetStore.IsDestroyed(Player, revengeTile),
+            "Retaliation places the attacker on the destroyed primary slot, alive");
+        Check(PvpTargetStore.PlaceRevengeTarget(Player, Player) == -1,
+            "Retaliation refuses the victim's own id as the placed target");
+        Check(PvpTargetStore.PlaceRevengeTarget(raider, second) == -1,
+            "Retaliation never overwrites a live untouched matchmaking target");
         return second;
     }
 

@@ -327,6 +327,14 @@ internal class ResourcesManager : IDisposable
 		return m_vInMemoryLevels.ContainsKey(id) ? m_vInMemoryLevels[id] : null;
 	}
 
+	// The connected device of an online player, or null. A login-built Level is
+	// a fresh object — the live socket only hangs off the in-memory level — so
+	// callers must go through here to push something to another player.
+	public static Device GetOnlinePlayerDevice(long playerId)
+	{
+		return m_vInMemoryLevels.TryGetValue(playerId, out Level level) ? level?.Client : null;
+	}
+
 	public static void SendMessageToAllOnlinePlayers(Message msg)
 	{
 		foreach (Level item in m_vInMemoryLevels.Values.ToList())
