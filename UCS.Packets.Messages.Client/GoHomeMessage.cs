@@ -188,7 +188,10 @@ internal class GoHomeMessage : Message
 		{
 			return;
 		}
-		int tile = PvpTargetStore.PlaceRevengeTarget(victim, attacker);
+		// Live fallback on: a victim whose map has no destroyed slot (the usual
+		// case) would otherwise get no defense log at all and could never
+		// retaliate - the primary target's opponent is replaced instead.
+		int tile = PvpTargetStore.PlaceRevengeTarget(victim, attacker, allowLiveFallback: true);
 		if (tile < 0)
 		{
 			return;

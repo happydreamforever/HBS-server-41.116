@@ -405,7 +405,13 @@ internal static class Program
             "Retaliation refuses the victim's own id as the placed target");
         Check(PvpTargetStore.PlaceRevengeTarget(raider, second) == -1,
             "Retaliation never overwrites a live untouched matchmaking target");
-        return second;
+        Check(PvpTargetStore.PlaceRevengeTarget(raider, second, allowLiveFallback: true) == PvpTargetStore.DefaultTile
+            && PvpTargetStore.OpponentFor(raider, PvpTargetStore.DefaultTile) == second,
+            "Retaliate live fallback replaces the primary's opponent when no destroyed slot exists");
+        // The opponent actually left on the primary is raider (the retaliate
+        // placement overwrote the `second` replacement above) — report THAT id,
+        // so the restart stage verifies the state that really persisted.
+        return raider;
     }
 
     private static Device TraderDevice(Socket socket)

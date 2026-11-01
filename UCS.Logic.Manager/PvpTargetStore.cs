@@ -335,6 +335,17 @@ internal static class PvpTargetStore
 	// push the Find-new-opponent replacement uses.
 	public static int PlaceRevengeTarget(long victimId, long attackerId)
 	{
+		return PlaceRevengeTarget(victimId, attackerId, false);
+	}
+
+	// allowLiveFallback: when the victim's map has no destroyed slot, replace
+	// the PRIMARY target's opponent anyway instead of giving up. The retaliate
+	// flow needs this - a victim whose every slot is a live, un-attacked target
+	// (the usual case) otherwise gets NO defense log at all and can never
+	// strike back. Same trade the Find-new-opponent replacement makes, just
+	// with a specific player.
+	public static int PlaceRevengeTarget(long victimId, long attackerId, bool allowLiveFallback)
+	{
 		if (victimId <= 0 || attackerId <= 0 || victimId == attackerId)
 		{
 			return -1;
@@ -372,6 +383,18 @@ internal static class PvpTargetStore
 						break;
 					}
 				}
+			}
+			if (chosen == null && allowLiveFallback &&
+				tiles[primary.ToString()] is JObject live &&
+				(live.Value<long?>("opponent") ?? 0) != attackerId)
+			{
+				long displaced = live.Value<long?>("opponent") ?? 0;
+				live["opponent"] = attackerId;
+				live["destroyed"] = false;
+				Save();
+				Logger.Write($"[PvpTarget] player {victimId}: RETALIATE placement replaced the primary tile {primary}'s " +
+					$"opponent {displaced} with attacker {attackerId} '{OpponentName(attackerId)}' (no destroyed slot existed).");
+				return primary;
 			}
 			if (chosen == null)
 			{
