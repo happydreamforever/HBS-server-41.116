@@ -17,6 +17,17 @@ string temp = Path.Combine(Path.GetTempPath(), "layout-commands-" + Guid.NewGuid
 Directory.CreateDirectory(Path.Combine(temp, "Config"));
 Directory.CreateDirectory(Path.Combine(temp, "Logs"));
 File.Copy(Path.Combine(root, "Config", "server.properties"), Path.Combine(temp, "Config", "server.properties"));
+// The harness writes alliance/save state through the real persistence stack;
+// HBS_TEST_MONGO_DB redirects every Mongo call to an isolated database so a
+// test run can never read or write production data. Without it the run keeps
+// the repository configuration untouched (historical behaviour).
+string testDb = Environment.GetEnvironmentVariable("HBS_TEST_MONGO_DB");
+if (!string.IsNullOrEmpty(testDb))
+{
+    string cfgPath = Path.Combine(temp, "Config", "server.properties");
+    File.WriteAllLines(cfgPath, File.ReadAllLines(cfgPath)
+        .Select((string line) => line.StartsWith("MongoDatabaseName=") ? "MongoDatabaseName=" + testDb : line));
+}
 Directory.SetCurrentDirectory(temp);
 var asm = Assembly.Load("HBS");
 const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
@@ -114,17 +125,31 @@ Check((string)Get(commands[2], "LayoutName") == chinese, "Chinese name decodes i
 // MoveBuildingCommand needs for building sizes.
 const long pid = 410026;
 Directory.CreateDirectory("Saves/level");
-Directory.CreateDirectory("Gamefiles/csv");
-foreach (string csv in Directory.GetFiles(Path.Combine(root, "Gamefiles", "csv"), "*.csv"))
-    File.Copy(csv, Path.Combine("Gamefiles", "csv", Path.GetFileName(csv)));
+// Whole-tree copy, not just csv: the persistence stack resolves missing Mongo
+// state back onto disk assets (starting_home, coop level layouts), and those
+// reads are cwd-relative inside the sandbox.
+foreach (string src in Directory.GetFiles(Path.Combine(root, "Gamefiles"), "*", SearchOption.AllDirectories))
+{
+    string rel = src.Substring(Path.Combine(root, "Gamefiles").Length + 1);
+    string dst = Path.Combine("Gamefiles", rel);
+    Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
+    File.Copy(src, dst, overwrite: true);
+}
 Activator.CreateInstance(Type("UCS.Core.CSVManager"));
-File.WriteAllText($"Saves/level/{pid}.json",
+string seedHomeJson =
     // traps/obstacles gids must resolve under the stock tables - the
     // HomeBaseManager ctor sanitation drops anything else (SaveSanitizer).
     "{\"buildings\":[{\"data\":1000000,\"lvl\":25,\"x\":23,\"y\":17},{\"data\":1000003,\"lvl\":4,\"x\":10,\"y\":10}]," +
     "\"traps\":[{\"data\":12000000,\"lvl\":3,\"x\":30,\"y\":30}]," +
     "\"decos\":[{\"data\":275000000,\"x\":41,\"y\":41}]," +
-    "\"obstacles\":[{\"data\":8000000,\"x\":50,\"y\":50}],\"resource_ships\":[]}");
+    "\"obstacles\":[{\"data\":8000000,\"x\":50,\"y\":50}],\"resource_ships\":[]}";
+File.WriteAllText($"Saves/level/{pid}.json", seedHomeJson);
+// The persistence stack stores players in MongoDB, not on disk (the server
+// creates the row during account creation, which this harness has no
+// equivalent of) - seed the sandbox database so component saves have a row.
+Type("UCS.Database.GameStateStore").GetMethod("EnsurePlayer", flags, null,
+    new[] { typeof(long), typeof(string), typeof(string) }, null)!
+    .Invoke(null, new object[] { pid, "{\"PlayerID\":" + pid + "}", seedHomeJson });
 object level = Activator.CreateInstance(Type("UCS.Logic.Level"))!;
 object hbm = Activator.CreateInstance(Type("UCS.Logic.Manager.HomeBaseManager"), pid, "")!;
 level.GetType().GetField("homeBaseManager", flags)!.SetValue(level, hbm);
@@ -142,8 +167,13 @@ Check((bool)Get(commands[1], "IsInstant"), "LoadPreset reads its byte flag, not 
 JObject Home() => (JObject)hbm.GetType().GetField("jsonObject", flags)!.GetValue(hbm)!;
 JObject Reloaded()
 {
-    using var sr = new StreamReader($"Saves/level/{pid}.json", System.Text.Encoding.UTF8);
-    return (JObject)JObject.Parse(sr.ReadToEnd());
+    // The persistence stack keeps home saves in MongoDB only (a local
+    // Saves/ copy is never written) - read it back exactly like the live
+    // server would on the next login.
+    string json = (string)Type("UCS.Database.GameStateStore")
+        .GetMethod("ReadAllText", flags, null, new[] { typeof(string) }, null)!
+        .Invoke(null, new object[] { $"Saves/level/{pid}.json" })!;
+    return (JObject)JObject.Parse(json);
 }
 
 Run(SaveLayout(2, chinese), 1, pdevice);

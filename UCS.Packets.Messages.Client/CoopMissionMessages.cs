@@ -35,9 +35,14 @@ internal class StartCoopMissionMessage : Message
 			new CoopMissionStartFailedMessage(Device) { Reason = 2 }.Send();
 			return;
 		}
-		if (!AllianceManager.TryStartCoopMission(alliance.AllianceId, MissionId, out Alliance updated, out string failure))
+		// The client speaks 0-based operation indexes on this wire (its
+		// CoopMapScreen area index — the FIRST operation arrives as 0), while
+		// the catalog is 1-based (mission id N = map cluster aN). Translate;
+		// out-of-range values fail below as mission_not_found.
+		int missionId = MissionId + 1;
+		if (!AllianceManager.TryStartCoopMission(alliance.AllianceId, missionId, out Alliance updated, out string failure))
 		{
-			Logger.Write($"[Alliance] StartCoopMission failed alliance={alliance.AllianceId} mission={MissionId} reason={failure}");
+			Logger.Write($"[Alliance] StartCoopMission failed alliance={alliance.AllianceId} wire={MissionId} mission={missionId} reason={failure}");
 			new CoopMissionStartFailedMessage(Device)
 			{
 				Reason = failure switch
@@ -49,7 +54,7 @@ internal class StartCoopMissionMessage : Message
 			}.Send();
 			return;
 		}
-		Logger.Write($"[Alliance] StartCoopMission alliance={updated.AllianceId} mission={MissionId}");
+		Logger.Write($"[Alliance] StartCoopMission alliance={updated.AllianceId} wire={MissionId} mission={missionId}");
 		foreach (Level member in ResourcesManager.GetOnlineAllianceMembers(updated.AllianceId))
 		{
 			new CoopMissionDataMessage(member.Client).Send();

@@ -30,6 +30,8 @@ internal class Mongo
 
     internal static IMongoCollection<BsonDocument> Clans => Database.GetCollection<BsonDocument>("Clans");
 
+    internal static IMongoCollection<BsonDocument> CoopMissionConfigs => Database.GetCollection<BsonDocument>("CoopMissionConfigs");
+
     internal static IMongoCollection<BsonDocument> Users => Database.GetCollection<BsonDocument>("Users");
 
     internal static IMongoCollection<BsonDocument> PlayerSaves => Database.GetCollection<BsonDocument>("PlayerSaves");

@@ -2,8 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using MongoDB.Bson;
+using MongoDB.Driver;
 using Newtonsoft.Json;
 using UCS.Core;
+using UCS.Database;
 using UCS.Files;
 using UCS.Files.CSV_Logic;
 using UCS.Helpers.List;
@@ -260,6 +263,10 @@ internal static class CoopMissionCatalog
 {
 	private static readonly object _lock = new object();
 
+	// Built-in operation table: the SEED for the MongoDB CoopMissionConfigs
+	// collection (written the first time it is read) and the fallback when
+	// MongoDB is unreachable. Afterwards the database rows are authoritative.
+	//
 	// Per-operation attackable tile counts = the tile count of the matching
 	// "a<mission>" cluster on the client's combined operation map. The
 	// client's CoopMapScreen enumerates areas 1..23 only (NUM_OPERATIONS =
@@ -271,7 +278,7 @@ internal static class CoopMissionCatalog
 	// "a<area+1>_<n>" and a miss dereferences null), under-counting only
 	// leaves a decorative tile unrendered, so unverified tail operations
 	// stay at the safe floor of 6.
-	private static readonly int[] BaseCountByMission =
+	private static readonly int[] SeedBaseCounts =
 	{
 		2, 2, 2, 2,
 		3, 3, 3, 3,
@@ -282,7 +289,7 @@ internal static class CoopMissionCatalog
 
 	// 5-player Task Force intel costs from the live operation table (the
 	// 24th entry is unreachable: the client map has 23 clusters).
-	private static readonly int[] IntelCostByMission =
+	private static readonly int[] SeedIntelCosts =
 	{
 		8, 11, 14, 18,
 		23, 27, 32, 36,
@@ -294,26 +301,31 @@ internal static class CoopMissionCatalog
 
 	private static List<CoopMissionConfiguration> _configurations;
 
+	private static int[] _baseCounts = Array.Empty<int>();
+
+	private static int[] _intelCosts = Array.Empty<int>();
+
 	private static List<Npcs> _coopNpcs;
 
 	private static Dictionary<int, string> _levelJsonByNpcId;
 
 	private static Dictionary<int, string> _baseLevelFileByNpcId;
 
-	public static int MissionCount => BaseCountByMission.Length;
-
-	public static int TotalTileCount
+	public static int MissionCount
 	{
 		get
 		{
-			int total = 0;
-			for (int i = 0; i < BaseCountByMission.Length; i++)
+			lock (_lock)
 			{
-				total += BaseCountByMission[i];
+				EnsureLoaded();
+				return _baseCounts.Length;
 			}
-			return total;
 		}
 	}
+
+	// Pure lookup on purpose: only read after MissionCount/EnsureLoaded, and
+	// inside EnsureLoaded's own summary line while the fields are still null.
+	public static int TotalTileCount => _baseCounts.Sum();
 
 	public static List<CoopMissionConfiguration> GetConfigurations()
 	{
@@ -335,11 +347,15 @@ internal static class CoopMissionCatalog
 
 	public static int GetIntelCost(int missionId)
 	{
-		if (missionId < 1 || missionId > IntelCostByMission.Length)
+		lock (_lock)
 		{
-			return 0;
+			EnsureLoaded();
+			if (missionId < 1 || missionId > _intelCosts.Length)
+			{
+				return 0;
+			}
+			return _intelCosts[missionId - 1];
 		}
-		return IntelCostByMission[missionId - 1];
 	}
 
 	// Intel price of the NEXT sabotage on this operation: 2 for the first,
@@ -364,16 +380,22 @@ internal static class CoopMissionCatalog
 
 	private const int SabotageBaseCost = 2;
 
-	// Tile count of the operation's map cluster; 0 = unknown operation. A
-	// pure table lookup on purpose: the 24166 encoder calls it to cap the
-	// wire base list without touching the CSV-backed catalog state.
+	// Tile count of the operation's map cluster; 0 = unknown operation. The
+	// 24166 encoder caps the wire base list with this and can be the FIRST
+	// catalog caller on a fresh process (it precedes the 24353 config push on
+	// login), so it triggers the lazy load; after the first load it stays a
+	// plain array lookup.
 	public static int GetBaseCount(int missionId)
 	{
-		if (missionId < 1 || missionId > BaseCountByMission.Length)
+		lock (_lock)
 		{
-			return 0;
+			EnsureLoaded();
+			if (missionId < 1 || missionId > _baseCounts.Length)
+			{
+				return 0;
+			}
+			return _baseCounts[missionId - 1];
 		}
-		return BaseCountByMission[missionId - 1];
 	}
 
 	public static List<CoopBase> CreateBases()
@@ -387,16 +409,16 @@ internal static class CoopMissionCatalog
 		{
 			EnsureLoaded();
 			List<CoopBase> bases = new List<CoopBase>();
-			if (_coopNpcs == null || _coopNpcs.Count == 0 || missionId < 1 || missionId > BaseCountByMission.Length)
+			if (_coopNpcs == null || _coopNpcs.Count == 0 || missionId < 1 || missionId > _baseCounts.Length)
 			{
 				return bases;
 			}
 			int offset = 0;
 			for (int i = 0; i < missionId - 1; i++)
 			{
-				offset += BaseCountByMission[i];
+				offset += _baseCounts[i];
 			}
-			int count = BaseCountByMission[missionId - 1];
+			int count = _baseCounts[missionId - 1];
 			for (int slot = 0; slot < count; slot++)
 			{
 				Npcs npc = _coopNpcs[(offset + slot) % _coopNpcs.Count];
@@ -524,6 +546,76 @@ internal static class CoopMissionCatalog
 			: "layout/harbor.level";
 	}
 
+	// Builds the operation configuration list (and the base-count / intel-cost
+	// tables behind GetBaseCount/GetIntelCost) from the MongoDB
+	// CoopMissionConfigs collection, seeding it from the built-in table the
+	// first time. Falls back to the built-in table when MongoDB is
+	// unreachable so the server still boots and logins still work.
+	private static void BuildConfigurationsInto(List<CoopMissionConfiguration> configs)
+	{
+		var rows = new List<(int MissionId, int Difficulty, int Required, int BaseCount, int IntelCost)>();
+		bool fromMongo = false;
+		try
+		{
+			List<BsonDocument> docs = MongoCoopMission.LoadAll();
+			if (docs.Count == 0)
+			{
+				MongoCoopMission.InsertSeed(BuildSeedDocs());
+				docs = MongoCoopMission.LoadAll();
+				Logger.Write($"[Alliance] seeded {docs.Count} coop mission configs into MongoDB CoopMissionConfigs.");
+			}
+			foreach (BsonDocument doc in docs)
+			{
+				rows.Add((doc["MissionId"].ToInt32(), doc["Difficulty"].ToInt32(),
+					doc["RequiredBuildingCount"].ToInt32(), doc["BaseCount"].ToInt32(),
+					doc["IntelCost"].ToInt32()));
+			}
+			rows.Sort((x, y) => x.MissionId.CompareTo(y.MissionId));
+			fromMongo = rows.Count > 0;
+		}
+		catch (Exception ex)
+		{
+			Logger.WriteError("[Alliance] CoopMissionConfigs unavailable, using built-in operation table: " + ex.Message);
+		}
+		if (!fromMongo)
+		{
+			for (int missionId = 1; missionId <= SeedBaseCounts.Length; missionId++)
+			{
+				rows.Add((missionId, Math.Min(4, (missionId - 1) / 4),
+					Math.Max(1, SeedBaseCounts[missionId - 1] * 10),
+					SeedBaseCounts[missionId - 1], SeedIntelCosts[missionId - 1]));
+			}
+		}
+		foreach (var row in rows)
+		{
+			configs.Add(new CoopMissionConfiguration(row.MissionId, row.Difficulty, row.Required));
+		}
+		_baseCounts = rows.Select((r) => r.BaseCount).ToArray();
+		_intelCosts = rows.Select((r) => r.IntelCost).ToArray();
+	}
+
+	private static List<BsonDocument> BuildSeedDocs()
+	{
+		var seed = new List<BsonDocument>();
+		for (int missionId = 1; missionId <= SeedBaseCounts.Length; missionId++)
+		{
+			// 24353 config difficulty is a different field from the 24166
+			// one: the operation-select screen attaches it to each button
+			// as a plain UI value (libg reads config+4 separately from the
+			// map area index), so it keeps the 0..4 tier ladder.
+			int difficulty = Math.Min(4, (missionId - 1) / 4);
+			seed.Add(new BsonDocument
+			{
+				{ "MissionId", missionId },
+				{ "Difficulty", difficulty },
+				{ "RequiredBuildingCount", Math.Max(1, SeedBaseCounts[missionId - 1] * 10) },
+				{ "BaseCount", SeedBaseCounts[missionId - 1] },
+				{ "IntelCost", SeedIntelCosts[missionId - 1] }
+			});
+		}
+		return seed;
+	}
+
 	private static void EnsureLoaded()
 	{
 		if (_configurations != null && _coopNpcs != null)
@@ -550,16 +642,10 @@ internal static class CoopMissionCatalog
 					baseLevelById[npc.Id] = npc.BaseLevelFile ?? "";
 				}
 			}
-			for (int missionId = 1; missionId <= BaseCountByMission.Length; missionId++)
-			{
-				// 24165 config difficulty is a different field from the 24166
-				// one: the operation-select screen attaches it to each button
-				// as a plain UI value (libg reads config+4 separately from the
-				// map area index), so it keeps the 0..4 tier ladder.
-				int difficulty = Math.Min(4, (missionId - 1) / 4);
-				int requiredBuildings = Math.Max(1, BaseCountByMission[missionId - 1] * 10);
-				configs.Add(new CoopMissionConfiguration(missionId, difficulty, requiredBuildings));
-			}
+			// Operation table: MongoDB CoopMissionConfigs is authoritative —
+			// seeded from the built-in table on first read, so edits land
+			// between restarts without a rebuild.
+			BuildConfigurationsInto(configs);
 			// Name the bases whose layout file is absent so a short gamefiles
 			// set is visible at startup instead of as blank tiles in-game.
 			List<string> missing = new List<string>();
