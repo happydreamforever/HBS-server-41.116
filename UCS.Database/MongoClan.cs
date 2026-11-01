@@ -9,20 +9,42 @@ namespace UCS.Database;
 
 internal class MongoClan
 {
+    // Throwing (instead of logging) matters: the alliance manager rolls its
+    // in-memory state back when a persist fails, which it can only do if the
+    // failure is visible here.
     public static void SaveClan(long clanId, string data)
     {
-        try
+        var filter = Builders<BsonDocument>.Filter.Eq("ClanId", clanId);
+        var update = Builders<BsonDocument>.Update
+            .Set("Data", data)
+            .Set("LastUpdateTime", DateTime.UtcNow);
+        Mongo.Clans.UpdateOne(filter, update, new UpdateOptions { IsUpsert = true });
+    }
+
+    // One document per task force: { _id, ClanId, Data = Alliance JSON, LastUpdateTime }.
+    // Returns the Data payloads; corrupt entries are reported and skipped so a
+    // single bad document cannot take down every login (EnsureLoaded runs there).
+    public static List<string> LoadAllData()
+    {
+        var result = new List<string>();
+        foreach (var doc in Mongo.Clans.Find(Builders<BsonDocument>.Filter.Empty).ToList())
         {
-            var filter = Builders<BsonDocument>.Filter.Eq("ClanId", clanId);
-            var update = Builders<BsonDocument>.Update
-                .Set("Data", data)
-                .Set("LastUpdateTime", DateTime.UtcNow);
-            Mongo.Clans.UpdateOne(filter, update, new UpdateOptions { IsUpsert = true });
+            if (!doc.Contains("Data")) continue;
+            string data = doc["Data"].ToString();
+            if (string.IsNullOrWhiteSpace(data))
+            {
+                long id = doc.Contains("ClanId") && doc["ClanId"].IsNumeric ? doc["ClanId"].AsInt64 : -1;
+                Logger.WriteError($"MongoClan.LoadAllData skipped empty Data for ClanID {id}");
+                continue;
+            }
+            result.Add(data);
         }
-        catch (Exception ex)
-        {
-            Logger.WriteError($"MongoClan.SaveClan failed for ClanID {clanId}: {ex.Message}");
-        }
+        return result;
+    }
+
+    public static void DeleteClan(long clanId)
+    {
+        Mongo.Clans.DeleteOne(Builders<BsonDocument>.Filter.Eq("ClanId", clanId));
     }
 
     public static BsonDocument FindClan(long clanId)

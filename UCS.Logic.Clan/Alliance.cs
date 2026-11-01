@@ -115,8 +115,10 @@ public class Alliance
 	}
 }
 
-// In-memory registry with MongoDB persistence (logical key Config/alliances.json) so Task
-// Forces survive server restarts. Authoritative store for all alliance ops.
+// In-memory registry over the MongoDB Clans collection (one document per task force,
+// via MongoClan) so Task Forces survive server restarts. Authoritative store for all
+// alliance ops. A legacy GameState blob (Config/alliances.json) is imported once, then
+// never touched again.
 public static class AllianceManager
 {
 	private const string StorePath = "Config/alliances.json";
@@ -133,31 +135,76 @@ public static class AllianceManager
 		}
 		var loaded = new Dictionary<long, Alliance>();
 		long seed = 1;
-		if (GameStateStore.TryReadAllText(StorePath, out string json))
+
+		// Primary store: one Clans document per task force. A single unparseable
+		// document is skipped, not fatal — this runs on every login.
+		foreach (string data in MongoClan.LoadAllData())
 		{
-			List<Alliance> list = JsonConvert.DeserializeObject<List<Alliance>>(json);
-			if (list == null)
+			Alliance a;
+			try
+			{
+				a = JsonConvert.DeserializeObject<Alliance>(data);
+			}
+			catch (JsonException ex)
+			{
+				Logger.WriteError($"[Alliance] skipping unparseable Clans document: {ex.Message}");
+				continue;
+			}
+			if (a == null || a.AllianceId <= 0)
+			{
+				continue;
+			}
+			loaded[a.AllianceId] = a;
+			if (a.AllianceId >= seed)
+			{
+				seed = a.AllianceId + 1;
+			}
+		}
+
+		// One-time import from the legacy GameState blob, if a pre-Clans server left one.
+		if (loaded.Count == 0 && GameStateStore.TryReadAllText(StorePath, out string legacyJson)
+			&& !string.IsNullOrWhiteSpace(legacyJson))
+		{
+			List<Alliance> legacy = JsonConvert.DeserializeObject<List<Alliance>>(legacyJson);
+			if (legacy == null)
 			{
 				throw new JsonSerializationException("Alliance state must contain an array.");
 			}
-			foreach (Alliance a in list)
+			foreach (Alliance a in legacy)
 			{
+				if (a == null || a.AllianceId <= 0)
+				{
+					continue;
+				}
 				loaded[a.AllianceId] = a;
 				if (a.AllianceId >= seed)
 				{
 					seed = a.AllianceId + 1;
 				}
 			}
+			foreach (Alliance a in loaded.Values)
+			{
+				Persist(a);
+			}
+			Logger.Write($"[Alliance] imported {loaded.Count} task force(s) from the legacy blob into MongoDB Clans.");
 		}
+
 		_seed = seed;
 		_alliances = loaded;
 	}
 
-	private static void Save()
+	private static void Persist(Alliance a)
+	{
+		MongoClan.SaveClan(a.AllianceId, JsonConvert.SerializeObject(a));
+	}
+
+	// Persists one mutated alliance; on failure the cache is dropped so the next
+	// load re-reads the last acknowledged MongoDB state.
+	private static void Save(Alliance alliance)
 	{
 		try
 		{
-			GameStateStore.WriteAllText(StorePath, JsonConvert.SerializeObject(_alliances.Values.ToList(), Formatting.None));
+			Persist(alliance);
 		}
 		catch
 		{
@@ -186,7 +233,7 @@ public static class AllianceManager
 			founder.Role = 2; // LEADER
 			a.Members.Add(founder);
 			_alliances[a.AllianceId] = a;
-			Save();
+			Save(a);
 			return a;
 		}
 	}
@@ -243,7 +290,7 @@ public static class AllianceManager
 			{
 				m.Role = 1; // MEMBER
 				a.Members.Add(m);
-				Save();
+				Save(a);
 			}
 		}
 	}
@@ -265,12 +312,21 @@ public static class AllianceManager
 			if (a.Members.Count == 0)
 			{
 				_alliances.Remove(a.AllianceId);
+				try
+				{
+					MongoClan.DeleteClan(a.AllianceId);
+				}
+				catch
+				{
+					_alliances = null; // Reload acknowledged state after an unsuccessful mutation.
+					throw;
+				}
 			}
 			else if (wasLeader)
 			{
 				a.Members[0].Role = 2;
 			}
-			Save();
+			Save(a);
 			return true;
 		}
 	}
@@ -284,7 +340,7 @@ public static class AllianceManager
 			if (m != null)
 			{
 				m.Role = role;
-				Save();
+				Save(a);
 			}
 		}
 	}
@@ -297,7 +353,7 @@ public static class AllianceManager
 			if (a.GetMember(avatarId) == null && !a.PendingRequests.Contains(avatarId))
 			{
 				a.PendingRequests.Add(avatarId);
-				Save();
+				Save(a);
 			}
 		}
 	}
@@ -311,7 +367,7 @@ public static class AllianceManager
 			bool had = a.PendingRequests.Remove(avatarId);
 			if (had)
 			{
-				Save();
+				Save(a);
 			}
 			return had;
 		}
@@ -327,7 +383,7 @@ public static class AllianceManager
 			a.AllianceType = type;
 			a.RequiredScore = requiredScore;
 			a.ChatFilterOn = chatFilterOn;
-			Save();
+			Save(a);
 		}
 	}
 
@@ -341,7 +397,7 @@ public static class AllianceManager
 			if (member == null) return;
 			alliance.Intel = (int)Math.Min(Math.Max(0, alliance.IntelCapacity), (long)Math.Max(0, alliance.Intel) + 1);
 			member.CollectedIntel = (int)Math.Min(int.MaxValue, (long)Math.Max(0, member.CollectedIntel) + 1);
-			Save();
+			Save(alliance);
 		}
 	}
 
@@ -390,7 +446,7 @@ public static class AllianceManager
 			alliance.CoopMission.TotalAmountOfStartedMissions++;
 			alliance.CoopMission.SummaryReported = false;
 			alliance.CoopMission.Bases = CoopMissionCatalog.CreateBases(config.MissionId);
-			Save();
+			Save(alliance);
 			return true;
 		}
 	}
@@ -438,7 +494,7 @@ public static class AllianceManager
 			{
 				coopBase.State = 0;
 			}
-			Save();
+			Save(alliance);
 			return true;
 		}
 	}
@@ -462,7 +518,7 @@ public static class AllianceManager
 			}
 			alliance.CoopMission.StartedMissions = Math.Max(alliance.CoopMission.StartedMissions, 1);
 			alliance.CoopMission.State = coopBase.State == 2 ? 2 : 1;
-			Save();
+			Save(alliance);
 			return true;
 		}
 	}
@@ -537,7 +593,7 @@ public static class AllianceManager
 			}
 			mission.StartedMissions = Math.Max(mission.StartedMissions, 1);
 			mission.State = coopBase.State == 2 ? 2 : 1;
-			Save();
+			Save(alliance);
 			return CoopSabotageResult.Success;
 		}
 	}
@@ -581,7 +637,7 @@ public static class AllianceManager
 			coopBase.RemainingHp = defenses * 100;
 			coopBase.RemainingHpPercent = 100;
 			mission.State = 1;
-			Save();
+			Save(alliance);
 			return true;
 		}
 	}
@@ -602,7 +658,7 @@ public static class AllianceManager
 				return false;
 			}
 			alliance.CoopMission.SummaryReported = true;
-			Save();
+			Save(alliance);
 			return true;
 		}
 	}
