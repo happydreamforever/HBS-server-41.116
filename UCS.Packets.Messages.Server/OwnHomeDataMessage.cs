@@ -52,10 +52,11 @@ internal class OwnHomeDataMessage : Message
 		EnsureTraderEligibility();
 		Device.Player.homeBaseManager.ProcessHomeBase();
 		EnsureCoopRewardShip();
-		// The client addresses resource ships by load-order object id
+		// The client addresses resource ships by runtime allocation object id
 		// (509000000 + index, LogicCollectResourceShipCommand::execute 0x2af6c2),
-		// so the session map must be rebuilt from the final ship array whenever a
-		// complete home payload is serialized.
+		// so rebuild only at this full-home snapshot boundary, from the final
+		// array sent to the client. Scouting, removals, appends and save rollback
+		// must not independently renumber an already-loaded home.
 		CoopRewardShipService.RebuildSessionIndex(Device, Device.Player.homeBaseManager.jsonObject);
 		Data.AddInt(0);
 		Device.Player.Avatar.CalculateAvatarExp();

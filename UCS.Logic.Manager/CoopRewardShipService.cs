@@ -60,6 +60,41 @@ internal static class CoopRewardShipService
 		index.Initialized = true;
 	}
 
+	// Resolve only IDs published for this device's loaded home. Never infer a
+	// runtime ID from the current (possibly compacted) JSON array during a claim.
+	internal static bool TryResolveSessionShip(Device device, JObject home, int objectId, out JObject ship)
+	{
+		ship = null;
+		return device != null && SessionIndexes.TryGetValue(device, out var index) && index.Initialized
+			&& index.ByObjectId.TryGetValue(objectId, out ship)
+			&& ship.Parent == home?["resource_ships"];
+	}
+
+	// A failed save restores a deep-cloned home. Rebind existing IDs to the
+	// corresponding clone tokens BEFORE the original array is mutated, retaining
+	// holes left by earlier collections. Do not allocate IDs to unpublished ships.
+	internal static Dictionary<int, JObject> CaptureRollbackIndex(Device device, JObject home, JObject clone)
+	{
+		var result = new Dictionary<int, JObject>();
+		if (device == null || !SessionIndexes.TryGetValue(device, out var index)) return result;
+		if (home?["resource_ships"] is not JArray ships || clone?["resource_ships"] is not JArray copies) return result;
+		foreach (var entry in index.ByObjectId)
+			for (int i = 0; i < ships.Count; i++)
+				if (ReferenceEquals(ships[i], entry.Value) && copies[i] is JObject copy)
+				{
+					result[entry.Key] = copy;
+					break;
+				}
+		return result;
+	}
+
+	internal static void RestoreSessionIndex(Device device, Dictionary<int, JObject> restored)
+	{
+		if (device == null || !SessionIndexes.TryGetValue(device, out var index)) return;
+		index.ByObjectId.Clear();
+		foreach (var entry in restored) index.ByObjectId[entry.Key] = entry.Value;
+	}
+
 	/// <summary>
 	/// Returns NotCoopShip so an existing command handler can continue into its
 	/// already-working daily/cargo branch.
@@ -100,15 +135,7 @@ internal static class CoopRewardShipService
 				return CoopRewardCollectionStatus.Rejected;
 			}
 
-			ResourceShipSessionIndex sessionIndex = SessionIndexes.GetValue(
-				device,
-				static _ => new ResourceShipSessionIndex());
-			if (!sessionIndex.Initialized)
-			{
-				RebuildSessionIndex(device, home);
-			}
-			if (!sessionIndex.ByObjectId.TryGetValue(resourceShipObjectId, out JObject ship) ||
-				ship.Parent != ships)
+			if (!TryResolveSessionShip(device, home, resourceShipObjectId, out JObject ship))
 			{
 				failureReason = "unknown_or_already_collected_ship";
 				return CoopRewardCollectionStatus.Rejected;
@@ -164,19 +191,20 @@ internal static class CoopRewardShipService
 			}
 
 			JObject homeBefore = (JObject)home.DeepClone();
+			var rollbackIndex = CaptureRollbackIndex(device, home, homeBefore);
 			AvatarResourceSnapshot avatarBefore = new(avatar);
 			try
 			{
 				ApplyReward(avatar, selected);
 				ship.Remove();
 				PersistCurrentState(level);
-				sessionIndex.ByObjectId.Remove(resourceShipObjectId);
+				SessionIndexes.GetValue(device, static _ => new ResourceShipSessionIndex()).ByObjectId.Remove(resourceShipObjectId);
 			}
 			catch (Exception ex)
 			{
 				avatarBefore.Restore(avatar);
 				level.homeBaseManager.jsonObject = homeBefore;
-				RebuildSessionIndex(device, homeBefore);
+				RestoreSessionIndex(device, rollbackIndex);
 				failureReason = "persistence_failed";
 				Logger.WriteError($"Coop reward collection failed for player {playerId}: {ex.Message}");
 				throw;
@@ -216,6 +244,7 @@ internal static class CoopRewardShipService
 		{
 			JObject home = level.homeBaseManager.jsonObject;
 			JObject homeBefore = (JObject)home.DeepClone();
+			var rollbackIndex = CaptureRollbackIndex(level.Client, home, homeBefore);
 			JArray ships = home["resource_ships"] as JArray;
 			if (ships == null)
 			{
@@ -251,13 +280,12 @@ internal static class CoopRewardShipService
 			catch
 			{
 				level.homeBaseManager.jsonObject = homeBefore;
+				RestoreSessionIndex(level.Client, rollbackIndex);
 				throw;
 			}
 			LogShipPreview(level, spec);
-			if (level.Client != null)
-			{
-				SessionIndexes.Remove(level.Client);
-			}
+			// Keep IDs of the currently published home valid until the next full
+			// home payload. The appended ship is not client-addressable yet.
 			return ship;
 		}
 	}
