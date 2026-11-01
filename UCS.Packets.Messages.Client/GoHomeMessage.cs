@@ -1,10 +1,12 @@
 using System;
 using UCS.Core;
+using UCS.Database;
 using UCS.Core.Network;
 using UCS.Helpers.Binary;
 using UCS.Logic;
 using UCS.Logic.Enums;
 using UCS.Logic.Manager;
+using UCS.Logic.StreamEntry;
 using UCS.Packets.Commands.Server;
 using UCS.Packets.Messages.Server;
 
@@ -191,6 +193,18 @@ internal class GoHomeMessage : Message
 		{
 			return;
 		}
+		// The invasion notification is the client-visible half of the feature:
+		// the log entry carries the placed tile (+0x10 for entry type 10), so
+		// the defender can find the attacker without hunting the map.
+		InvasionStreamEntry invasion = new InvasionStreamEntry
+		{
+			EntryID = TimeManager.getLocalTimeStamp(),
+			CreationTimeStamp = TimeManager.getLocalTimeStamp(),
+			HasEntryId = true,
+			IsNew = true,
+			TileIndex = tile
+		};
+		ActivityLogManager.StoreActivityForActivityLog(victim, 0, invasion.SaveToJObject.ToString());
 		Device victimDevice = ResourcesManager.GetOnlinePlayerDevice(victim);
 		if (victimDevice == null || !ResourcesManager.IsPlayerOnline(victim))
 		{
@@ -228,8 +242,9 @@ internal class GoHomeMessage : Message
 				VictoryPoint = opponent.m_vScore
 			}
 		}.Send();
+		victimDevice.SendAvatarStreamEntry(invasion, 0);
 		Logger.Write($"[Retaliate] victim {victim} is online — pushed attacker {attacker} " +
-			$"'{opponent.AvatarName}' as tile {tile}.");
+			$"'{opponent.AvatarName}' as tile {tile} (invasion log entry sent).");
 	}
 
 	private static int AddCapped(int current, int amount, int cap)
