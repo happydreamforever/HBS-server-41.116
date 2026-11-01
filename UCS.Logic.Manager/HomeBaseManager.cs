@@ -22,11 +22,19 @@ public class HomeBaseManager
 	internal string LoadedAvatarJson;
 
 	public HomeBaseManager(long id, string token)
+		: this(id, token, null, null)
+	{
+	}
+
+	internal HomeBaseManager(long id, string token, string avatarJson, string homeJson)
 	{
 		UserID = id;
 		HomeBaseFilePath = $"Saves/level/{id}.json";
-		string homeJson;
-		if (GameStateStore.TryReadPlayer(id, out string avatarJson, out homeJson))
+		if (avatarJson != null && homeJson != null)
+		{
+			LoadedAvatarJson = avatarJson;
+		}
+		else if (GameStateStore.TryReadPlayer(id, out avatarJson, out homeJson))
 		{
 			LoadedAvatarJson = avatarJson;
 		}

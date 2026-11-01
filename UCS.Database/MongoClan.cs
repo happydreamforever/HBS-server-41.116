@@ -65,7 +65,8 @@ internal class MongoClan
     {
         try
         {
-            var all = Mongo.Clans.Find(_ => true).ToList();
+            var all = Mongo.Clans.Find(_ => true)
+                .Project(Builders<BsonDocument>.Projection.Include("ClanId").Exclude("_id")).ToList();
             var result = new List<long>();
             foreach (var doc in all)
             {

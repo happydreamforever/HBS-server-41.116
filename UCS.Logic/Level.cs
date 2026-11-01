@@ -29,10 +29,15 @@ internal class Level
 	}
 
 	public Level(long id, string token)
+		: this(id, token, null, null)
+	{
+	}
+
+	internal Level(long id, string token, string avatarJson, string homeJson)
 	{
 		WorkerManager = new WorkerManager();
 		GameObjectManager = new GameObjectManager(this);
-		homeBaseManager = new HomeBaseManager(id, token);
+		homeBaseManager = new HomeBaseManager(id, token, avatarJson, homeJson);
 		Avatar = new ClientAvatar(id, token, homeBaseManager);
 		homeBaseManager.Avatar = Avatar;
 		Avatar.LoadFromJSONHBSimple(id, token);

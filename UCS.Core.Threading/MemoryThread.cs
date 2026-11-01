@@ -11,6 +11,7 @@ internal class MemoryThread : IDisposable
 	private readonly Thread _Thread;
 
 	private System.Timers.Timer _Timer;
+	private static int _cleaning;
 
 	public MemoryThread()
 	{
@@ -36,6 +37,7 @@ internal class MemoryThread : IDisposable
 
 	public static void Clean()
 	{
+		if (Interlocked.Exchange(ref _cleaning, 1) != 0) return;
 		try
 		{
 			foreach (Level item in ResourcesManager.m_vInMemoryLevels.Values.ToList())
@@ -49,11 +51,12 @@ internal class MemoryThread : IDisposable
 			int count = ResourcesManager.GetOnlinePlayerCount();
 				Program.UpdateTitle();
 			Program.OP = count;
-			GC.Collect(GC.MaxGeneration);
-			GC.WaitForPendingFinalizers();
+			// Let the runtime schedule collections. A forced full-GC/finalizer
+			// barrier every six seconds stalls all players as the heap grows.
 		}
 		catch (Exception)
 		{
 		}
+		finally { Volatile.Write(ref _cleaning, 0); }
 	}
 }

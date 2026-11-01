@@ -21,8 +21,8 @@ namespace UCS.Database
             var activityLogsCollection = Mongo.ActivityLogs;
 
             var avatarIdIndex = new CreateIndexModel<BsonDocument>(
-                Builders<BsonDocument>.IndexKeys.Ascending("AvatarId"),
-                new CreateIndexOptions { Name = "idx_avatar_timestamp", Background = true }
+                Builders<BsonDocument>.IndexKeys.Ascending("AvatarId").Descending("Timestamp").Descending("_id"),
+                new CreateIndexOptions { Name = "idx_avatar_timestamp_id", Background = true }
             );
 
             var timestampIndex = new CreateIndexModel<BsonDocument>(

@@ -116,12 +116,12 @@ internal static class RankingListManager
 	private static List<PlayerSnapshot> LoadSnapshots()
 	{
 		List<PlayerSnapshot> snapshots = new List<PlayerSnapshot>();
-		foreach (string path in GameStateStore.EnumerateFiles("Saves/pp", "*.json"))
+		foreach (string avatarJson in GameStateStore.ReadPlayerAvatars())
 		{
 			JObject save;
 			try
 			{
-				save = JObject.Parse(GameStateStore.ReadAllText(path));
+				save = JObject.Parse(avatarJson);
 			}
 			catch (Exception ex) when (ex is JsonException || ex is FileNotFoundException)
 			{

@@ -16,6 +16,8 @@ The runner creates its own MongoDB process bound to `127.0.0.1` on an available 
 
 The checks exercise:
 
+- Pool/deadline URI precedence, acknowledged counter-floor reuse, and command-count regressions: twenty player saves use twenty commands; a thousand-avatar ranking uses cursor batches rather than a read per player.
+- Projected old-image chunk cleanup for paired/component writes, account snapshot hydration, autosave failure isolation, stale/logout snapshot rejection, indexed reconnect lookup, and the compound recent-activity index. These use an isolated persistence fixture, not a full map/gameplay simulation or a production-capacity load test.
 - BSON objects, arrays, scalar roots, Unicode and exact signed 64-bit integers; immutable asset seeds and Mongo overrides.
 - Atomic avatar/home pairs, concurrent reads and writes, first creation without overwriting existing data, component updates and rejection of corrupt or incomplete existing players.
 - Shared atomic game/web player IDs, concurrent case-insensitive registration, password and token checks, explicit stable credential IDs and protection of current credentials against an older import.

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
@@ -20,7 +21,14 @@ internal static class GameStateStore
     private const int ChunkSize = 1024 * 1024;
     private const string BlobMarker = "__hbsMongoBlob";
     private static readonly object InitLock = new object();
-    private static bool _initialized;
+    private static volatile bool _initialized;
+    // Only acknowledged counter floors are cached. Mongo counters are monotonic;
+    // saving existing players must not contend on one shared counter document.
+    private static readonly ConcurrentDictionary<string, long> ReservedIds = new ConcurrentDictionary<string, long>();
+    private static readonly object CounterLock = new object();
+    private static ProjectionDefinition<BsonDocument> BlobProjection(params string[] fields) =>
+        new BsonDocument(fields.ToDictionary(field => field + "." + BlobMarker, field => (BsonValue)1))
+            .Add("_id", 0);
     private static readonly JsonWriterSettings JsonSettings = new JsonWriterSettings
     {
         OutputMode = JsonOutputMode.RelaxedExtendedJson
@@ -36,6 +44,7 @@ internal static class GameStateStore
 
     public static void Initialize()
     {
+        if (_initialized) return;
         lock (InitLock)
         {
             if (_initialized) return;
@@ -96,8 +105,8 @@ internal static class GameStateStore
         Initialize();
         key = NormalizeKey(key);
         return PlayerKey(key, out long id, out bool _)
-            ? Players.Find(PlayerFilter(id)).Limit(1).FirstOrDefault() != null
-            : States.Find(Builders<BsonDocument>.Filter.Eq("_id", key)).Limit(1).FirstOrDefault() != null;
+            ? Players.Find(PlayerFilter(id)).Project(Builders<BsonDocument>.Projection.Include("_id")).Limit(1).FirstOrDefault() != null
+            : States.Find(Builders<BsonDocument>.Filter.Eq("_id", key)).Project(Builders<BsonDocument>.Projection.Include("_id")).Limit(1).FirstOrDefault() != null;
     }
 
     public static bool TryReadAllText(string key, out string json)
@@ -160,7 +169,8 @@ internal static class GameStateStore
         BsonDocument old = States.FindOneAndUpdate(Builders<BsonDocument>.Filter.Eq("_id", key),
             Builders<BsonDocument>.Update.Set("Value", value).Set("Revision", Guid.NewGuid().ToString("N"))
                 .Set("UpdatedAtUtc", DateTime.UtcNow),
-            new FindOneAndUpdateOptions<BsonDocument> { IsUpsert = true, ReturnDocument = ReturnDocument.Before });
+            new FindOneAndUpdateOptions<BsonDocument> { IsUpsert = true, ReturnDocument = ReturnDocument.Before,
+                Projection = BlobProjection("Value") });
         CleanupPayload(old?.GetValue("Value", BsonNull.Value), value);
     }
 
@@ -192,7 +202,8 @@ internal static class GameStateStore
         key = NormalizeKey(key);
         if (PlayerKey(key, out long _, out bool _))
             throw new InvalidOperationException("Player components cannot be deleted separately");
-        BsonDocument old = States.FindOneAndDelete(Builders<BsonDocument>.Filter.Eq("_id", key));
+        BsonDocument old = States.FindOneAndDelete(Builders<BsonDocument>.Filter.Eq("_id", key),
+            new FindOneAndDeleteOptions<BsonDocument> { Projection = BlobProjection("Value") });
         CleanupPayload(old?.GetValue("Value", BsonNull.Value), null);
     }
 
@@ -244,17 +255,18 @@ internal static class GameStateStore
     public static void WritePlayer(long id, string avatarJson, string homeJson)
     {
         Initialize();
-        ValidatePlayer(id, avatarJson, homeJson);
+        var parsed = ValidatePlayer(id, avatarJson, homeJson);
         // Reserve first: a counter failure must not report an already committed
         // player/reward write as failed. Gaps in numeric IDs are harmless.
         ReserveIdCore("player", id);
-        BsonValue avatar = PreparePayload("Saves/pp/" + id + ".json", avatarJson);
-        BsonValue home = PreparePayload("Saves/level/" + id + ".json", homeJson);
+        BsonValue avatar = PreparePayload("Saves/pp/" + id + ".json", avatarJson, parsed.Avatar);
+        BsonValue home = PreparePayload("Saves/level/" + id + ".json", homeJson, parsed.Home);
         BsonDocument old = Players.FindOneAndUpdate(PlayerFilter(id),
             Builders<BsonDocument>.Update.SetOnInsert("_id", id).Set("PlayerId", id)
                 .Set("Avatar", avatar).Set("Home", home).Set("Revision", Guid.NewGuid().ToString("N"))
                 .Set("UpdatedAtUtc", DateTime.UtcNow).SetOnInsert("CreatedAtUtc", DateTime.UtcNow),
-            new FindOneAndUpdateOptions<BsonDocument> { IsUpsert = true, ReturnDocument = ReturnDocument.Before });
+            new FindOneAndUpdateOptions<BsonDocument> { IsUpsert = true, ReturnDocument = ReturnDocument.Before,
+                Projection = BlobProjection("Avatar", "Home") });
         CleanupPayload(old?.GetValue("Avatar", BsonNull.Value), avatar);
         CleanupPayload(old?.GetValue("Home", BsonNull.Value), home);
     }
@@ -264,7 +276,7 @@ internal static class GameStateStore
         Initialize();
         ValidatePlayer(id, avatarJson, homeJson);
         ReserveIdCore("player", id);
-        if (Players.Find(PlayerFilter(id)).FirstOrDefault() != null) return;
+        if (Players.Find(PlayerFilter(id)).Project(Builders<BsonDocument>.Projection.Include("_id")).FirstOrDefault() != null) return;
         BsonValue avatar = PreparePayload("Saves/pp/" + id + ".json", avatarJson);
         BsonValue home = PreparePayload("Saves/level/" + id + ".json", homeJson);
         try
@@ -295,7 +307,8 @@ internal static class GameStateStore
         BsonValue value = PreparePayload("Saves/" + (field == "Avatar" ? "pp/" : "level/") + id + ".json", json);
         BsonDocument old = Players.FindOneAndUpdate(PlayerFilter(id), Builders<BsonDocument>.Update
             .Set(field, value).Set("PlayerId", id).Set("Revision", Guid.NewGuid().ToString("N"))
-            .Set("UpdatedAtUtc", DateTime.UtcNow));
+            .Set("UpdatedAtUtc", DateTime.UtcNow),
+            new FindOneAndUpdateOptions<BsonDocument> { Projection = BlobProjection(field) });
         if (old == null) throw new InvalidOperationException("Player was deleted during save: " + id);
         CleanupPayload(old.GetValue(field, BsonNull.Value), value);
     }
@@ -306,6 +319,32 @@ internal static class GameStateStore
         return Players.Find(Builders<BsonDocument>.Filter.Empty)
             .Project(Builders<BsonDocument>.Projection.Include("PlayerId").Include("_id")).ToList()
             .Select(document => NumericId(document)).Where(id => id > 0).Distinct().OrderBy(id => id).ToList();
+    }
+
+    // Ranking scans use one cursor and never fetch home payloads. Legacy JSON
+    // strings and chunked avatars remain readable; only a concurrent blob
+    // replacement needs the normal paired-read retry path.
+    public static IEnumerable<string> ReadPlayerAvatars()
+    {
+        Initialize();
+        using (var cursor = Players.Find(FilterDefinition<BsonDocument>.Empty, new FindOptions { BatchSize = 256 })
+            .Project(Builders<BsonDocument>.Projection.Include("PlayerId").Include("Avatar").Include("AvatarJson"))
+            .ToCursor())
+        {
+            while (cursor.MoveNext())
+            foreach (BsonDocument document in cursor.Current)
+            {
+                long id = NumericId(document);
+                if (id <= 0) continue;
+                string json;
+                try { json = ReadPlayerComponent(document, "Avatar", "AvatarJson"); }
+                catch (InvalidDataException)
+                {
+                    if (!TryReadPlayer(id, out json, out _)) continue;
+                }
+                yield return json;
+            }
+        }
     }
 
     public static long GetMaximumPlayerId() { Initialize(); return GetMaximumPlayerIdCore(); }
@@ -326,7 +365,8 @@ internal static class GameStateStore
                 Builders<BsonDocument>.Filter.Type(field, BsonType.Int64),
                 Builders<BsonDocument>.Filter.Type(field, BsonType.Int32));
             BsonDocument doc = Collection(collection).Find(filter)
-                .Sort(Builders<BsonDocument>.Sort.Descending(field)).Limit(1).FirstOrDefault();
+                .Sort(Builders<BsonDocument>.Sort.Descending(field))
+                .Project(Builders<BsonDocument>.Projection.Include(field)).Limit(1).FirstOrDefault();
             if (doc != null) maximum = Math.Max(maximum, doc[field].ToInt64());
         }
         return maximum;
@@ -349,33 +389,43 @@ internal static class GameStateStore
                 Builders<BsonDocument>.Update.Inc("Value", 1L),
                 new FindOneAndUpdateOptions<BsonDocument> { ReturnDocument = ReturnDocument.After });
         }
-        return result["Value"].ToInt64();
+        long allocated = result["Value"].ToInt64();
+        ReservedIds.AddOrUpdate(counter, allocated, (_, current) => Math.Max(current, allocated));
+        return allocated;
     }
 
     public static void ReserveId(string counter, long minimum) { Initialize(); ReserveIdCore(counter, minimum); }
 
     private static void ReserveIdCore(string counter, long minimum)
     {
-        try
+        minimum = Math.Max(0L, minimum);
+        if (ReservedIds.TryGetValue(counter, out long known) && known >= minimum) return;
+        lock (CounterLock)
         {
-            Counters.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", counter),
-                Builders<BsonDocument>.Update.Max("Value", Math.Max(0L, minimum)), new UpdateOptions { IsUpsert = true });
-        }
-        catch (MongoWriteException error) when (error.WriteError.Category == ServerErrorCategory.DuplicateKey)
-        {
-            Counters.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", counter),
-                Builders<BsonDocument>.Update.Max("Value", Math.Max(0L, minimum)));
+            if (ReservedIds.TryGetValue(counter, out known) && known >= minimum) return;
+            try
+            {
+                Counters.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", counter),
+                    Builders<BsonDocument>.Update.Max("Value", Math.Max(0L, minimum)), new UpdateOptions { IsUpsert = true });
+            }
+            catch (MongoWriteException error) when (error.WriteError.Category == ServerErrorCategory.DuplicateKey)
+            {
+                Counters.UpdateOne(Builders<BsonDocument>.Filter.Eq("_id", counter),
+                    Builders<BsonDocument>.Update.Max("Value", Math.Max(0L, minimum)));
+            }
+            ReservedIds.AddOrUpdate(counter, minimum, (_, current) => Math.Max(current, minimum));
         }
     }
 
-    private static void ValidatePlayer(long id, string avatarJson, string homeJson)
+    private static (BsonDocument Avatar, BsonDocument Home) ValidatePlayer(long id, string avatarJson, string homeJson)
     {
         if (id <= 0) throw new ArgumentOutOfRangeException(nameof(id));
         BsonDocument avatar = BsonDocument.Parse(avatarJson);
-        BsonDocument.Parse(homeJson);
+        BsonDocument home = BsonDocument.Parse(homeJson);
         if (!avatar.TryGetValue("PlayerID", out BsonValue savedId)
             || (!savedId.IsInt32 && !savedId.IsInt64) || savedId.ToInt64() != id)
             throw new InvalidDataException("PlayerID does not match the MongoDB player key");
+        return (avatar, home);
     }
 
     private static string ReadPlayerComponent(BsonDocument document, params string[] names)
@@ -395,13 +445,12 @@ internal static class GameStateStore
     private static bool SameRevision(BsonDocument a, BsonDocument b) =>
         a.GetValue("Revision", BsonNull.Value).Equals(b.GetValue("Revision", BsonNull.Value));
 
-    private static BsonValue PreparePayload(string key, string json)
+    private static BsonValue PreparePayload(string key, string json, BsonValue parsed = null)
     {
         if (json == null) throw new ArgumentNullException(nameof(json));
         // Wrapping permits object, array and scalar JSON without changing its shape.
-        BsonValue value = BsonDocument.Parse("{\"value\":" + json + "}")["value"];
-        byte[] bytes = Encoding.UTF8.GetBytes(json);
-        if (bytes.Length <= InlineLimit)
+        BsonValue value = parsed ?? BsonDocument.Parse("{\"value\":" + json + "}")["value"];
+        if (Encoding.UTF8.GetByteCount(json) <= InlineLimit)
         {
             // BSON array indexes/type markers can be much larger than compact
             // JSON. Measure BSON too before embedding a payload in a document.
@@ -414,6 +463,7 @@ internal static class GameStateStore
                 if (measured.Length <= InlineLimit) return value;
             }
         }
+        byte[] bytes = Encoding.UTF8.GetBytes(json);
         string revision = Guid.NewGuid().ToString("N");
         int count = (bytes.Length + ChunkSize - 1) / ChunkSize;
         var chunks = new List<BsonDocument>();

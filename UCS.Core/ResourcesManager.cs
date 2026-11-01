@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using MongoDB.Driver;
 using UCS.Core.Network;
 using UCS.Helpers;
 using UCS.Logic;
@@ -25,7 +26,7 @@ internal class ResourcesManager : IDisposable
 
 	internal static ConcurrentDictionary<long, object> m_vPlayerLocks = new ConcurrentDictionary<long, object>();
 
-	internal static List<Level> m_vOnlinePlayers = new List<Level>();
+	internal static Dictionary<long, Level> m_vOnlinePlayers = new Dictionary<long, Level>();
 
 	private static readonly object OnlinePlayersLock = new object();
 
@@ -61,7 +62,7 @@ internal class ResourcesManager : IDisposable
 	{
 		lock (OnlinePlayersLock)
 		{
-			return m_vOnlinePlayers.Find((Level p) => p != null && p.Avatar != null && p.Avatar.UserID == playerId);
+			return m_vOnlinePlayers.TryGetValue(playerId, out Level player) ? player : null;
 		}
 	}
 
@@ -69,7 +70,7 @@ internal class ResourcesManager : IDisposable
 	{
 		lock (OnlinePlayersLock)
 		{
-			return m_vOnlinePlayers.ToList();
+			return m_vOnlinePlayers.Values.ToList();
 		}
 	}
 
@@ -183,7 +184,7 @@ internal class ResourcesManager : IDisposable
 	{
 		lock (OnlinePlayersLock)
 		{
-			return m_vOnlinePlayers.Contains(l);
+			return l?.Avatar != null && m_vOnlinePlayers.TryGetValue(l.Avatar.UserID, out Level current) && current == l;
 		}
 	}
 
@@ -191,7 +192,7 @@ internal class ResourcesManager : IDisposable
 	{
 		lock (OnlinePlayersLock)
 		{
-			return m_vOnlinePlayers.Any((Level p) => p != null && p.Avatar != null && p.Avatar.UserID == player_id);
+			return m_vOnlinePlayers.ContainsKey(player_id);
 		}
 	}
 
@@ -215,17 +216,11 @@ internal class ResourcesManager : IDisposable
 			Level stale = null;
 			lock (OnlinePlayersLock)
 			{
-				foreach (Level online in m_vOnlinePlayers)
-				{
-					if (online != l && online.Avatar != null && online.Avatar.UserID == l.Avatar.UserID)
-					{
-						stale = online;
-						break;
-					}
-				}
+				m_vOnlinePlayers.TryGetValue(l.Avatar.UserID, out stale);
+				if (stale == l) stale = null;
 				if (stale != null)
 				{
-					m_vOnlinePlayers.Remove(stale);
+					m_vOnlinePlayers.Remove(stale.Avatar.UserID);
 				}
 			}
 			if (stale != null)
@@ -249,16 +244,15 @@ internal class ResourcesManager : IDisposable
 			c.Player = l;
 			lock (OnlinePlayersLock)
 			{
-				if (!m_vOnlinePlayers.Contains(l))
+				if (!m_vOnlinePlayers.ContainsKey(l.Avatar.UserID))
 				{
-					m_vOnlinePlayers.Add(l);
+					m_vOnlinePlayers.Add(l.Avatar.UserID, l);
 					LoadLevel(l);
 					Program.TitleU();
 				}
 				else
 				{
-					int index = m_vOnlinePlayers.IndexOf(l);
-					m_vOnlinePlayers[index] = l;
+					m_vOnlinePlayers[l.Avatar.UserID] = l;
 				}
 			}
 		}
@@ -296,7 +290,7 @@ internal class ResourcesManager : IDisposable
 			}
 			lock (OnlinePlayersLock)
 			{
-				m_vOnlinePlayers.Remove(level);
+				m_vOnlinePlayers.Remove(playerId);
 			}
 			m_vInMemoryLevels.TryRemove(level.Avatar.UserID);
 			if (level.Client != null) m_vClients.TryRemove(level.Client.SocketHandle);
@@ -321,6 +315,8 @@ internal class ResourcesManager : IDisposable
 				catch (Exception ex)
 				{
 					Logger.WriteError($"[MongoDB] retry failed for player {entry.Key}; dirty state retained: {ex.Message}");
+					// Avoid one network deadline per pending player during an outage.
+					if (ex is MongoConnectionException || ex is TimeoutException) return;
 				}
 			}
 		}

@@ -134,6 +134,7 @@ internal static class Program
     {
         Check(GameStateStore.NextId("player") >= 100000,
             "A fresh Mongo database allocates game accounts above the reserved system-shell range");
+        ScalingChecks.Run(Check);
         GenericStateRoundTrips();
         PlayerPairSemantics();
         await AtomicPairAndEnsureConcurrency();
@@ -460,7 +461,10 @@ internal static class Program
             new AllianceMember { AvatarId = Player, Name = "leader", Level = 5, Score = 123 });
         AllianceManager.Join(alliance, new AllianceMember { AvatarId = Friend, Name = "friend", Level = 5 });
         Check(AllianceManager.Get(alliance.AllianceId)?.Members.Count == 2, "Alliance roster mutation succeeds");
-        Check(JArray.Parse(GameStateStore.ReadAllText("Config/alliances.json")).Count == 1, "Alliance roster is durable Mongo array state");
+        BsonDocument savedAlliance = MongoClan.FindClan(alliance.AllianceId);
+        Check(savedAlliance != null
+            && JsonConvert.DeserializeObject<Alliance>(savedAlliance["Data"].AsString)?.Members.Count == 2,
+            "Alliance roster is durable in its current per-alliance Clans document");
         long replayId = WriteReplay(alliance.AllianceId);
         Check(CoopReplayManager.TryLoadReplay(replayId, out string replay), "Stored coop replay can be loaded");
         Check(JObject.Parse(replay).Value<int>("end_tick") == 460, "Replay command timeline survives persistence");
@@ -473,8 +477,12 @@ internal static class Program
     {
         await ActivityLogInitializer.InitializeAsync();
         var indexes = Mongo.ActivityLogs.Indexes.List().ToList().Select(index => index["name"].AsString).ToArray();
-        Check(new[] { "idx_avatar_timestamp", "idx_timestamp", "idx_streamtype" }.All(indexes.Contains),
+        Check(new[] { "idx_avatar_timestamp_id", "idx_timestamp", "idx_streamtype" }.All(indexes.Contains),
             "Production activity initializer creates its Mongo indexes");
+        Check(Mongo.ActivityLogs.Indexes.List().ToList()
+            .Single(index => index["name"] == "idx_avatar_timestamp_id")["key"].AsBsonDocument
+            .Equals(new BsonDocument { ["AvatarId"] = 1, ["Timestamp"] = -1, ["_id"] = -1 }),
+            "Activity index matches avatar equality and both recent-history sort keys");
         var repository = new ActivityLogRepository();
         var existing = new AuthMongoRepository.ActivityLogEntry(7000, Player, 0,
             "{\"existing\":true}", DateTime.UtcNow, 4242, true);
@@ -539,6 +547,9 @@ internal static class Program
 
     private static void LegacyReadOnlyMigration()
     {
+        // Current servers persist individual Clans documents. Seed an explicit
+        // old-format Mongo blob solely to test protection against a stale import.
+        GameStateStore.WriteAllText("Config/alliances.json", JsonConvert.SerializeObject(AllianceManager.All()));
         string input = Path.Combine(Directory.GetCurrentDirectory(), "legacy-input");
         string before = DirectoryFingerprint(input);
         var previous = ReadPair(Player);
