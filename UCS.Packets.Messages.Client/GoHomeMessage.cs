@@ -205,6 +205,30 @@ internal class GoHomeMessage : Message
 			TileIndex = tile
 		};
 		ActivityLogManager.StoreActivityForActivityLog(victim, 0, invasion.SaveToJObject.ToString());
+		// The defense-log entry (type 11) is what opens the client's "X attacked
+		// you" popover — the retaliate button's home. The placed tile rides in
+		// EnemyAttack.AttackerMedals (+0x34 on the client's EnemyAttackStreamEntry):
+		// every other int of that struct is a displayed field, and the medal badge
+		// is the least prominent one. Documented cosmetic trade-off: the badge
+		// shows the tile number instead of a medal count.
+		DefenseLogAvatarStreamEntry defense = new DefenseLogAvatarStreamEntry
+		{
+			EntryID = TimeManager.getLocalTimeStamp(),
+			CreationTimeStamp = TimeManager.getLocalTimeStamp(),
+			HasEntryId = true,
+			IsNew = true,
+			EnemyAttack = new EnemyAttackData
+			{
+				Stars = 0,
+				ScoreChange = 0,
+				AttackerLevel = 1,
+				AttackerMedals = tile,
+				AttackerId = attacker,
+				AttackerNumberOnePosCounter = 0,
+				AttackerName = PvpTargetStore.OpponentName(attacker)
+			}
+		};
+		ActivityLogManager.StoreActivityForActivityLog(victim, 0, defense.SaveToJObject.ToString());
 		Device victimDevice = ResourcesManager.GetOnlinePlayerDevice(victim);
 		if (victimDevice == null || !ResourcesManager.IsPlayerOnline(victim))
 		{
@@ -242,9 +266,12 @@ internal class GoHomeMessage : Message
 				VictoryPoint = opponent.m_vScore
 			}
 		}.Send();
+		defense.EnemyAttack.AttackerName = opponent.AvatarName;
+		defense.EnemyAttack.AttackerLevel = opponent.AvatarLevel;
 		victimDevice.SendAvatarStreamEntry(invasion, 0);
+		victimDevice.SendAvatarStreamEntry(defense, 0);
 		Logger.Write($"[Retaliate] victim {victim} is online — pushed attacker {attacker} " +
-			$"'{opponent.AvatarName}' as tile {tile} (invasion log entry sent).");
+			$"'{opponent.AvatarName}' as tile {tile} (invasion + defense log entries sent).");
 	}
 
 	private static int AddCapped(int current, int amount, int cap)
