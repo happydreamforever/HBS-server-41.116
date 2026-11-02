@@ -131,7 +131,7 @@ def main():
     outage = None
     result = {'database': database, 'production_state_accessed': False,
               'database_mode': 'disposable MongoDB; no SQL/Redis; readonly stale Saves fixtures',
-              'read_only_saves_enforced': os.geteuid() != 0, 'stages': []}
+              'read_only_saves_enforced': os.geteuid() != 0 if hasattr(os, 'geteuid') else os.name != 'nt', 'stages': []}
     try:
         if not args.no_build:
             run([args.dotnet, 'restore', str(PROJECT), '--ignore-failed-sources', '--verbosity', 'quiet'],
@@ -154,7 +154,8 @@ def main():
             mongod = subprocess.Popen([
                 args.mongod, '--bind_ip', '127.0.0.1', '--port', str(port),
                 '--dbpath', str(mongo_path), '--logpath', str(output / 'mongod.log'),
-                '--logappend', '--nounixsocket', '--wiredTigerCacheSizeGB', '0.25',
+                '--logappend', *([] if os.name == 'nt' else ['--nounixsocket']),
+                '--wiredTigerCacheSizeGB', '0.25',
                 '--setParameter', 'diagnosticDataCollectionEnabled=false',
             ], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             result['mongo_process_owned'] = True

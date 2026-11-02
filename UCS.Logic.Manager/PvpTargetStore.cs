@@ -324,6 +324,93 @@ internal static class PvpTargetStore
 		}
 	}
 
+	// Retaliation: after a confirmed PvP raid, the victim must be able to
+	// strike back. Places the ATTACKER on the victim's archipelago — over a
+	// destroyed placement only (the primary tile first, then any explored
+	// player tile), so a live untouched matchmaking target is never wiped.
+	// Returns the chosen tile, or -1 when the victim's map had no destroyed
+	// slot, the pair is invalid, or the attacker already sits there alive
+	// (nothing to place). The victim picks the base up from the next login
+	// blob; a connected victim additionally gets the same AddMapTileCommand
+	// push the Find-new-opponent replacement uses.
+	public static int PlaceRevengeTarget(long victimId, long attackerId)
+	{
+		return PlaceRevengeTarget(victimId, attackerId, false);
+	}
+
+	// allowLiveFallback: when the victim's map has no destroyed slot, replace
+	// the PRIMARY target's opponent anyway instead of giving up. The retaliate
+	// flow needs this - a victim whose every slot is a live, un-attacked target
+	// (the usual case) otherwise gets NO defense log at all and can never
+	// strike back. Same trade the Find-new-opponent replacement makes, just
+	// with a specific player.
+	public static int PlaceRevengeTarget(long victimId, long attackerId, bool allowLiveFallback)
+	{
+		if (victimId <= 0 || attackerId <= 0 || victimId == attackerId)
+		{
+			return -1;
+		}
+		lock (Lock)
+		{
+			EnsurePlayer(victimId);
+			JObject e = Entry(victimId);
+			JObject tiles = e?["tiles"] as JObject;
+			if (tiles == null)
+			{
+				return -1;
+			}
+			foreach (JProperty property in tiles.Properties())
+			{
+				JObject row = (JObject)property.Value;
+				if ((row.Value<long?>("opponent") ?? 0) == attackerId && row.Value<bool?>("destroyed") != true)
+				{
+					return int.Parse(property.Name);
+				}
+			}
+			int primary = e.Value<int?>("tile") ?? DefaultTile;
+			string chosen = null;
+			if (tiles[primary.ToString()] is JObject prow && prow.Value<bool?>("destroyed") == true)
+			{
+				chosen = primary.ToString();
+			}
+			else
+			{
+				foreach (JProperty property in tiles.Properties())
+				{
+					if (((JObject)property.Value).Value<bool?>("destroyed") == true)
+					{
+						chosen = property.Name;
+						break;
+					}
+				}
+			}
+			if (chosen == null && allowLiveFallback &&
+				tiles[primary.ToString()] is JObject live &&
+				(live.Value<long?>("opponent") ?? 0) != attackerId)
+			{
+				long displaced = live.Value<long?>("opponent") ?? 0;
+				live["opponent"] = attackerId;
+				live["destroyed"] = false;
+				Save();
+				Logger.Write($"[PvpTarget] player {victimId}: RETALIATE placement replaced the primary tile {primary}'s " +
+					$"opponent {displaced} with attacker {attackerId} '{OpponentName(attackerId)}' (no destroyed slot existed).");
+				return primary;
+			}
+			if (chosen == null)
+			{
+				Logger.Write($"[PvpTarget] player {victimId}: no destroyed placement for the retaliate target " +
+					$"{attackerId} '{OpponentName(attackerId)}' (every slot is a live, un-attacked target).");
+				return -1;
+			}
+			int tile = int.Parse(chosen);
+			tiles[chosen] = TileEntry(attackerId, false);
+			Save();
+			Logger.Write($"[PvpTarget] player {victimId}: RETALIATE placement — tile {tile} (region {tile >> 8}, " +
+				$"node {tile & 255}) now belongs to attacker {attackerId} '{OpponentName(attackerId)}' (alive).");
+			return tile;
+		}
+	}
+
 	// A random REAL saved avatar other than the requester, mirroring
 	// RematchMakePlayerCommand's picker. Ids below 100000 are system shells
 	// ("Commander"); the requester's own id is the single-account mirror

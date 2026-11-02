@@ -12,6 +12,8 @@ internal static class AvatarStreamEntryFactory
 		{
 			case 6:
 				return new BattleLogSummaryAvatarStreamEntry();
+			case 10:
+				return new InvasionStreamEntry();
 			case 11:
 				return new DefenseLogAvatarStreamEntry();
 			case 12:

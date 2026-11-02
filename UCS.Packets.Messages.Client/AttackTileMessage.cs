@@ -60,6 +60,27 @@ internal class AttackTileMessage : Message
 			Device.PendingBattleBonusEligible = pvpOwner != attacker;
 			return;
 		}
+		// Plain "Enemy Base" npc islands: EnemyBasePlayerId pins a real saved
+		// player behind them (scout and attack both serve their actual base).
+		// The battle arms exactly like the placed-PvP branch above so the
+		// confirmed victory settles as PvP and lands in that player's battle
+		// log with the retaliate path.
+		if (EnemyBaseTarget.IsEnemyBaseTile(Device, LevelID) && EnemyBaseTarget.PlayerExists())
+		{
+			long enemyId = EnemyBaseTarget.PlayerId();
+			Logger.Write($"[EnemyBase] attacking tile {LevelID} -> enemy player {enemyId} " +
+				$"'{PvpTargetStore.OpponentName(enemyId)}'; serving their saved base on the NPC battle wire (24133).");
+			new NpcDataMessage(Device)
+			{
+				LevelID = LevelID,
+				AttackPlayerID = enemyId
+			}.Send();
+			Device.ClearPendingBattle();
+			Device.PendingBattleTargetId = enemyId;
+			Device.PendingBattleIsNpc = false;
+			Device.PendingBattleBonusEligible = true;
+			return;
+		}
 		if (LevelID == 0)
 		{
 			new NpcDataMessage(Device)

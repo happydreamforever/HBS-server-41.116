@@ -2,6 +2,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net8.0</TargetFramework>
+    <!-- Dev machines may only carry a newer runtime than the target. -->
+    <RollForward>Major</RollForward>
     <StartupObject>MongoPersistence.Tests.Program</StartupObject>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
     <LangVersion>12.0</LangVersion>
