@@ -1,6 +1,8 @@
+using System;
 using UCS.Core;
 using UCS.Core.Network;
 using UCS.Helpers.Binary;
+using UCS.Logic;
 using UCS.Logic.Manager;
 using UCS.Packets.Messages.Server;
 
@@ -42,6 +44,7 @@ internal class AttackTileMessage : Message
 		{
 			Logger.Write($"[PvpTarget] attacking tile {LevelID} -> owner {pvpOwner} " +
 				$"'{PvpTargetStore.OpponentName(pvpOwner)}'; serving their saved base on the NPC battle wire (24133).");
+			ChargeRetaliateDiamonds(attacker);
 			new NpcDataMessage(Device)
 			{
 				LevelID = LevelID,
@@ -95,6 +98,49 @@ internal class AttackTileMessage : Message
 			{
 				LevelID = LevelID
 			}.Send();
+		}
+	}
+
+	// The retaliate button costs 10 diamonds. The patched client pays
+	// predictively (LogicClientAvatar::useDiamonds inside the rewritten
+	// popover handler) exactly like the stock game's predictive spends, so it
+	// must NOT receive a diamond sync here - a 24111/type 5 correction would
+	// apply on top of its local deduction and double-count. The server just
+	// mirrors the spend into the authoritative save (modified clients that
+	// skipped the client-side gate lose the diamonds silently; a player the
+	// server believes too poor still gets the attack, the client-side gate is
+	// what keeps the button honest). Placed-PvP targets only: plain "Enemy
+	// Base" islands and npc attacks stay free.
+	private const int RetaliateCost = 10;
+
+	private void ChargeRetaliateDiamonds(long attacker)
+	{
+		ClientAvatar avatar = Device.Player?.Avatar;
+		if (avatar == null)
+		{
+			return;
+		}
+		lock (ResourcesManager.GetPlayerLock(avatar.UserID))
+		{
+			int previous = avatar.Resource_Diamonds;
+			int charged = Math.Min(RetaliateCost, previous);
+			if (charged <= 0)
+			{
+				Logger.Write($"[Retaliate] no diamonds to charge: player={attacker}, balance={previous}.");
+				return;
+			}
+			avatar.Resource_Diamonds = previous - charged;
+			try
+			{
+				PlayerSaveMysqlMirror.Save(Device.Player);
+			}
+			catch (Exception ex)
+			{
+				avatar.Resource_Diamonds = previous;
+				Logger.WriteError($"[Retaliate] charge persist failed for player {attacker}: {ex}");
+				return;
+			}
+			Logger.Write($"[Retaliate] charged {charged} diamonds: player={attacker}, balance={previous} -> {avatar.Resource_Diamonds}.");
 		}
 	}
 }
