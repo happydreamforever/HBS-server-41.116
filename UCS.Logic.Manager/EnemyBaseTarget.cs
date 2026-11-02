@@ -37,7 +37,10 @@ internal static class EnemyBaseTarget
     // True when the tile is a plain npc island for THIS attacker: no
     // PvpTargetStore placement lives on it (those keep their own real
     // opponents and retaliate flow) and the regions.csv node is an npc base
-    // node - the same node names NpcDataMessage binds npc rows by.
+    // node - the same node names NpcDataMessage binds npc rows by. The home
+    // region's islands are the scripted tutorial fights and the boss tiles
+    // keep their event battles (the same exclusions the 24133 binding makes),
+    // so the pin only claims generic enemy bases in explored regions.
     internal static bool IsEnemyBaseTile(Device device, int tile)
     {
         if (device?.Player?.Avatar == null || tile <= 0)
@@ -59,7 +62,22 @@ internal static class EnemyBaseTarget
         string nodeName = regions?.Nodes != null && nodeIdx >= 0 && nodeIdx < regions.Nodes.Length
             ? regions.Nodes[nodeIdx]
             : null;
-        return string.Equals(nodeName, "npc_base", StringComparison.Ordinal)
+        bool npcNode = string.Equals(nodeName, "npc_base", StringComparison.Ordinal)
             || string.Equals(nodeName, "npc_outpost", StringComparison.Ordinal);
+        if (!npcNode)
+        {
+            return false;
+        }
+        // Logged at debug so a tap on a special island explains why it stayed
+        // vanilla - the tutorial island sits right next to the home island and
+        // reads as just another "Enemy Base!" on the map.
+        if ((tile >> 8) == 0 ||
+            tile == ClientAvatar.DrTTropicalTile || tile == ClientAvatar.DrTVolcanoTile ||
+            tile == 14848 || tile == ClientAvatar.GearheartTile)
+        {
+            Logger.WriteDebug($"[EnemyBase] tile {tile} skipped - home-region tutorial or boss island, keeping its vanilla battle.");
+            return false;
+        }
+        return true;
     }
 }
