@@ -71,6 +71,13 @@ internal class Device
 	internal bool   PendingBattleIsNpc       = false;
 	internal bool PendingBattleBonusEligible;
 
+	// High-Scores "Visit" scout: set in VisitedHomeDataMessage when a ranking
+	// visit (TileIndex -1) was answered with the sentinel placement tile, so
+	// AttackTileMessage can route the Attack! press to the VISITED player
+	// instead of resolving the sentinel tile's own placement. Only honoured
+	// while PlayerState stays VISIT.
+	internal bool   PendingBattleIsVisit     = false;
+
 	// Live Hammerman defence uses its own action/result tracking and never
 	// enters the normal NPC/PvP loot or attack-history settlement.
 	internal bool   PendingBattleIsHammermanDefence = false;
@@ -110,6 +117,7 @@ internal class Device
 		PendingBattleTargetId = 0L;
 		PendingBattleIsNpc = false;
 		PendingBattleBonusEligible = false;
+		PendingBattleIsVisit = false;
 		PendingBattleIsHammermanDefence = false;
 		PendingBattleIsCoop = false;
 		PendingMegabaseLevelFile = null;

@@ -45,6 +45,23 @@ internal class VisitedHomeDataMessage : Message
 					"on this tile, leaving the address unresolved.");
 			}
 		}
+		// High-Scores "Visit" (PlayerRankItem) sends the SAME 14113 as the map
+		// scout but with TileIndex = -1 — a ranked player has no archipelago
+		// tile. Echoing -1 back makes the client's 24113 handler feed
+		// setGameMode a -1 tile, which renders the view-only visit HUD (no
+		// Attack! button, no victory-reward panel), while the map scout of the
+		// very same base gets the full scout HUD from its real tile. Echo the
+		// default placement tile as a sentinel instead: the client enters the
+		// exact scout state, and PendingBattleIsVisit (set below) makes the
+		// Attack! press on that screen resolve to THIS visited player through
+		// the pending target rather than the sentinel tile's own placement.
+		bool rankingVisit = TileIndex == -1 && PlayerID > 0L && PlayerID < 0x100000000L;
+		if (rankingVisit)
+		{
+			TileIndex = PvpTargetStore.DefaultTile;
+			Logger.Write($"[VisitAttack] ranking visit of {PlayerID} '{PvpTargetStore.OpponentName(PlayerID)}': " +
+				$"echoing sentinel tile {TileIndex} so the client opens the scout HUD.");
+		}
 		Device.PlayerState = State.VISIT;
 		Device.Player.Avatar.CalculateAvatarExp();
 		// P1/P2: remember the visited player so the next attack can replay against them
@@ -66,6 +83,10 @@ internal class VisitedHomeDataMessage : Message
 			Logger.WriteDebug($"VistedHomeDataMessage: PlayerID {PlayerID} missing, falling back to visitor's own home ({Device.Player.Avatar.UserID})");
 			PlayerID = Device.Player.Avatar.UserID;
 		}
+		// Armed after the fallback above: the fallback can reassign PlayerID to
+		// the visitor's own id, and a self-visit must never route an attack
+		// through the pending target.
+		Device.PendingBattleIsVisit = rankingVisit && PlayerID != Device.Player.Avatar.UserID;
 		ClientAvatar clientAvatar = new ClientAvatar();
 		if (PlayerID == Device.Player.Avatar.UserID)
 		{
