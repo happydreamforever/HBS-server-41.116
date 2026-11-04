@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using UCS.Core;
 using UCS.Core.Network;
 using UCS.Helpers.List;
@@ -67,5 +69,11 @@ internal class AvatarRankingListMessage : Message
 			}
 		}
 		Data.AddInt(RankingType);
+		// Wire-truth log for the High Scores hang: dumps the exact payload the
+		// client must parse (count / RankingType / first entries / full hex), so
+		// a misparse can be replayed offline against the client's decode.
+		Logger.Write($"[Rankings] 24403 encode: type={RankingType} entries={entries.Count} bytes={Data.Count} " +
+			$"first={string.Join(" | ", entries.Take(3).Select(e => $"#{e.Order} {e.PlayerName}(id={e.PlayerID},vp={e.Score},lvl={e.Level},n1={e.NumberOnePosCounter})"))}");
+		Logger.Write($"[Rankings] 24403 payload hex: {BitConverter.ToString(Data.ToArray())}");
 	}
 }

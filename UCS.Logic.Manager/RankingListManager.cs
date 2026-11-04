@@ -38,6 +38,12 @@ internal static class RankingListManager
 	internal const int RankingTypeGlobalMegabase = 4;
 	internal const int RankingTypeCustomMegabase = 5;
 
+	// Leaderboards ship the top 100 only, like the official servers. The client
+	// builds a full PlayerRankItem (UI object + text layout) per entry on its UI
+	// thread — a 3000+ entry list wedged it solid (High Scores spinner frozen,
+	// frame diffs bit-identical, live-reprobed 11/03).
+	internal const int MaxEntries = 100;
+
 	private sealed class PlayerSnapshot
 	{
 		internal long PlayerID;
@@ -83,6 +89,7 @@ internal static class RankingListManager
 		List<PlayerSnapshot> ordered = selection
 			.OrderByDescending(s => megabase ? s.MegabaseScore : s.VictoryPoint)
 			.ThenBy(s => s.PlayerID)
+			.Take(MaxEntries)
 			.ToList();
 
 		List<AvatarRankingEntryData> entries = new List<AvatarRankingEntryData>(ordered.Count);
