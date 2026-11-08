@@ -1,22 +1,22 @@
 # MongoDB persistence integration checks
 
-This executable compiles the production server sources into a .NET 8 test host and calls the actual persistence, credentials, outpost, alliance and coop replay classes. It does not start the game TCP listener. The server's target framework remains unchanged.
+This executable compiles the production server sources into a .NET Core 3.1 test host and calls the actual persistence, credentials, outpost, alliance and coop replay classes. It does not start the game TCP listener. The fixture and production application use the same target framework; major-version runtime roll-forward is disabled.
 
 Run from the repository root:
 
 ```bash
 python3 tests/MongoPersistence.Tests/run.py \
-  --dotnet /tmp/coop-dotnet/dotnet \
+  --dotnet /path/to/dotnet31/dotnet \
   --packages /tmp/coop-nuget
 ```
 
-Prerequisites are Python 3, a .NET 8 SDK and `mongod` on `PATH` (or pass `--mongod /path/to/mongod`). The first restore needs the referenced packages available in the NuGet cache or online. Use `--no-build` only when the production sources have not changed since the preceding build.
+Prerequisites are Python 3.6 or newer, .NET Core SDK 3.1.426 with its 3.1 runtime and `mongod` on `PATH` (or pass `--mongod /path/to/mongod`). See [the runtime build guide](../../docs/BUILD_NETCORE31.md) for native runtime dependencies. The first restore needs the referenced packages available in the NuGet cache or online, including the build-only compiler toolset selected by `Directory.Build.props`. Use `--no-build` only when the production sources have not changed since the preceding build. The runner defaults to `dotnet` on `PATH`; `--dotnet` can select a specific installation.
 
 The runner creates its own MongoDB process bound to `127.0.0.1` on an available port, a unique `hbs_test_*` database, a private data directory and an isolated working directory. It stops only that known child process. It does not read the server's connection configuration or connect to its configured database. The write stage refuses nonempty test databases.
 
 The checks exercise:
 
-- Pool/deadline URI precedence, acknowledged counter-floor reuse, and command-count regressions: twenty player saves use twenty commands; a thousand-avatar ranking uses cursor batches rather than a read per player.
+- Pool/deadline URI precedence, acknowledged counter-floor reuse, and command-count regressions: twenty player saves use twenty commands; a cursor returns all thousand benchmark avatars while the leaderboard returns their correctly ordered top 100, both with bounded query counts.
 - Projected old-image chunk cleanup for paired/component writes, account snapshot hydration, autosave failure isolation, stale/logout snapshot rejection, indexed reconnect lookup, and the compound recent-activity index. These use an isolated persistence fixture, not a full map/gameplay simulation or a production-capacity load test.
 - BSON objects, arrays, scalar roots, Unicode and exact signed 64-bit integers; immutable asset seeds and Mongo overrides.
 - Atomic avatar/home pairs, concurrent reads and writes, first creation without overwriting existing data, component updates and rejection of corrupt or incomplete existing players.

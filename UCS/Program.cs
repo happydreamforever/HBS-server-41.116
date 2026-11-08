@@ -139,7 +139,7 @@ internal class Program
 			ShutdownRequested.Set();
 			// ProcessExit can be raised by a command on a connection callback;
 			// do not wait forever for that callback to finish its own shutdown.
-			ShutdownFinished.Wait(TimeSpan.FromSeconds(20));
+			if (ShutdownFinished.Wait(TimeSpan.FromSeconds(20))) Environment.ExitCode = 0;
 		};
 		Console.CancelKeyPress += cancelled;
 		AppDomain.CurrentDomain.ProcessExit += exiting;

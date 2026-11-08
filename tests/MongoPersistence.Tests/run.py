@@ -109,7 +109,7 @@ def stage_result(log):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--dotnet', default='/tmp/coop-dotnet/dotnet')
+    parser.add_argument('--dotnet', default=shutil.which('dotnet') or 'dotnet')
     parser.add_argument('--mongod', default=shutil.which('mongod'))
     parser.add_argument('--packages', default='/tmp/coop-nuget')
     parser.add_argument('--output', type=Path)
@@ -138,7 +138,7 @@ def main():
                 output / 'restore.log', environment, timeout=240)
             run([args.dotnet, 'build', str(PROJECT), '-c', 'Release', '--no-restore', '--verbosity', 'quiet'],
                 output / 'build.log', environment, timeout=180)
-        assembly = PROJECT.parent / 'bin/Release/net8.0/MongoPersistence.Tests.dll'
+        assembly = PROJECT.parent / 'bin/Release/netcoreapp3.1/MongoPersistence.Tests.dll'
         if not assembly.is_file():
             raise FileNotFoundError(f'Build the integration project first: {assembly}')
         external_uri = os.environ.get('HBS_TEST_MONGO_URI')

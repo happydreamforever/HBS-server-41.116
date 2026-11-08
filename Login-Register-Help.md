@@ -1,5 +1,10 @@
 # Login / Register Help
 
+> Historical guide: the MySQL account store and setup below have been replaced
+> by MongoDB-authoritative persistence. Current build/runtime instructions are in
+> [BUILD_NETCORE31.md](docs/BUILD_NETCORE31.md) and
+> [MONGODB_PERSISTENCE.md](docs/MONGODB_PERSISTENCE.md).
+
 End-to-end guide for the HTTP login system grafted on top of the original
 Boom Beach private-server codebase. Covers what was added, how it works,
 how to build and run on Windows, and how to troubleshoot.

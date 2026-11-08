@@ -1,7 +1,7 @@
 [Unit]
 Description=HBS game server (Boom Beach private server)
-After=network.target mysql.service mariadb.service redis.service
-Wants=mysql.service
+After=network-online.target mongod.service
+Wants=network-online.target mongod.service
 
 [Service]
 Type=simple

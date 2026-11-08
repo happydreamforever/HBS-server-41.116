@@ -6,7 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Load the built production server; no avatar or map serialization stubs. -->
-    <Reference Include="HBS"><HintPath>../../bin/Release/net48/HBS.exe</HintPath></Reference>
+    <Reference Include="HBS"><HintPath>../../bin/Release/netcoreapp3.1/HBS.dll</HintPath></Reference>
     <Reference Include="Newtonsoft.Json"><HintPath>../../Newtonsoft.Json.dll</HintPath></Reference>
   </ItemGroup>
 </Project>

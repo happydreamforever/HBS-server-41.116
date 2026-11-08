@@ -403,7 +403,11 @@ internal static class Program
             "Retaliation places the attacker on the destroyed primary slot, alive");
         Check(PvpTargetStore.PlaceRevengeTarget(Player, Player) == -1,
             "Retaliation refuses the victim's own id as the placed target");
-        Check(PvpTargetStore.PlaceRevengeTarget(raider, second) == -1,
+        // Seed a different live rival explicitly. A random initial pick could
+        // already equal `second`, in which case returning its tile is correct.
+        PvpTargetStore.ReplaceOpponent(raider, PvpTargetStore.DefaultTile, first);
+        Check(PvpTargetStore.PlaceRevengeTarget(raider, second) == -1
+            && PvpTargetStore.OpponentFor(raider, PvpTargetStore.DefaultTile) == first,
             "Retaliation never overwrites a live untouched matchmaking target");
         Check(PvpTargetStore.PlaceRevengeTarget(raider, second, allowLiveFallback: true) == PvpTargetStore.DefaultTile
             && PvpTargetStore.OpponentFor(raider, PvpTargetStore.DefaultTile) == second,
@@ -730,7 +734,14 @@ internal static class Program
         int port = int.Parse(Environment.GetEnvironmentVariable("HBS_TEST_GAME_PORT"));
         using var client = new TcpClient();
         bool accepted = false;
-        try { await client.ConnectAsync("127.0.0.1", port).WaitAsync(TimeSpan.FromSeconds(2)); accepted = true; }
+        try
+        {
+            Task connecting = client.ConnectAsync("127.0.0.1", port);
+            if (await Task.WhenAny(connecting, Task.Delay(TimeSpan.FromSeconds(2))) != connecting)
+                throw new TimeoutException("Startup listener probe exceeded its connection deadline");
+            await connecting;
+            accepted = true;
+        }
         catch (SocketException) { }
         Check(!accepted, "Failed production startup never opens the configured game listener");
         Check(watch.Elapsed < TimeSpan.FromSeconds(15), "Unavailable startup checks honor a bounded connection deadline");
@@ -749,6 +760,6 @@ internal static class Program
         using var sha = SHA256.Create();
         return string.Join("\n", Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)
             .OrderBy(path => path, StringComparer.Ordinal)
-            .Select(path => Path.GetRelativePath(root, path) + ":" + Convert.ToHexString(sha.ComputeHash(File.ReadAllBytes(path)))));
+            .Select(path => Path.GetRelativePath(root, path) + ":" + BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(path))).Replace("-", string.Empty)));
     }
 }

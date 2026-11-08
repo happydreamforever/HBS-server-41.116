@@ -8,10 +8,10 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Load the built production server; the layout stubs are exercised for real. -->
-    <Reference Include="HBS"><HintPath>../../bin/Release/net48/HBS.exe</HintPath></Reference>
+    <Reference Include="HBS"><HintPath>../../bin/Release/netcoreapp3.1/HBS.dll</HintPath></Reference>
     <!-- Same Newtonsoft build the server binds to, so JObject values loaded
          through HBS's HomeBaseManager keep their type identity here. -->
-    <Reference Include="Newtonsoft.Json"><HintPath>../../bin/Release/net48/Newtonsoft.Json.dll</HintPath></Reference>
+    <Reference Include="Newtonsoft.Json"><HintPath>../../bin/Release/netcoreapp3.1/Newtonsoft.Json.dll</HintPath></Reference>
     <!-- HBS's persistence stack serializes through Newtonsoft, whose delegate
          factory needs this facade when its netstandard build runs on net8. -->
     <PackageReference Include="System.Security.Permissions" Version="8.0.0" />

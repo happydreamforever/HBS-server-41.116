@@ -1,5 +1,9 @@
 # Optional game TLS on the MongoDB-only net48 server
 
+> Historical .NET Framework implementation notes. Main now targets .NET Core
+> 3.1; use [GAME_TLS.md](GAME_TLS.md) for the current raw/additional TLS
+> listener contract and [BUILD_NETCORE31.md](BUILD_NETCORE31.md) to build it.
+
 This ports the committed, previously tested transport from
 `feat/try25-tls-netcore31`, commit `af1b40cd0bec2580abb0f09df9e1d35e718778a2`,
 into `feat/mongodb-only-persistence` after `4103112`. The local

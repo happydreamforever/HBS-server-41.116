@@ -65,12 +65,23 @@ internal static class ScalingChecks
         Mongo.Players.InsertMany(rows);
         AllianceManager.All(); // Initialize unrelated domain metadata before measuring.
         before = Commands;
+        var streamedIds = GameStateStore.ReadPlayerAvatars().Select(json => JObject.Parse(json).Value<long>("PlayerID"))
+            .Where(player => player >= 20100 && player < 21100).OrderBy(player => player).ToArray();
+        long streamingCommands = Commands - before;
+        check(streamedIds.SequenceEqual(Enumerable.Range(20100, 1000).Select(player => (long)player)),
+            "The streaming avatar cursor returns every benchmark player exactly once");
+        check(streamingCommands <= 6, "A 1,000-avatar scan uses bounded cursor batches");
+        before = Commands;
         var clock = Stopwatch.StartNew();
         var entries = RankingListManager.BuildEntries(RankingListManager.RankingTypeGlobalVp, 0, null);
         clock.Stop();
         long rankingCommands = Commands - before;
-        check(entries.Count(entry => entry.PlayerID >= 20100 && entry.PlayerID < 21100) == 1000,
-            "The streaming ranking scan returns every benchmark player");
+        var expectedTopIds = Enumerable.Range(20100, 1000).OrderByDescending(player => player)
+            .Take(RankingListManager.MaxEntries).Select(player => (long)player).ToArray();
+        check(entries.Count == RankingListManager.MaxEntries && entries.Select(entry => entry.PlayerID).SequenceEqual(expectedTopIds),
+            "The leaderboard returns the configured top entries in descending victory-point order");
+        check(entries.Select((entry, index) => entry.Score == entry.PlayerID && entry.Order == index + 1).All(value => value),
+            "Leaderboard scores and one-based ranks match the highest-scoring benchmark players");
         check(rankingCommands <= 6, "A 1,000-player ranking uses cursor batches instead of one read per player");
         Mongo.Players.DeleteMany(new BsonDocument("PlayerId", new BsonDocument { ["$gte"] = 20100L, ["$lt"] = 21100L }));
 
@@ -145,6 +156,6 @@ internal static class ScalingChecks
             ResourcesManager.m_vOnlinePlayers.Clear();
             ResourcesManager.m_vInMemoryLevels.TryRemove(17002, out _);
         }
-        Console.WriteLine($"SCALING: 20 saves={saveCommands} Mongo commands; 1000-avatar ranking={rankingCommands} cursor commands, {clock.ElapsedMilliseconds}ms (local fixture, not a capacity result).");
+        Console.WriteLine($"SCALING: 20 saves={saveCommands} Mongo commands; 1000-avatar scan={streamingCommands} cursor commands; top-{RankingListManager.MaxEntries} ranking={rankingCommands} cursor commands, {clock.ElapsedMilliseconds}ms (local fixture, not a capacity result).");
     }
 }

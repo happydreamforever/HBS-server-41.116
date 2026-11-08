@@ -1,5 +1,10 @@
 # Build & Run HBS Server as an RPM
 
+> Historical guide: the .NET 8/Mono/MySQL instructions below describe an older
+> setup. For the current .NET Core 3.1/MongoDB baseline, use
+> [BUILD_RPM.md](BUILD_RPM.md), [BUILD_NETCORE31.md](docs/BUILD_NETCORE31.md) and
+> [MONGODB_PERSISTENCE.md](docs/MONGODB_PERSISTENCE.md).
+
 Packages the server into an `hbs-server` RPM: compiled binaries + game data
 under `/opt/hbs-server`, a systemd service running as the unprivileged `hbs`
 user, and a `hbs-server` CLI launcher for foreground runs.

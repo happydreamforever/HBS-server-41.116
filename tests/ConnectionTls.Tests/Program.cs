@@ -235,7 +235,7 @@ internal static class Program
             CompatibilityChecks.Run(Check);
             await ListenerChecks(certificate);
             await GatewayChecks(certificate);
-            Console.WriteLine("PASS " + _checks + " production TLS, gateway lifecycle and crypto/compression assertions (net8 test host; server stays net48)");
+            Console.WriteLine("PASS " + _checks + " production TLS, gateway lifecycle and crypto/compression assertions on .NET Core 3.1");
         }
         finally
         {

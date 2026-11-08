@@ -3,7 +3,7 @@
 Name:           hbs-server
 Version:        1.0.0
 Release:        1%{?dist}
-Summary:        HBS game server (Boom Beach private server, .NET 8)
+Summary:        HBS game server (Boom Beach private server, .NET Core 3.1)
 
 License:        MIT
 URL:            https://example.com/hbs-server
@@ -11,8 +11,8 @@ Source0:        %{name}-%{version}.tar.gz
 Source1:        hbs-server.sh
 Source2:        hbs-server.service
 
-BuildRequires:  dotnet-sdk-8.0
-Requires:       dotnet-runtime-8.0
+BuildRequires:  dotnet-sdk-3.1
+Requires:       dotnet-runtime-3.1
 Requires(pre):  shadow-utils
 Requires(post): systemd
 Requires(preun): systemd
@@ -20,41 +20,31 @@ Requires(postun): systemd
 
 %description
 HBS is a Boom Beach-compatible private game server (custom TCP game
-protocol + an embedded admin WebAPI) built on .NET 8. This package
+protocol + an embedded admin WebAPI) built on .NET Core 3.1. This package
 builds the server from source and installs it under /opt/hbs-server,
 along with a systemd unit and a command-line launcher.
 
-The server needs a reachable MySQL/MariaDB database (see
-/opt/hbs-server/Config/server.properties after install) and, for the
-WebAPI's account features, the schema in
-/opt/hbs-server/UCS.Database/Schema.sql applied to that database.
+The server requires reachable MongoDB for accounts and mutable player/server
+state. Configure MongoConnectionString and MongoDatabaseName in
+/opt/hbs-server/Config/server.properties. A legacy MySQL schema is not needed.
 
 %prep
 %setup -q
 
 %build
-dotnet restore HBS.csproj
-dotnet build HBS.csproj -c Release
+dotnet publish HBS.csproj -c Release --self-contained false -p:UseAppHost=false -o rpm-publish
 
 %install
 rm -rf %{buildroot}
 install -d %{buildroot}/opt/%{name}
 
-# Compiled binaries.
-install -m644 bin/Release/net8.0/HBS.dll %{buildroot}/opt/%{name}/
-install -m644 bin/Release/net8.0/*.dll %{buildroot}/opt/%{name}/
-
-# Static game/config data. The build doesn't copy these into
-# bin/Release/net48 (no CopyToOutputDirectory rules in the csproj) -
-# they live alongside the source and are read via relative paths at
-# runtime, so they ship from there instead.
-cp -a Gamefiles %{buildroot}/opt/%{name}/
-cp -a Config %{buildroot}/opt/%{name}/
+# Copy the complete publish closure, including HBS.runtimeconfig.json,
+# HBS.deps.json, runtime native assets and published Gamefiles/Config.
+cp -a rpm-publish/. %{buildroot}/opt/%{name}/
 install -m644 config.ucs %{buildroot}/opt/%{name}/
 
-# Runtime-state directories ship empty; the app populates them on
-# first run. Creating them here means the package owns them and
-# permissions are correct from install time.
+# Local compatibility/work directories are not authoritative player storage.
+# MongoDB owns saves; these directories retain correct service permissions.
 install -d %{buildroot}/opt/%{name}/Saves/pp
 install -d %{buildroot}/opt/%{name}/Saves/level
 install -d %{buildroot}/opt/%{name}/Logs
@@ -63,6 +53,13 @@ install -d %{buildroot}/opt/%{name}/Patch
 
 install -Dm755 %{SOURCE1} %{buildroot}%{_bindir}/hbs-server
 install -Dm644 %{SOURCE2} %{buildroot}%{_unitdir}/hbs-server.service
+
+# Own every published top-level file/tree, including runtimes/. Config and
+# writable compatibility directories receive explicit attributes below.
+find %{buildroot}/opt/%{name} -mindepth 1 -maxdepth 1 \
+    ! -name Config ! -name config.ucs ! -name Saves ! -name Logs \
+    ! -name Library ! -name Patch \
+    -printf '/opt/%{name}/%%f\n' > %{name}.files
 
 %pre
 getent group hbs >/dev/null || groupadd -r hbs
@@ -92,22 +89,22 @@ if [ $1 -ge 1 ] ; then
     systemctl try-restart hbs-server.service >/dev/null 2>&1 || :
 fi
 
-%files
+%files -f %{name}.files
 %dir /opt/%{name}
-/opt/%{name}/HBS.dll
-/opt/%{name}/*.dll
-/opt/%{name}/Gamefiles
 %dir /opt/%{name}/Library
 %dir /opt/%{name}/Patch
 %attr(-,hbs,hbs) %dir /opt/%{name}/Saves
 %attr(-,hbs,hbs) %dir /opt/%{name}/Saves/pp
 %attr(-,hbs,hbs) %dir /opt/%{name}/Saves/level
 %attr(-,hbs,hbs) %dir /opt/%{name}/Logs
+%dir /opt/%{name}/Config
 %config(noreplace) /opt/%{name}/Config/*
 %config(noreplace) /opt/%{name}/config.ucs
 %{_bindir}/hbs-server
 %{_unitdir}/hbs-server.service
 
 %changelog
+* Sun Nov 08 2026 HBS packaging <ops@example.com> - 1.0.0-1
+- Publish the complete .NET Core 3.1 runtime closure and require MongoDB.
 * Fri Jul 24 2026 HBS packaging <ops@example.com> - 1.0.0-1
 - Initial RPM packaging of the HBS server.

@@ -27,7 +27,7 @@ PatchURL=https://example.com/patch
 # BOOM_GAME_TLS_MAX_CONNECTIONS=<MaxOnlinePlayers>
 # BOOM_GAME_TLS_HANDSHAKE_TIMEOUT_SECONDS=10
 # BOOM_GAME_TLS_WRITE_TIMEOUT_SECONDS=10
-# See docs/MONGODB_TLS_NET48.md. Do not store the PFX password in Git.
+# See docs/GAME_TLS.md. Do not store the PFX password in Git.
 
 enableBaseCommand=true
 startDebugCommand=false

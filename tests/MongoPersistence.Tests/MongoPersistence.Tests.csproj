@@ -1,12 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net8.0</TargetFramework>
-    <!-- Dev machines may only carry a newer runtime than the target. -->
-    <RollForward>Major</RollForward>
+    <TargetFramework>netcoreapp3.1</TargetFramework>
+    <RollForward>LatestPatch</RollForward>
     <StartupObject>MongoPersistence.Tests.Program</StartupObject>
     <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
-    <LangVersion>12.0</LangVersion>
+    <LangVersion>10.0</LangVersion>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <Nullable>disable</Nullable>
     <NoWarn>$(NoWarn);SYSLIB0006;SYSLIB0014;SYSLIB0021;NU1701</NoWarn>

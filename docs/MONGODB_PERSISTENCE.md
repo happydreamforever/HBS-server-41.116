@@ -5,8 +5,9 @@ MongoDB the authoritative store for accounts and mutable game state. Normal
 game requests do not recover players from local JSON saves or switch to MySQL
 or Redis when MongoDB fails.
 
-This branch changes persistence. Its server project still targets `net48`;
-the separate portable/.NET Core packaging work is not included in this branch.
+Main now uses **.NET Core 3.1** (`netcoreapp3.1`), including the MongoDB
+persistence changes described here. Use [BUILD_NETCORE31.md](BUILD_NETCORE31.md)
+for the SDK, VS2019 compiler and deployment requirements.
 
 ## Configuration and startup
 
@@ -34,14 +35,14 @@ counters do not synchronize these object caches between several HBS processes.
 Restart the server after an offline import or manual database repair; there is
 no live change-stream cache invalidation.
 
-Build and run the existing Windows .NET Framework target from the repository:
+Build and publish the Core 3.1 server from the repository:
 
 ```powershell
 dotnet restore HBS.csproj
-dotnet build HBS.csproj -c Release
-Set-Location .\bin\Release\net48
+dotnet publish HBS.csproj -c Release --self-contained false -p:UseAppHost=false -o bin/Release/netcoreapp3.1/publish
+Set-Location .\bin\Release\netcoreapp3.1\publish
 # Configure MongoDB in this directory's Config/server.properties first.
-.\HBS.exe
+dotnet HBS.dll
 ```
 
 The build preserves an existing output `Config/server.properties`; update that
@@ -135,20 +136,20 @@ commands from the built server directory containing `Config/server.properties`.
 The legacy root argument is the old deployment directory containing `Saves/`,
 `Config/` and `Gamefiles/`, not necessarily its Git checkout.
 
-For the current Windows .NET Framework build:
+For the current framework-dependent Core 3.1 deployment on Windows:
 
 ```powershell
 Set-Location 'D:\HBS'
-.\HBS.exe --import-json-to-mongo 'D:\Backups\old-HBS'
-.\HBS.exe --import-users-to-mongo 'D:\Backups\users-export.json'
+dotnet HBS.dll --import-json-to-mongo 'D:\Backups\old-HBS'
+dotnet HBS.dll --import-users-to-mongo 'D:\Backups\users-export.json'
 ```
 
-With the matching Framework build and Mono on Linux, use the same arguments:
+With a Core 3.1 runtime on Linux, use the same arguments:
 
 ```bash
 cd /path/to/built-server
-mono HBS.exe --import-json-to-mongo /path/to/old-HBS
-mono HBS.exe --import-users-to-mongo /path/to/users-export.json
+dotnet HBS.dll --import-json-to-mongo /path/to/old-HBS
+dotnet HBS.dll --import-users-to-mongo /path/to/users-export.json
 ```
 
 Use the launcher appropriate to the built artifact. Import mode initializes
@@ -277,7 +278,7 @@ independent database transaction.
 
 ## Validation
 
-The isolated persistence suite completed **702 assertions** against MongoDB
+The original persistence-branch validation completed **702 assertions** against MongoDB
 8.0.32: 639 write-stage checks, 23 fresh-process read checks, 31 runtime-outage
 checks and 9 cold-start-outage checks. It covers BSON round trips, atomic player
 pairs, concurrent allocation/auth, initial-account provisioning, sparse PvP
@@ -294,9 +295,20 @@ The retained test result is
 Artifacts are ignored by Git; rerunning the test runner creates a new result
 directory.
 
-The test host compiles production sources into a .NET 8 executable for the
-integration checks; it does not change the production target. These checks
+That historical run used a .NET 8 test host. The current test host compiles
+production sources for **netcoreapp3.1** and runs on the actual 3.1 runtime.
+Use the current runner and prerequisites below to reproduce validation. These checks
 do not establish game-listener capacity, replica-set failover behavior or
 correctness with several complete HBS server processes sharing cached state.
 See [the persistence test guide](../tests/MongoPersistence.Tests/README.md)
 for prerequisites, isolated execution and retained result files.
+
+During the Core 3.1 merge on 2026-11-08, the current suite passed **725
+assertions** on SDK 3.1.426/runtime 3.1.32: 662 write, 23 fresh-process read,
+31 runtime-outage and 9 cold-start-outage checks. The fixture distinguishes the
+1,000-avatar storage scan from the production top-100 ranking limit and seeds
+a deterministic untouched PvP target before testing retaliation preservation.
+No production ranking or matchmaking behavior was changed for these checks.
+Result: `tests/MongoPersistence.Tests/artifacts/20261108-194654-9bb45cee/result.json`
+(local, ignored by Git). The runner owned its MongoDB process; deployment
+databases and read-only legacy save fixtures were unchanged.

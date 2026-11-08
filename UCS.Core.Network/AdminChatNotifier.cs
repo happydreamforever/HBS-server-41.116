@@ -12,7 +12,7 @@ namespace UCS.Core.Network
     internal class AdminChatNotifier : IDisposable
     {
         private TcpListener _listener;
-        private bool _running;
+        private volatile bool _running;
         private readonly int _port;
         private readonly ConcurrentDictionary<string, TcpClient> _clients = new ConcurrentDictionary<string, TcpClient>();
         private readonly AdminChatRepository _repository = new AdminChatRepository();
@@ -32,15 +32,24 @@ namespace UCS.Core.Network
             Task.Run(() => AcceptLoop());
         }
 
-        private void AcceptLoop()
+        private async Task AcceptLoop()
         {
             while (_running)
             {
                 try
                 {
-                    TcpClient client = _listener.AcceptTcpClient();
+                    // Stop can cancel an asynchronous accept on Core 3.1/Linux.
+                    TcpClient client = await _listener.AcceptTcpClientAsync().ConfigureAwait(false);
+                    if (!_running) { CloseClient(client); break; }
                     string clientId = client.Client.RemoteEndPoint.ToString();
                     _clients.TryAdd(clientId, client);
+                    // Cover Stop racing between the running check and registration.
+                    if (!_running)
+                    {
+                        _clients.TryRemove(clientId, out _);
+                        CloseClient(client);
+                        break;
+                    }
                     Logger.Write("AdminChatNotifier: client connected from " + clientId);
                     Task.Run(() => HandleClient(client, clientId));
                 }
@@ -48,6 +57,7 @@ namespace UCS.Core.Network
                 {
                     break;
                 }
+                catch (SocketException) when (!_running) { break; }
                 catch (Exception ex)
                 {
                     Logger.Write("AdminChatNotifier accept error: " + ex.Message);
@@ -158,13 +168,17 @@ namespace UCS.Core.Network
         public void Stop()
         {
             _running = false;
-            foreach (var client in _clients)
-            {
-                try { client.Value.Client.Shutdown(SocketShutdown.Both); } catch { }
-                try { client.Value.Close(); } catch { }
-            }
-            _clients.Clear();
             _listener?.Stop();
+            foreach (var client in _clients)
+                CloseClient(client.Value);
+            _clients.Clear();
+        }
+
+        private static void CloseClient(TcpClient client)
+        {
+            // Shutdown interrupts a pending ReadLine before Close on Core 3.1.
+            try { client.Client.Shutdown(SocketShutdown.Both); } catch { }
+            try { client.Close(); } catch { }
         }
 
         public void Dispose()

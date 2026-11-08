@@ -206,8 +206,9 @@ The genuine **ARM** client is the oracle (x86 uses the reconstruction `libg` whi
 fallback rectangles and has only draft alliance code). Build + run:
 
 ```
-dotnet build HBS.csproj -c Release      # net48; mono runs the output
-tail -f /dev/null | mono bin/Release/net48/HBS.exe
+dotnet publish HBS.csproj -c Release --self-contained false -p:UseAppHost=false -o bin/Release/netcoreapp3.1/publish
+cd bin/Release/netcoreapp3.1/publish
+dotnet HBS.dll </dev/null
 ```
 
 Then on the ARM client: open Task Force → Create / Search / Join / Leave / Kick / change
