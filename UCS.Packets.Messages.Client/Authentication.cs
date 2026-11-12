@@ -8,6 +8,7 @@ using UCS.Helpers.Binary;
 using UCS.Helpers.List;
 using UCS.Logic;
 using UCS.Logic.Enums;
+using UCS.Logic.Clan;
 using UCS.Logic.Manager;
 using UCS.Packets.Commands.Server;
 using UCS.Packets.Messages.Server;
@@ -222,6 +223,7 @@ internal class Authentication : Message
 			// (libg.so law — see ArtifactEffectLog).
 			ArtifactEffectLog.Log(Device.Player.homeBaseManager, Device.Player.Avatar, "login");
 			new AllianceStreamMessage(Device).Send();
+			SendTaskForceFriends(player_level);
 			new MegabaseEventInfoMessage(Device).Send();
 			new IntelMessage(Device).Send();
 			// Without 24377 the client's sabotage-cost slot holds ctor garbage
@@ -302,5 +304,45 @@ internal class Authentication : Message
 		player_level.Avatar.InitializeAccountCreationDate();
 		PlayerSaveMysqlMirror.Save(player_level);
 		LogUser();
+	}
+	// Friends panel (20105): the player's task-force mates as friend entries.
+	// Without this the panel is permanently empty (no Facebook flow on HBS).
+	private void SendTaskForceFriends(Level player)
+	{
+		ClientAvatar avatar = player.Avatar;
+		if (avatar.AllianceId == 0)
+		{
+			return;
+		}
+		Alliance alliance = AllianceManager.Get(avatar.AllianceId);
+		if (alliance == null)
+		{
+			return;
+		}
+		FriendListMessage message = new FriendListMessage(Device);
+		foreach (AllianceMember member in alliance.Members)
+		{
+			if (member.AvatarId == avatar.UserID)
+			{
+				continue;
+			}
+			bool online = ResourcesManager.IsPlayerOnline(member.AvatarId);
+			message.Entries.Add(new FriendListEntry
+			{
+				AvatarId = (int)member.AvatarId,
+				HomeId = (int)member.AvatarId,
+				ExpLevel = member.Level,
+				Score = member.Score,
+				AllianceRole = member.Role,
+				AllianceName = alliance.AllianceName,
+				Online = online
+			});
+		}
+		if (message.Entries.Count == 0)
+		{
+			return;
+		}
+		message.Send();
+		Logger.Write($"[Friends] sent {message.Entries.Count} task-force mate entries to player {avatar.UserID}.");
 	}
 }
