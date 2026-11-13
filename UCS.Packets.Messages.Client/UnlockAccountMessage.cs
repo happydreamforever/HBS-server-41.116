@@ -25,14 +25,7 @@ internal class UnlockAccountMessage : Message
 
 	internal override void Decrypt()
 	{
-		Device.Keys.SNonce.Increment();
-		byte[] array = Sodium.Decrypt(new byte[16].Concat(Reader.ReadBytes(Length)).ToArray(), Device.Keys.SNonce, Device.Keys.PublicKey);
-		if (array == null)
-		{
-			throw new CryptographicException("Tried to decrypt an incomplete message.");
-		}
-		Reader = new Reader(array);
-		Length = (int)Reader.BaseStream.Length;
+		base.Decrypt();
 	}
 
 	internal override void Decode()

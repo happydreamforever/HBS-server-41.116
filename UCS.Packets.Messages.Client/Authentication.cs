@@ -64,61 +64,57 @@ internal class Authentication : Message
 	public Authentication(Device device, Reader reader)
 		: base(device, reader)
 	{
-		Device.PlayerState = State.LOGIN;
+
 	}
 
 	internal override void Decrypt()
 	{
-		byte[] source = Reader.ReadBytes(Length);
-		Device.Keys.PublicKey = source.Take(32).ToArray();
-		Logger.WriteDebug("Device.Keys.PublicKey: " + Device.Keys.PublicKey.ToList().BytesToHexa());
-		Blake2BHasher blake2BHasher = new Blake2BHasher();
-		blake2BHasher.Update(Device.Keys.PublicKey);
-		blake2BHasher.Update(Key.PublicKey);
-		Device.Keys.RNonce = blake2BHasher.Finish();
-		source = Sodium.Decrypt(source.Skip(32).ToArray(), Device.Keys.RNonce, Key.PrivateKey, Device.Keys.PublicKey);
-		Device.Keys.SNonce = source.Skip(24).Take(24).ToArray();
-		Logger.WriteDebug("decrypted Buffer 前24字节: " + source.Take(24).ToList().BytesToHexa());
-		Logger.WriteDebug("decrypted Buffer 全部内容: " + source.ToList().BytesToHexa());
-		Logger.WriteDebug("Device.Keys.SNonce: " + Device.Keys.SNonce.ToList().BytesToHexa());
-		Reader = new Reader(source.Skip(48).ToArray());
-		Logger.Write("LoginMessage Data: " + source.Skip(48).ToList().BytesToHexa());
-		Length = source.Length;
+		if (Device.PlayerState != State.SESSION_OK || !Device.Keys.ChallengeIssued || Device.Keys.LoginValidated)
+			throw new CryptographicException("Login requires a fresh server hello.");
+		byte[] envelope = Reader.ReadBytes(Length);
+		if (envelope.Length != Length || envelope.Length < 96)
+			throw new CryptographicException("Incomplete login envelope.");
+		byte[] publicKey = envelope.Take(32).ToArray();
+		var hash = new Blake2BHasher();
+		hash.Update(publicKey);
+		hash.Update(Key.PublicKey);
+		byte[] plain = Sodium.Decrypt(envelope.Skip(32).ToArray(), hash.Finish(), Key.PrivateKey, publicKey);
+		if (plain.Length < 48 || !plain.Take(24).SequenceEqual(Device.Keys.Challenge))
+			throw new CryptographicException("Login challenge does not match this connection.");
+		Device.Keys.PublicKey = publicKey;
+		Device.Keys.SNonce = plain.Skip(24).Take(24).ToArray();
+		Device.Keys.LoginValidated = true;
+		Device.PlayerState = State.LOGIN;
+		Reader = new Reader(plain.Skip(48).ToArray());
+		Length = plain.Length - 48;
 	}
 
 	internal override void Decode()
 	{
-		UserID = Reader.ReadInt64();
-		UserToken = Reader.ReadString();
-		MajorVersion = Reader.ReadInt32();
-		ContentVersion = Reader.ReadInt32();
-		MinorVersion = Reader.ReadInt32();
+		var login = LoginProtocol41116.Decode(Reader);
+		UserID = login.AccountId;
+		UserToken = login.Token ?? string.Empty;
+		MajorVersion = login.Major;
+		MinorVersion = login.Build;
+		ContentVersion = login.Content;
+		MasterHash = login.Fingerprint;
+		UDID = login.Udid;
+		OpenUDID = login.OpenUdid;
+		DeviceModel = login.Model;
+		LocaleKey = login.Locale;
+		Region = login.Language;
+		AdvertisingGUID = login.AdvertisingId;
+		OSVersion = login.OsVersion;
+		Android = login.Android;
+		IsAdvertisingTrackingEnabled = login.Tracking;
+		Seed = unchecked((uint)login.Seed);
 		Device.ClientMajorVersion = MajorVersion;
 		Device.ClientBuild = MinorVersion;
 		Device.ClientContentVersion = ContentVersion;
-		MasterHash = Reader.ReadString();
-		UDID = Reader.ReadString();
-		OpenUDID = Reader.ReadString();
-		DeviceModel = Reader.ReadString();
-		Reader.ReadString();
-		Region = Reader.ReadString();
-		AdvertisingGUID = Reader.ReadString();
-		OSVersion = Reader.ReadString();
-		Reader.ReadString();
-		Logger.WriteDebug("=== Authentication 10101 ===");
-		Logger.WriteDebug($"UserID -> {UserID}");
-		Logger.WriteDebug("UserToken -> " + UserToken);
-		Logger.WriteDebug($"MajorVersion -> {MajorVersion}");
-		Logger.WriteDebug($"ContentVersion -> {ContentVersion}");
-		Logger.WriteDebug($"MinorVersion -> {MinorVersion}");
-		Logger.WriteDebug("MasterHash -> " + MasterHash);
-		Logger.WriteDebug("UDID -> " + MasterHash);
-		Logger.WriteDebug("OpenUDID -> " + OpenUDID);
-		Logger.WriteDebug("DeviceModel -> " + DeviceModel);
-		Logger.WriteDebug("Region -> " + Region);
-		Logger.WriteDebug("AdvertisingGUID -> " + AdvertisingGUID);
-		Logger.WriteDebug("OSVersion -> " + OSVersion);
-		Logger.WriteDebug("=== Authentication END ===");
+		Device.Model = DeviceModel;
+		Device.OpenUDID = OpenUDID;
+		Device.OSVersion = OSVersion;
+		Logger.WriteDebug($"Authentication: client {MajorVersion}.{MinorVersion}, content {ContentVersion}");
 	}
 
 	internal override void Process()

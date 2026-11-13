@@ -20,12 +20,14 @@ public class PublicBox
 
 	public byte[] Decrypt(byte[] _Cipher, byte[] _Nonce)
 	{
+		if (_Cipher == null || _Cipher.Length < 16)
+			throw new System.Security.Cryptography.CryptographicException("Incomplete PublicBox payload");
 		int num = _Cipher.Length;
 		byte[] array = new byte[num + 16];
 		Array.Copy(_Cipher, 0, array, 16, num);
-		if (curve25519xsalsa20poly1305.crypto_box_afternm(array, array, array.Length, _Nonce, PrecomputedSharedKey) != 0)
+		if (curve25519xsalsa20poly1305.crypto_box_open_afternm(array, array, array.Length, _Nonce, PrecomputedSharedKey) != 0)
 		{
-			throw new Exception("PublicBox Decryption failed");
+			throw new System.Security.Cryptography.CryptographicException("PublicBox authentication failed");
 		}
 		byte[] array2 = new byte[array.Length - 32];
 		Array.Copy(array, 32, array2, 0, array2.Length);

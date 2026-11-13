@@ -26,33 +26,13 @@ internal class Authentication_OK : Message
 
 	internal override void Encode()
 	{
-		Data.AddLong(Device.Player.Avatar.UserID);
-		Data.AddLong(Device.Player.Avatar.UserID);
-		Data.AddString(Device.Player.Avatar.UserToken);
-		Data.AddString(string.Empty);
-		Data.AddString(null);
-		Data.AddInt(ServerMajorVersion);
-		Data.AddInt(ServerBuild);
-		Data.AddInt(ContentVersion);
-		Data.AddString("prod");
-		Data.AddString(string.Empty);
-		Data.AddString("30HB");
-		Data.AddString(string.Empty);
-		Data.AddString(string.Empty);
-		Data.AddByte(0);
-		Data.AddString(string.Empty);
-		Data.AddInt(0);
+		Data = LoginProtocol41116.Success(Device.Player.Avatar.UserID, Device.Player.Avatar.UserToken,
+			ServerMajorVersion, ServerBuild, ContentVersion);
 	}
 
 	internal override void Encrypt()
 	{
-		Blake2BHasher blake2BHasher = new Blake2BHasher();
-		blake2BHasher.Update(Device.Keys.SNonce);
-		blake2BHasher.Update(Device.Keys.PublicKey);
-		blake2BHasher.Update(Key.PublicKey);
-		byte[] nonce = blake2BHasher.Finish();
-		byte[] packet = Device.Keys.RNonce.Concat(Device.Keys.PublicKey).Concat(Data).ToArray();
-		Data = new List<byte>(Sodium.Encrypt(packet, nonce, Key.PrivateKey, Device.Keys.PublicKey));
-		Length = Data.Count;
+		EncryptLoginReply();
+		Device.Keys.Established = true;
 	}
 }

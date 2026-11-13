@@ -17,9 +17,9 @@ internal class Device
 	private readonly object _preLoginSyncRoot = new object();
 	internal readonly object SendSyncRoot = new object();
 
-	internal int ClientMajorVersion = 30;
+	internal int ClientMajorVersion = 41;
 
-	internal int ClientBuild = 125;
+	internal int ClientBuild = 116;
 
 	internal int ClientContentVersion;
 
@@ -131,8 +131,8 @@ internal class Device
 	// Used to notify the client app that gameplay has started and loading is done.
 	internal bool FirstExecuteCommandsProcessed = false;
 
-	// Consecutive client frames that failed to decrypt even after the nonce
-	// resync probe. A session whose key line is truly foreign (observed after
+	// Consecutive client frames that failed authentication. A session whose
+	// key line is foreign (observed after
 	// the client re-logged on a second socket while keeping the first) can
 	// never recover - Device.Process drops it after a few misses so the client
 	// reconnects immediately instead of tapping against a dead session until
@@ -215,13 +215,11 @@ internal class Device
 					break; // the frame's tail is still in flight
 				}
 				offset += 7 + length;
-				// Hand each message a reader positioned AT ITS PAYLOAD with the
-				// rest of the buffer still visible — the exact contract the
-				// old whole-buffer reader had (Decrypt reads Length bytes;
-				// a Decode that overreads past its declared length still sees
-				// the following bytes instead of hitting a sliced stream).
-				using Reader reader = new Reader(Buffer);
-				reader.BaseStream.Position = offset - length;
+				// Each decoder sees only its declared frame, including when several
+				// messages arrive in one TCP read.
+				byte[] payload = new byte[length];
+				System.Buffer.BlockCopy(Buffer, offset - length, payload, 0, length);
+				using Reader reader = new Reader(payload);
 				if (MessageFactory.Messages.ContainsKey(identifier))
 				{
 					Message message = Activator.CreateInstance(MessageFactory.Messages[identifier], this, reader) as Message;
@@ -287,7 +285,7 @@ internal class Device
 				{
 					byte[] unhandledPayload = reader.ReadBytes(length);
 					Logger.Write($"Message {identifier} is unhandled (len={length}, hex={BitConverter.ToString(unhandledPayload).Replace("-", "")})");
-					Keys.SNonce.Increment();
+					if (Keys.Established) Keys.SNonce.Increment();
 				}
 			}
 			Token.KeepTail(Buffer, offset);

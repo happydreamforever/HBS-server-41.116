@@ -7,12 +7,12 @@ APIPort=88
 UseWebAPI=false
 # MongoDB remains required; TLS does not add any JSON/SQL fallback.
 MongoConnectionString=mongodb://127.0.0.1:27017/?serverSelectionTimeoutMS=10000
-MongoDatabaseName=ubsdb
+MongoDatabaseName=boom41116
 Animation=false
 LogLevel=1
 MaxOnlinePlayers=200
 
-ClientVersion=30.125
+ClientVersion=41.116
 MaintenanceTimeLeft=0
 UpdateUrl=https://example.com/update
 useCustomPatch=false

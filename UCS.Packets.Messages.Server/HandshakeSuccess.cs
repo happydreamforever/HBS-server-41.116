@@ -19,7 +19,7 @@ internal class HandshakeSuccess : Message
 	internal override void Encode()
 	{
 		Data.AddInt(24);
-		Data.AddRange(Key.NonceKey);
-		Logger.WriteDebug("HandShakeSuccess key: " + Key.NonceKey.ToList().BytesToHexa());
+		Data.AddRange(Device.Keys.Challenge);
+		Device.Keys.ChallengeIssued = true;
 	}
 }

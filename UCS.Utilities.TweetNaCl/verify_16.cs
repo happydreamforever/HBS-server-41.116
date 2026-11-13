@@ -7,7 +7,7 @@ public class verify_16
 	public static int crypto_verify(byte[] x, int xoffset, byte[] y)
 	{
 		int num = 0;
-		for (int i = 0; i < 15; i++)
+		for (int i = 0; i < 16; i++)
 		{
 			num |= (x[xoffset + i] ^ y[i]) & 0xFF;
 		}

@@ -12,3 +12,4 @@ using System.Runtime.Versioning;
 [assembly: AssemblyVersion("1.0.0.0")]
 [assembly: InternalsVisibleTo("CoopSpectate.Tests")]
 [assembly: InternalsVisibleTo("HBS.Tls.Tests")]
+[assembly: InternalsVisibleTo("HBS.LoginProtocol.Tests")]

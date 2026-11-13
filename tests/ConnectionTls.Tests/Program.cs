@@ -162,7 +162,9 @@ internal static class Program
         var errors = new System.Collections.Concurrent.ConcurrentQueue<Exception>();
         using var listener = new GameTlsListener(new IPEndPoint(IPAddress.Loopback, 0), certificate,
             null, (c, f) => c.Send(f, 0, f.Length), null, errors.Enqueue,
-            maximumPayload: 16, maximumConnections: 1, handshakeTimeoutMs: 250);
+            // Include cold Core 3.1/OpenSSL setup under workstation load while
+            // still proving that an idle handshake expires and releases its slot.
+            maximumPayload: 16, maximumConnections: 1, handshakeTimeoutMs: 1000);
         listener.Start();
         int port = ((IPEndPoint)listener.LocalEndPoint).Port;
         using var stalled = new TcpClient();

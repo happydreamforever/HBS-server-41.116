@@ -36,28 +36,13 @@ internal class Authentication_Failed : Message
 
 	internal override void Encode()
 	{
-		Data.AddInt(ErrorCode);
-		Data.AddString(ResourceFingerprintData);
-		Data.AddString(null);
-		Data.AddString(ContentUrl);
-		Data.AddString(UpdateURL);
-		Data.AddString(Reason);
-		Data.AddInt(RemainingTime);
-		Logger.WriteDebug($"State: {Device.PlayerState}");
+		Data = LoginProtocol41116.Failure(ErrorCode, ResourceFingerprintData, ContentUrl,
+			UpdateURL, Reason, RemainingTime);
 	}
 
 	internal override void Encrypt()
 	{
-		if (Device.PlayerState >= State.LOGIN)
-		{
-			Blake2BHasher blake2BHasher = new Blake2BHasher();
-			blake2BHasher.Update(Device.Keys.SNonce);
-			blake2BHasher.Update(Device.Keys.PublicKey);
-			blake2BHasher.Update(Key.PublicKey);
-			byte[] nonce = blake2BHasher.Finish();
-			byte[] packet = Device.Keys.RNonce.Concat(Device.Keys.PublicKey).Concat(Data).ToArray();
-			Data = new List<byte>(Sodium.Encrypt(packet, nonce, Key.PrivateKey, Device.Keys.PublicKey));
-		}
-		Length = Data.Count;
+		if (Device.Keys.LoginValidated) EncryptLoginReply();
+		else Length = Data.Count;
 	}
 }

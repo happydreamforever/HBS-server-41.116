@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Cryptography;
 using UCS.Core;
+using UCS.Core.Crypto;
+using UCS.Utilities.Blake2B;
 using UCS.Helpers;
 using UCS.Helpers.Binary;
 using UCS.Helpers.List;
@@ -79,26 +81,13 @@ internal class Message
 
 	internal virtual void Decrypt()
 	{
+		if (!Device.Keys.Established)
+			throw new CryptographicException("Message received before authentication completed.");
 		if (Device.PlayerState >= State.LOGGED)
 		{
 			Device.Keys.SNonce.Increment();
 			byte[] cipher = new byte[16].Concat(Reader.ReadBytes(Length)).ToArray();
-			byte[] array = Sodium.Decrypt(cipher, Device.Keys.SNonce, Device.Keys.PublicKey);
-			if (array == null)
-			{
-				// The protocol steps the nonce by 2 per message; if a message is
-				// lost or counted twice anywhere in either pipeline the counters
-				// sit a bounded number of steps apart and every following frame
-				// fails to open. Probe the nearby nonces and ADOPT the one that
-				// opens the box - that resynchronizes the session instead of
-				// leaving it cryptographically dead until the next relogin.
-				byte[] resync = TryNearbyNonce(cipher);
-				if (resync != null)
-				{
-					array = resync;
-					Logger.Write($"[Crypto] resynced the send nonce for player {Device.Player?.Avatar?.UserID} after a decrypt miss.");
-				}
-			}
+			byte[] array = Sodium.Decrypt(cipher, Device.Keys.SNonce, Device.Keys.SessionKey);
 			if (array == null)
 			{
 				throw new CryptographicException("Tried to decrypt an incomplete message.");
@@ -109,66 +98,17 @@ internal class Message
 		}
 	}
 
-	// Probes nonces within +/- 32 steps (steps of 2) of the failed one and
-	// leaves the winning nonce in Device.Keys.SNonce. Returns the opened
-	// plaintext, or null when nothing nearby opens (a genuinely foreign key -
-	// e.g. the client kept an old session's nonce line after re-logging on a
-	// second socket, which no window can bridge).
-	private byte[] TryNearbyNonce(byte[] cipher)
+	internal void EncryptLoginReply()
 	{
-		byte[] failed = Device.Keys.SNonce;
-		for (int step = 1; step <= 16; step++)
-		{
-			for (int sign = -1; sign <= 1; sign += 2)
-			{
-				byte[] candidate = ShiftNonce(failed, sign * step * 2);
-				if (candidate == null)
-				{
-					continue;
-				}
-				byte[] opened = Sodium.Decrypt(cipher, candidate, Device.Keys.PublicKey);
-				if (opened != null)
-				{
-					Array.Copy(candidate, failed, failed.Length);
-					return opened;
-				}
-			}
-		}
-		return null;
-	}
-
-	// Returns a copy of the nonce shifted by delta (little-endian, matching
-	// Utils.Increment), or null when the shift would underflow below zero.
-	private static byte[] ShiftNonce(byte[] nonce, int delta)
-	{
-		byte[] result = (byte[])nonce.Clone();
-		if (delta >= 0)
-		{
-			int carry = delta;
-			for (int i = 0; i < result.Length && carry != 0; i++)
-			{
-				int sum = result[i] + (carry & 0xFF);
-				result[i] = (byte)sum;
-				carry = (carry >> 8) + (sum >> 8);
-			}
-			return result;
-		}
-		int borrow = -delta;
-		for (int i = 0; i < result.Length && borrow != 0; i++)
-		{
-			int cur = result[i] - (borrow & 0xFF);
-			if (cur < 0)
-			{
-				cur += 256;
-				borrow = (borrow >> 8) + 1;
-			}
-			else
-			{
-				borrow >>= 8;
-			}
-			result[i] = (byte)cur;
-		}
-		return borrow == 0 ? result : null;
+		if (!Device.Keys.LoginValidated)
+			throw new CryptographicException("Cannot box a reply before login validation.");
+		var hash = new Blake2BHasher();
+		hash.Update(Device.Keys.SNonce);
+		hash.Update(Device.Keys.PublicKey);
+		hash.Update(Key.PublicKey);
+		byte[] plain = Device.Keys.RNonce.Concat(Device.Keys.SessionKey).Concat(Data).ToArray();
+		Data = new List<byte>(Sodium.Encrypt(plain, hash.Finish(), Key.PrivateKey, Device.Keys.PublicKey));
+		Length = Data.Count;
 	}
 
 	internal virtual void Encrypt()
@@ -176,7 +116,7 @@ internal class Message
 		if (Device.PlayerState >= State.LOGGED)
 		{
 			Device.Keys.RNonce.Increment();
-			Data = new List<byte>(Sodium.Encrypt(Data.ToArray(), Device.Keys.RNonce, Device.Keys.PublicKey).Skip(16).ToArray());
+			Data = new List<byte>(Sodium.Encrypt(Data.ToArray(), Device.Keys.RNonce, Device.Keys.SessionKey).Skip(16).ToArray());
 		}
 		Length = Data.Count;
 	}
